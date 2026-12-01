@@ -37,17 +37,17 @@ final class TransportLabelsTests: XCTestCase {
     }
 
     func testStatusAndChoiceKeepWorking() {
-        XCTAssertEqual(TransportLabels.status("anytls"), "AnyTLS")
+        XCTAssertEqual(TransportLabels.status("anytls"), "Padded")
         XCTAssertEqual(TransportLabels.status(nil), "")
         XCTAssertEqual(TransportLabels.choice(.auto), "Automatic (recommended)")
-        XCTAssertEqual(TransportLabels.choice(.reality), "VLESS+REALITY")
+        XCTAssertEqual(TransportLabels.choice(.reality), "Stealth")
     }
 
     func testSummaryIsTheSelectedTitle() {
         var settings = AppSettings()
         XCTAssertEqual(SettingsSummary.transport(settings), "Automatic (recommended)")
         settings.preferredTransport = "hysteria2"
-        XCTAssertEqual(SettingsSummary.transport(settings), "Hysteria2")
+        XCTAssertEqual(SettingsSummary.transport(settings), "QUIC")
         settings.preferredTransport = "wireguard"
         XCTAssertEqual(SettingsSummary.transport(settings), "Automatic (recommended)")
     }

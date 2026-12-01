@@ -449,15 +449,15 @@
                in daemon/internal/transport/cascade.go; direct WireGuard trails because auto never picks it. -->
           <select id="preferredTransportSelect" aria-label="Censorship bypass" data-i18n-aria-label="settings.transport.heading" hidden>
             <option value="auto" data-i18n="settings.transport.auto">Automatic (recommended)</option>
-            <option value="reality" data-i18n="settings.transport.reality">VLESS+REALITY</option>
-            <option value="cloak" data-i18n="settings.transport.cloak">Cloak</option>
-            <option value="shadowsocks" data-i18n="settings.transport.shadowsocks">Shadowsocks</option>
-            <option value="hysteria2" data-i18n="settings.transport.hysteria2">Hysteria2</option>
-            <option value="tuic" data-i18n="settings.transport.tuic">TUIC</option>
-            <option value="naive" data-i18n="settings.transport.naive">NaiveProxy</option>
-            <option value="anytls" data-i18n="settings.transport.anytls">AnyTLS</option>
-            <option value="cdnws" data-i18n="settings.transport.cdnws">CDN (VMess)</option>
-            <option value="cdn" data-i18n="settings.transport.cdn">CDN (VLESS)</option>
+            <option value="reality" data-i18n="settings.transport.reality">Stealth</option>
+            <option value="cloak" data-i18n="settings.transport.cloak">Decoy</option>
+            <option value="shadowsocks" data-i18n="settings.transport.shadowsocks">Scramble</option>
+            <option value="hysteria2" data-i18n="settings.transport.hysteria2">QUIC</option>
+            <option value="tuic" data-i18n="settings.transport.tuic">HTTP/3</option>
+            <option value="naive" data-i18n="settings.transport.naive">Browser</option>
+            <option value="anytls" data-i18n="settings.transport.anytls">Padded</option>
+            <option value="cdnws" data-i18n="settings.transport.cdnws">CDN Sealed</option>
+            <option value="cdn" data-i18n="settings.transport.cdn">CDN</option>
             <!-- Snowflake option gated for this release pending kill-switch dynamic-peer support; restore to re-enable user selection (it sorts after cdn). -->
             <option value="tectonic" data-i18n="settings.transport.tectonic">Tectonic</option>
             <option value="wireguard" data-i18n="settings.transport.wireguard">WireGuard (no disguise)</option>
@@ -778,10 +778,10 @@
           <div class="option-row option-row-toggle hub-method-row" data-hub-method="reality">
             <span class="option-copy">
               <span class="option-title-line">
-                <label class="option-title" for="hubRealityToggle" data-i18n="settings.provisioning.hubReality.title">REALITY</label>
+                <label class="option-title" for="hubRealityToggle" data-i18n="settings.provisioning.hubReality.title">Stealth</label>
                 <span class="hub-badge" id="hubRealityBadge" data-i18n="settings.provisioning.inUse" hidden>In use</span>
               </span>
-              <span class="option-desc" data-i18n="settings.provisioning.hubReality.hint">Tunnels account traffic through REALITY, which looks like a visit to an ordinary website. Works with the VPN off, even under lockdown.</span>
+              <span class="option-desc" data-i18n="settings.provisioning.hubReality.hint">Tunnels account traffic through Stealth, which looks like a visit to an ordinary website. Works with the VPN off, even under lockdown.</span>
               <span class="hub-test-result" id="hubRealityResult" role="status" aria-live="polite" hidden></span>
             </span>
             <button id="hubRealityTestBtn" class="hub-test-btn" type="button" data-i18n="settings.provisioning.test">Test</button>
@@ -790,10 +790,10 @@
           <div class="option-row option-row-toggle hub-method-row" data-hub-method="shadowsocks">
             <span class="option-copy">
               <span class="option-title-line">
-                <label class="option-title" for="hubShadowsocksToggle" data-i18n="settings.provisioning.hubShadowsocks.title">Shadowsocks</label>
+                <label class="option-title" for="hubShadowsocksToggle" data-i18n="settings.provisioning.hubShadowsocks.title">Scramble</label>
                 <span class="hub-badge" id="hubShadowsocksBadge" data-i18n="settings.provisioning.inUse" hidden>In use</span>
               </span>
-              <span class="option-desc" data-i18n="settings.provisioning.hubShadowsocks.hint">Tunnels account traffic through Shadowsocks, so nobody sees which server you reach. Works with the VPN off, even under lockdown.</span>
+              <span class="option-desc" data-i18n="settings.provisioning.hubShadowsocks.hint">Tunnels account traffic through Scramble, so nobody sees which server you reach. Works with the VPN off, even under lockdown.</span>
               <span class="hub-test-result" id="hubShadowsocksResult" role="status" aria-live="polite" hidden></span>
             </span>
             <button id="hubShadowsocksTestBtn" class="hub-test-btn" type="button" data-i18n="settings.provisioning.test">Test</button>

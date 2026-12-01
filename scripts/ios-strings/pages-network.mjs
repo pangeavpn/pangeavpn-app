@@ -257,24 +257,24 @@ export default {
     fa: "هنوز نشانی ذخیره نشده و DNS رمزگذاری‌شده خاموش است"
   },
   provisioning_result_no_credentials: {
-    en: "No Shadowsocks credentials stored yet",
-    es: "Aún no hay credenciales de Shadowsocks guardadas",
-    fr: "Aucun identifiant Shadowsocks enregistré",
-    ru: "Учётные данные Shadowsocks ещё не сохранены",
-    uk: "Облікові дані Shadowsocks ще не збережено",
-    zh: "尚未保存 Shadowsocks 凭据",
-    ar: "لا توجد بيانات اعتماد Shadowsocks محفوظة بعد",
-    fa: "هنوز اعتبارنامه Shadowsocks ذخیره نشده است"
+    en: "No Scramble credentials stored yet",
+    es: "Aún no hay credenciales de Scramble guardadas",
+    fr: "Aucun identifiant Scramble enregistré",
+    ru: "Учётные данные Scramble ещё не сохранены",
+    uk: "Облікові дані Scramble ще не збережено",
+    zh: "尚未保存 Scramble 凭据",
+    ar: "لا توجد بيانات اعتماد Scramble محفوظة بعد",
+    fa: "هنوز اعتبارنامه Scramble ذخیره نشده است"
   },
   provisioning_result_no_reality_credentials: {
-    en: "No REALITY credentials stored yet",
-    es: "Aún no hay credenciales de REALITY guardadas",
-    fr: "Aucun identifiant REALITY enregistré",
-    ru: "Учётные данные REALITY ещё не сохранены",
-    uk: "Облікові дані REALITY ще не збережено",
-    zh: "尚未保存 REALITY 凭据",
-    ar: "لا توجد بيانات اعتماد REALITY محفوظة بعد",
-    fa: "هنوز اعتبارنامه REALITY ذخیره نشده است"
+    en: "No Stealth credentials stored yet",
+    es: "Aún no hay credenciales de Stealth guardadas",
+    fr: "Aucun identifiant Stealth enregistré",
+    ru: "Учётные данные Stealth ещё не сохранены",
+    uk: "Облікові дані Stealth ще не збережено",
+    zh: "尚未保存 Stealth 凭据",
+    ar: "لا توجد بيانات اعتماد Stealth محفوظة بعد",
+    fa: "هنوز اعتبارنامه Stealth ذخیره نشده است"
   },
   provisioning_result_no_relay: {
     en: "No relay configured yet",

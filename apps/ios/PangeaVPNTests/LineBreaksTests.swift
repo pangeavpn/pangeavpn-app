@@ -4,7 +4,7 @@ import XCTest
 final class LineBreaksTests: XCTestCase {
     func testSeparatorStaysAtTheEndOfALine() {
         XCTAssertEqual(LineBreaks.separators("2 servers · auto"), "2 servers\u{00A0}· auto")
-        XCTAssertEqual(LineBreaks.separators("Direct IP · REALITY · Relay"), "Direct IP\u{00A0}· REALITY\u{00A0}· Relay")
+        XCTAssertEqual(LineBreaks.separators("Direct IP · Stealth · Relay"), "Direct IP\u{00A0}· Stealth\u{00A0}· Relay")
     }
 
     func testIdsNeverBreakAtTheirHyphens() {

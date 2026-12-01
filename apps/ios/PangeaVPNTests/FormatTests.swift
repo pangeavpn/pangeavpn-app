@@ -51,14 +51,14 @@ final class FormatTests: XCTestCase {
     }
 
     func testTransportStatus() {
-        XCTAssertEqual(TransportLabels.status("cloak"), "Cloak")
-        XCTAssertEqual(TransportLabels.status("reality"), "VLESS+REALITY")
-        XCTAssertEqual(TransportLabels.status("shadowsocks"), "Shadowsocks")
-        XCTAssertEqual(TransportLabels.status("hysteria2"), "Hysteria2")
-        XCTAssertEqual(TransportLabels.status("anytls"), "AnyTLS")
+        XCTAssertEqual(TransportLabels.status("cloak"), "Decoy")
+        XCTAssertEqual(TransportLabels.status("reality"), "Stealth")
+        XCTAssertEqual(TransportLabels.status("shadowsocks"), "Scramble")
+        XCTAssertEqual(TransportLabels.status("hysteria2"), "QUIC")
+        XCTAssertEqual(TransportLabels.status("anytls"), "Padded")
         XCTAssertEqual(TransportLabels.status("tectonic"), "Tectonic")
         XCTAssertEqual(TransportLabels.status("snowflake"), "Snowflake")
-        XCTAssertEqual(TransportLabels.status("naive"), "NaiveProxy")
+        XCTAssertEqual(TransportLabels.status("naive"), "Browser")
         XCTAssertEqual(TransportLabels.status("wireguard"), "WireGuard")
         XCTAssertEqual(TransportLabels.status(nil), "")
         XCTAssertEqual(TransportLabels.status("bogus"), "")
@@ -66,9 +66,9 @@ final class FormatTests: XCTestCase {
 
     func testTransportChoice() {
         let expected: [Transport: String] = [
-            .auto: "Automatic (recommended)", .tectonic: "Tectonic", .cloak: "Cloak", .reality: "VLESS+REALITY",
-            .shadowsocks: "Shadowsocks", .hysteria2: "Hysteria2", .anytls: "AnyTLS",
-            .tuic: "TUIC", .cdn: "CDN (VLESS)", .cdnws: "CDN (VMess)",
+            .auto: "Automatic (recommended)", .tectonic: "Tectonic", .cloak: "Decoy", .reality: "Stealth",
+            .shadowsocks: "Scramble", .hysteria2: "QUIC", .anytls: "Padded",
+            .tuic: "HTTP/3", .cdn: "CDN", .cdnws: "CDN Sealed",
         ]
         XCTAssertEqual(expected.count, Transport.allCases.count)
         for transport in Transport.allCases {
@@ -78,8 +78,8 @@ final class FormatTests: XCTestCase {
 
     func testHubMethodTitles() {
         XCTAssertEqual(HubMethodLabels.title("directIp"), "Direct IP")
-        XCTAssertEqual(HubMethodLabels.title("reality"), "REALITY")
-        XCTAssertEqual(HubMethodLabels.title("shadowsocks"), "Shadowsocks")
+        XCTAssertEqual(HubMethodLabels.title("reality"), "Stealth")
+        XCTAssertEqual(HubMethodLabels.title("shadowsocks"), "Scramble")
         XCTAssertEqual(HubMethodLabels.title("fronted"), "Relay")
         XCTAssertEqual(HubMethodLabels.title("normal"), "Normal connection")
         XCTAssertEqual(HubMethodLabels.title("mystery"), "mystery")
@@ -87,8 +87,8 @@ final class FormatTests: XCTestCase {
 
     func testHubMethodHints() {
         XCTAssertEqual(HubMethodLabels.hint("directIp"), "Connects by IP, no DNS lookup.")
-        XCTAssertTrue(HubMethodLabels.hint("reality").hasPrefix("Tunnels account traffic through REALITY"))
-        XCTAssertTrue(HubMethodLabels.hint("shadowsocks").hasPrefix("Tunnels account traffic through Shadowsocks"))
+        XCTAssertTrue(HubMethodLabels.hint("reality").hasPrefix("Tunnels account traffic through Stealth"))
+        XCTAssertTrue(HubMethodLabels.hint("shadowsocks").hasPrefix("Tunnels account traffic through Scramble"))
         XCTAssertTrue(HubMethodLabels.hint("fronted").hasPrefix("Goes through a relay"))
         XCTAssertTrue(HubMethodLabels.hint("normal").hasPrefix("Plain HTTPS"))
         XCTAssertEqual(HubMethodLabels.hint("mystery"), "")

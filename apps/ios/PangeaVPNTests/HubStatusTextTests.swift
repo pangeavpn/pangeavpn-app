@@ -10,7 +10,7 @@ final class HubStatusTextTests: XCTestCase {
 
     func testActiveMethodUsesItsTitle() {
         XCTAssertEqual(HubMethodLabels.activeText(HubStatus(active: "fronted", detail: nil)), "In use: Relay")
-        XCTAssertEqual(HubMethodLabels.activeText(HubStatus(active: "reality", detail: "")), "In use: REALITY")
+        XCTAssertEqual(HubMethodLabels.activeText(HubStatus(active: "reality", detail: "")), "In use: Stealth")
     }
 
     func testActiveMethodWithDetail() {
@@ -39,8 +39,8 @@ final class HubStatusTextTests: XCTestCase {
     func testUnavailableReasonsUseDesktopWording() {
         let cases: [(method: String, reason: String, text: String)] = [
             ("directIp", "noAddress", "No address stored yet, and encrypted DNS is off"),
-            ("shadowsocks", "noCredentials", "No Shadowsocks credentials stored yet"),
-            ("reality", "noCredentials", "No REALITY credentials stored yet"),
+            ("shadowsocks", "noCredentials", "No Scramble credentials stored yet"),
+            ("reality", "noCredentials", "No Stealth credentials stored yet"),
             ("fronted", "noRelay", "No relay configured yet"),
             ("normal", "busy", "Another test is still running"),
         ]
@@ -71,7 +71,7 @@ final class HubStatusTextTests: XCTestCase {
     }
 
     func testProvisioningSummaryListsEnabledTitles() {
-        let expected = ["Direct IP", "REALITY", "Shadowsocks", "Relay"].joined(separator: SettingsSummary.separator)
+        let expected = ["Direct IP", "Stealth", "Scramble", "Relay"].joined(separator: SettingsSummary.separator)
         XCTAssertEqual(SettingsSummary.provisioning(AppSettings()), expected)
     }
 

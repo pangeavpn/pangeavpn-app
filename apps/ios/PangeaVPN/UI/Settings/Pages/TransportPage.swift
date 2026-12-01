@@ -130,7 +130,7 @@ private func transportPreview(_ transport: Transport) -> some View {
     transportPreview(.auto)
 }
 
-#Preview("Censorship Bypass, REALITY, dark") {
+#Preview("Censorship Bypass, Stealth, dark") {
     transportPreview(.reality)
         .preferredColorScheme(.dark)
 }

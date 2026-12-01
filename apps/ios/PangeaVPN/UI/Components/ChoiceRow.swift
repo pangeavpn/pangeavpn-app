@@ -56,7 +56,7 @@ struct ChoiceRow: View {
 #Preview {
     VStack(spacing: 8) {
         ChoiceRow("Automatic", selected: true, hint: "Picks the best transport") {}
-        ChoiceRow("Shadowsocks", selected: false) {}
+        ChoiceRow("Scramble", selected: false) {}
     }
     .padding()
     .background(Palette.bg)

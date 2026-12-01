@@ -4216,19 +4216,19 @@ function formatBytes(bytes: number): string {
 
 let lastCloakWasDown = false;
 
-// Display names for the active-transport pill — protocol/product proper nouns,
-// identical across locales, so they are not translated.
+// Display names for the active-transport pill: mode names that match the
+// picker and read the same in every locale, so they are not translated.
 const TRANSPORT_LABELS: Record<string, string> = {
   tectonic: "Tectonic",
-  cloak: "Cloak",
-  naive: "NaiveProxy",
-  reality: "VLESS+REALITY",
-  shadowsocks: "Shadowsocks",
-  hysteria2: "Hysteria2",
-  anytls: "AnyTLS",
-  tuic: "TUIC",
-  cdn: "CDN (VLESS)",
-  cdnws: "CDN (VMess)",
+  cloak: "Decoy",
+  naive: "Browser",
+  reality: "Stealth",
+  shadowsocks: "Scramble",
+  hysteria2: "QUIC",
+  anytls: "Padded",
+  tuic: "HTTP/3",
+  cdn: "CDN",
+  cdnws: "CDN Sealed",
   snowflake: "Snowflake",
   wireguard: "WireGuard",
 };

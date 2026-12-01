@@ -118,7 +118,7 @@ private struct FactCell: View {
 private let dash = Format.emDash
 
 #Preview("Phone, connected") {
-    FactsStrip(session: "12:34", down: "1.5 MB", up: "320.0 KB", via: "VLESS+REALITY", width: 362)
+    FactsStrip(session: "12:34", down: "1.5 MB", up: "320.0 KB", via: "Stealth", width: 362)
         .padding(20)
         .background(Palette.bg)
 }
@@ -130,7 +130,7 @@ private let dash = Format.emDash
 }
 
 #Preview("Wide") {
-    FactsStrip(session: "1:02:03", down: "812.4 MB", up: "41.0 MB", via: "Hysteria2", width: 640)
+    FactsStrip(session: "1:02:03", down: "812.4 MB", up: "41.0 MB", via: "QUIC", width: 640)
         .padding(20)
         .frame(width: 680)
         .background(Palette.bg)
