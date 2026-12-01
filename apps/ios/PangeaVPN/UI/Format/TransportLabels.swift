@@ -3,9 +3,9 @@ import Foundation
 enum TransportLabels {
     // Product names, so they read the same in every language, as on desktop.
     private static let names: [String: String] = [
-        "tectonic": "Tectonic", "cloak": "Cloak", "reality": "VLESS+REALITY", "shadowsocks": "Shadowsocks",
-        "hysteria2": "Hysteria2", "anytls": "AnyTLS", "tuic": "TUIC", "cdn": "CDN (VLESS)", "cdnws": "CDN (VMess)",
-        "snowflake": "Snowflake", "naive": "NaiveProxy", "wireguard": "WireGuard",
+        "tectonic": "Tectonic", "cloak": "Decoy", "reality": "Stealth", "shadowsocks": "Scramble",
+        "hysteria2": "QUIC", "anytls": "Padded", "tuic": "HTTP/3", "cdn": "CDN", "cdnws": "CDN Sealed",
+        "snowflake": "Snowflake", "naive": "Browser", "wireguard": "WireGuard",
     ]
 
     // Desktop's picker order, which is the order automatic mode walks.
@@ -19,14 +19,14 @@ enum TransportLabels {
         switch transport {
         case .auto: return String(localized: "settings_transport_auto", defaultValue: "Automatic (recommended)")
         case .tectonic: return String(localized: "settings_transport_tectonic", defaultValue: "Tectonic")
-        case .cloak: return String(localized: "settings_transport_cloak", defaultValue: "Cloak")
-        case .reality: return String(localized: "settings_transport_reality", defaultValue: "VLESS+REALITY")
-        case .shadowsocks: return String(localized: "settings_transport_shadowsocks", defaultValue: "Shadowsocks")
-        case .hysteria2: return String(localized: "settings_transport_hysteria2", defaultValue: "Hysteria2")
-        case .anytls: return String(localized: "settings_transport_anytls", defaultValue: "AnyTLS")
-        case .tuic: return String(localized: "settings_transport_tuic", defaultValue: "TUIC")
-        case .cdn: return String(localized: "settings_transport_cdn", defaultValue: "CDN (VLESS)")
-        case .cdnws: return String(localized: "settings_transport_cdnws", defaultValue: "CDN (VMess)")
+        case .cloak: return String(localized: "settings_transport_cloak", defaultValue: "Decoy")
+        case .reality: return String(localized: "settings_transport_reality", defaultValue: "Stealth")
+        case .shadowsocks: return String(localized: "settings_transport_shadowsocks", defaultValue: "Scramble")
+        case .hysteria2: return String(localized: "settings_transport_hysteria2", defaultValue: "QUIC")
+        case .anytls: return String(localized: "settings_transport_anytls", defaultValue: "Padded")
+        case .tuic: return String(localized: "settings_transport_tuic", defaultValue: "HTTP/3")
+        case .cdn: return String(localized: "settings_transport_cdn", defaultValue: "CDN")
+        case .cdnws: return String(localized: "settings_transport_cdnws", defaultValue: "CDN Sealed")
         }
     }
 

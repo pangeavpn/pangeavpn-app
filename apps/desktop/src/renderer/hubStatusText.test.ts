@@ -58,7 +58,7 @@ test("a method with nothing to try says why instead of blaming the network", () 
   assert.equal(
     hubTestText({ method: "reality", ok: false, unavailable: "noCredentials", ms: 0 }, t),
     "settings.provisioning.result.noRealityCredentials",
-    "the shared message names Shadowsocks"
+    "the shared message names Scramble"
   );
   assert.equal(
     hubTestText({ method: "directIp", ok: false, unavailable: "noAddress", ms: 0 }, t),

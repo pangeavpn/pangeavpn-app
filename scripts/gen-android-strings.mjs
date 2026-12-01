@@ -152,40 +152,40 @@ const MOBILE_ONLY = {
     uk: "Обфускація: Tectonic", zh: "混淆：Tectonic", ar: "التمويه: Tectonic", fa: "مبهم‌سازی: Tectonic"
   },
   transport_status_cloak: {
-    en: "Obfuscation: Cloak", es: "Ofuscación: Cloak", fr: "Obfuscation : Cloak", ru: "Обфускация: Cloak",
-    uk: "Обфускація: Cloak", zh: "混淆：Cloak", ar: "التمويه: Cloak", fa: "مبهم‌سازی: Cloak"
+    en: "Obfuscation: Decoy", es: "Ofuscación: Decoy", fr: "Obfuscation : Decoy", ru: "Обфускация: Decoy",
+    uk: "Обфускація: Decoy", zh: "混淆：Decoy", ar: "التمويه: Decoy", fa: "مبهم‌سازی: Decoy"
   },
   transport_status_reality: {
-    en: "Obfuscation: VLESS+REALITY", es: "Ofuscación: VLESS+REALITY", fr: "Obfuscation : VLESS+REALITY", ru: "Обфускация: VLESS+REALITY",
-    uk: "Обфускація: VLESS+REALITY", zh: "混淆：VLESS+REALITY", ar: "التمويه: VLESS+REALITY", fa: "مبهم‌سازی: VLESS+REALITY"
+    en: "Obfuscation: Stealth", es: "Ofuscación: Stealth", fr: "Obfuscation : Stealth", ru: "Обфускация: Stealth",
+    uk: "Обфускація: Stealth", zh: "混淆：Stealth", ar: "التمويه: Stealth", fa: "مبهم‌سازی: Stealth"
   },
   transport_status_shadowsocks: {
-    en: "Obfuscation: Shadowsocks", es: "Ofuscación: Shadowsocks", fr: "Obfuscation : Shadowsocks", ru: "Обфускация: Shadowsocks",
-    uk: "Обфускація: Shadowsocks", zh: "混淆：Shadowsocks", ar: "التمويه: Shadowsocks", fa: "مبهم‌سازی: Shadowsocks"
+    en: "Obfuscation: Scramble", es: "Ofuscación: Scramble", fr: "Obfuscation : Scramble", ru: "Обфускация: Scramble",
+    uk: "Обфускація: Scramble", zh: "混淆：Scramble", ar: "التمويه: Scramble", fa: "مبهم‌سازی: Scramble"
   },
   transport_status_hysteria2: {
-    en: "Obfuscation: Hysteria2", es: "Ofuscación: Hysteria2", fr: "Obfuscation : Hysteria2", ru: "Обфускация: Hysteria2",
-    uk: "Обфускація: Hysteria2", zh: "混淆：Hysteria2", ar: "التمويه: Hysteria2", fa: "مبهم‌سازی: Hysteria2"
+    en: "Obfuscation: QUIC", es: "Ofuscación: QUIC", fr: "Obfuscation : QUIC", ru: "Обфускация: QUIC",
+    uk: "Обфускація: QUIC", zh: "混淆：QUIC", ar: "التمويه: QUIC", fa: "مبهم‌سازی: QUIC"
   },
   transport_status_anytls: {
-    en: "Obfuscation: AnyTLS", es: "Ofuscación: AnyTLS", fr: "Obfuscation : AnyTLS", ru: "Обфускация: AnyTLS",
-    uk: "Обфускація: AnyTLS", zh: "混淆：AnyTLS", ar: "التمويه: AnyTLS", fa: "مبهم‌سازی: AnyTLS"
+    en: "Obfuscation: Padded", es: "Ofuscación: Padded", fr: "Obfuscation : Padded", ru: "Обфускация: Padded",
+    uk: "Обфускація: Padded", zh: "混淆：Padded", ar: "التمويه: Padded", fa: "مبهم‌سازی: Padded"
   },
   transport_status_tuic: {
-    en: "Obfuscation: TUIC", es: "Ofuscación: TUIC", fr: "Obfuscation : TUIC", ru: "Обфускация: TUIC",
-    uk: "Обфускація: TUIC", zh: "混淆：TUIC", ar: "التمويه: TUIC", fa: "مبهم‌سازی: TUIC"
+    en: "Obfuscation: HTTP/3", es: "Ofuscación: HTTP/3", fr: "Obfuscation : HTTP/3", ru: "Обфускация: HTTP/3",
+    uk: "Обфускація: HTTP/3", zh: "混淆：HTTP/3", ar: "التمويه: HTTP/3", fa: "مبهم‌سازی: HTTP/3"
   },
   transport_status_cdn: {
-    en: "Obfuscation: CDN (VLESS)", es: "Ofuscación: CDN (VLESS)", fr: "Obfuscation : CDN (VLESS)", ru: "Обфускация: CDN (VLESS)",
-    uk: "Обфускація: CDN (VLESS)", zh: "混淆：CDN (VLESS)", ar: "التمويه: CDN (VLESS)", fa: "مبهم‌سازی: CDN (VLESS)"
+    en: "Obfuscation: CDN", es: "Ofuscación: CDN", fr: "Obfuscation : CDN", ru: "Обфускация: CDN",
+    uk: "Обфускація: CDN", zh: "混淆：CDN", ar: "التمويه: CDN", fa: "مبهم‌سازی: CDN"
   },
   transport_status_cdnws: {
-    en: "Obfuscation: CDN (VMess)", es: "Ofuscación: CDN (VMess)", fr: "Obfuscation : CDN (VMess)", ru: "Обфускация: CDN (VMess)",
-    uk: "Обфускація: CDN (VMess)", zh: "混淆：CDN (VMess)", ar: "التمويه: CDN (VMess)", fa: "مبهم‌سازی: CDN (VMess)"
+    en: "Obfuscation: CDN Sealed", es: "Ofuscación: CDN Sealed", fr: "Obfuscation : CDN Sealed", ru: "Обфускация: CDN Sealed",
+    uk: "Обфускація: CDN Sealed", zh: "混淆：CDN Sealed", ar: "التمويه: CDN Sealed", fa: "مبهم‌سازی: CDN Sealed"
   },
   transport_status_naive: {
-    en: "Obfuscation: NaiveProxy", es: "Ofuscación: NaiveProxy", fr: "Obfuscation : NaiveProxy", ru: "Обфускация: NaiveProxy",
-    uk: "Обфускація: NaiveProxy", zh: "混淆：NaiveProxy", ar: "التمويه: NaiveProxy", fa: "مبهم‌سازی: NaiveProxy"
+    en: "Obfuscation: Browser", es: "Ofuscación: Browser", fr: "Obfuscation : Browser", ru: "Обфускация: Browser",
+    uk: "Обфускація: Browser", zh: "混淆：Browser", ar: "التمويه: Browser", fa: "مبهم‌سازی: Browser"
   },
   transport_status_snowflake: {
     en: "Obfuscation: Snowflake", es: "Ofuscación: Snowflake", fr: "Obfuscation : Snowflake", ru: "Обфускация: Snowflake",
