@@ -125,6 +125,7 @@ client for the HTTP API registered in
 | `POST` | `/killswitch/clear` | Clear an inactive-session lock |
 | `POST` | `/transport-memory/clear` | Forget the last-good transport remembered for each network |
 | `POST` | `/user-roots` | Hand over the roots the signed-in user trusts (such as a school's TLS-inspection CA), which the CDN dial adds to the system store; held in memory only |
+| `POST` | `/diagnostics/survey` | Ask, from outside any tunnel, how the network treats up to 16 names the app chose: who answers TLS and whose root vouches for the certificate, what a plain GET gets, and whether a WebSocket upgrade gets through with Go's User-Agent and with a browser's. Sockets are pinned to the physical NIC like the CDN dial; nothing is sent through a certificate nobody trusts, and paths are never reported |
 | `POST` | `/realityproxy/start`, `/realityproxy/stop` | Run the local REALITY proxy that carries hub traffic |
 | `POST` | `/ssproxy/start`, `/ssproxy/stop` | Run the local Shadowsocks proxy that carries hub traffic |
 | `POST` | `/pq/offer`, `/pq/finish`, `/pq/encapsulate` | ML-KEM-768 key material for the peer's pre-shared key and the hub channel |
