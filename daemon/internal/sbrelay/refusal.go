@@ -47,6 +47,20 @@ type refusalProbe struct {
 // goUserAgent is what Go's HTTP client, and so sing-box's upgrade clients, send by default.
 const goUserAgent = "Go-http-client/1.1"
 
+// BrowserUserAgent and GoUserAgent are the two kinds of User-Agent the upgrade routes send.
+const (
+	BrowserUserAgent = browserUserAgent
+	GoUserAgent      = goUserAgent
+)
+
+// DescribeAnswer names who answered an HTTP request and what they answered, the way a
+// refused upgrade is described: the Server header (and Cloudflare's mitigation), the
+// status, a redirect's host and path, and a page title. It reads up to 8 KiB of the body.
+func DescribeAnswer(resp *http.Response) (who, answer string) {
+	r := describeRefusal(resp)
+	return r.who, r.answer
+}
+
 func (r *refusalProbe) annotate(ctx context.Context, engine *box.Box, err error) error {
 	msg := err.Error()
 	// Go and Windows say "unknown authority"; the macOS verifier says "is not trusted".
