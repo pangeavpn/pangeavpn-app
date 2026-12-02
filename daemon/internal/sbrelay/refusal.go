@@ -226,6 +226,53 @@ func (r *refusalProbe) handshake(ctx context.Context, out adapter.Outbound, root
 	return tlsConn, nil
 }
 
+// interceptedBy shakes hands once more over the route's own path and names the issuer when
+// the chain ends at one of the user's own roots: the app hands over only roots the OS
+// trusts beyond the public set, so such a chain is a filter's, not the server's. "" when
+// the server's own certificate answered, no roots were handed over, or nothing answered.
+func (r *refusalProbe) interceptedBy(ctx context.Context, engine *box.Box) string {
+	if len(r.roots) == 0 {
+		return ""
+	}
+	out, ok := engine.Outbound().Outbound(r.tag)
+	if !ok {
+		return ""
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil {
+		roots = x509.NewCertPool()
+	}
+	own := x509.NewCertPool()
+	for _, root := range r.roots {
+		roots.AppendCertsFromPEM([]byte(root))
+		own.AppendCertsFromPEM([]byte(root))
+	}
+	tlsConn, err := r.handshake(ctx, out, roots, r.ech, true)
+	if err != nil {
+		return ""
+	}
+	defer tlsConn.Close()
+	state := tlsConn.ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		return ""
+	}
+	intermediates := x509.NewCertPool()
+	for _, cert := range state.PeerCertificates[1:] {
+		intermediates.AddCert(cert)
+	}
+	leaf := state.PeerCertificates[0]
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: r.serverName, Roots: own, Intermediates: intermediates}); err != nil {
+		return ""
+	}
+	if name := leaf.Issuer.CommonName; name != "" {
+		return name
+	}
+	if len(leaf.Issuer.Organization) > 0 {
+		return leaf.Issuer.Organization[0]
+	}
+	return "an unnamed issuer"
+}
+
 // issuedBy names the certificate's issuer. A chain only the user's own roots complete
 // means a TLS-inspecting filter answered in the edge's place.
 func (r *refusalProbe) issuedBy(state tls.ConnectionState) string {

@@ -283,21 +283,26 @@ export const StatusResponseSchema = z.object({
     pid: z.number().nullable()
   }),
   // Defaulted: a daemon from before wss sends no wss block.
+  // interceptor names the issuer when a TLS-inspecting filter the user trusts carries the
+  // session (wss and the CDN routes accept one); the app shows a notice.
   wss: z
     .object({
       running: z.boolean(),
-      pid: z.number().nullable()
+      pid: z.number().nullable(),
+      interceptor: z.string().optional()
     })
     .default({ running: false, pid: null }),
   cdn: z.object({
     running: z.boolean(),
-    pid: z.number().nullable()
+    pid: z.number().nullable(),
+    interceptor: z.string().optional()
   }),
   // Defaulted: a daemon from before the split sends no cdnws block.
   cdnws: z
     .object({
       running: z.boolean(),
-      pid: z.number().nullable()
+      pid: z.number().nullable(),
+      interceptor: z.string().optional()
     })
     .default({ running: false, pid: null }),
   snowflake: z.object({
