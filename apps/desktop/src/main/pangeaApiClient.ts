@@ -12,6 +12,7 @@ import { buildShadowsocksProfile, isShadowsocksServerInfo } from "../shared/shad
 import { buildAnyTLSProfile } from "../shared/anytlsProfile";
 import { buildTUICProfile } from "../shared/tuicProfile";
 import { buildCDNProfile, buildCDNWSProfile } from "../shared/cdnProfile";
+import { buildWSSProfile } from "../shared/wssProfile";
 import {
   buildTectonicProfile,
   tectonicNodeHosts,
@@ -1951,6 +1952,7 @@ export class PangeaApiClient {
     const tuic = server.tuic ? buildTUICProfile(server.tuic, nodeIp) : undefined;
     const cdn = server.cdn ? buildCDNProfile(server.cdn) : undefined;
     const cdnws = server.cdn ? buildCDNWSProfile(server.cdn) : undefined;
+    const wss = buildWSSProfile(server.wss);
     // Never under a hop: the node relays only to its own WireGuard, so it would egress at the entry.
     const tectonic = reg.tectonic && !isMultihop ? buildTectonicProfile(reg.tectonic, nodeIp) : undefined;
     // The reply's copy is current; the cached list may be one this client cannot refresh.
@@ -1966,6 +1968,8 @@ export class PangeaApiClient {
       shadowsocks?.remoteIp,
       anytls?.remoteHost,
       tuic?.remoteHost,
+      // Unlike the CDN pair, wss dials the node itself.
+      wss?.remoteHost,
       // Every address its lanes may use, or the lanes taking the ones left
       // out would be blocked by the killswitch.
       ...tectonicNodeHosts(tectonic)
@@ -2045,6 +2049,7 @@ export class PangeaApiClient {
       ...(anytls ? { anytls } : {}),
       ...(tuic ? { tuic } : {}),
       ...(tectonic ? { tectonic } : {}),
+      ...(wss ? { wss } : {}),
       ...(cdn ? { cdn } : {}),
       ...(cdnws ? { cdnws } : {}),
       ...(server.snowflake ? {

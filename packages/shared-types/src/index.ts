@@ -17,6 +17,7 @@ export const LogSourceSchema = z.enum([
   "shadowsocks",
   "anytls",
   "tuic",
+  "wss",
   "cdn",
   "cdnws",
   "snowflake",
@@ -133,6 +134,22 @@ export const TectonicProfileSchema = z.object({
   sni: z.string().optional()
 });
 
+// VMess over a WebSocket over TLS straight to the node: remoteHost is the node's address
+// literal, so the dial needs no lookup, and serverName its own hostname. userAgent absent
+// sends none, "chrome" a browser's upgrade headers, anything else verbatim. The daemon sets
+// targetHost/targetPort under a hop.
+export const WSSProfileSchema = z.object({
+  localPort: z.number().int().nonnegative(),
+  remoteHost: z.string().min(1),
+  remotePort: z.number().int().positive(),
+  uuid: z.string().min(1),
+  serverName: z.string().min(1),
+  path: z.string().optional(),
+  userAgent: z.string().optional(),
+  targetHost: z.string().optional(),
+  targetPort: z.number().int().positive().optional()
+});
+
 // remoteHost is a CDN edge, never the node; serverName is the CDN-proxied hostname. The
 // same shape carries both CDN transports: VLESS as `cdn`, VMess over a WebSocket as `cdnws`.
 export const CDNProfileSchema = z.object({
@@ -213,6 +230,7 @@ export const ProfileSchema = z.object({
   anytls: AnyTLSProfileSchema.optional(),
   tuic: TUICProfileSchema.optional(),
   tectonic: TectonicProfileSchema.optional(),
+  wss: WSSProfileSchema.optional(),
   cdn: CDNProfileSchema.optional(),
   cdnws: CDNProfileSchema.optional(),
   snowflake: SnowflakeProfileSchema.optional(),
@@ -227,10 +245,10 @@ export const StatusResponseSchema = z.object({
   state: DaemonStateSchema,
   detail: z.string(),
   activeTransport: z
-    .enum(["tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "cdn", "cdnws", "snowflake", "wireguard", ""])
+    .enum(["tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "wss", "cdn", "cdnws", "snowflake", "wireguard", ""])
     .default(""),
   connectingTransport: z
-    .enum(["tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "cdn", "cdnws", "snowflake", "wireguard", ""])
+    .enum(["tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "wss", "cdn", "cdnws", "snowflake", "wireguard", ""])
     .default(""),
   cloak: z.object({
     running: z.boolean(),
@@ -264,6 +282,13 @@ export const StatusResponseSchema = z.object({
     running: z.boolean(),
     pid: z.number().nullable()
   }),
+  // Defaulted: a daemon from before wss sends no wss block.
+  wss: z
+    .object({
+      running: z.boolean(),
+      pid: z.number().nullable()
+    })
+    .default({ running: false, pid: null }),
   cdn: z.object({
     running: z.boolean(),
     pid: z.number().nullable()
@@ -324,7 +349,7 @@ export const ConnectRequestSchema = z.object({
   // "wireguard" is the direct method: no transport, straight to the node. Only
   // ever set when the user asks for it — the daemon's auto cascade never picks it.
   preferredTransport: z
-    .enum(["tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "cdn", "cdnws", "snowflake", "wireguard"])
+    .enum(["tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "wss", "cdn", "cdnws", "snowflake", "wireguard"])
     .optional(),
   allowLAN: z.boolean().optional(),
   lockdown: z.boolean().optional()
@@ -363,6 +388,7 @@ export type ShadowsocksProfile = z.infer<typeof ShadowsocksProfileSchema>;
 export type AnyTLSProfile = z.infer<typeof AnyTLSProfileSchema>;
 export type TUICProfile = z.infer<typeof TUICProfileSchema>;
 export type TectonicProfile = z.infer<typeof TectonicProfileSchema>;
+export type WSSProfile = z.infer<typeof WSSProfileSchema>;
 export type CDNProfile = z.infer<typeof CDNProfileSchema>;
 export type SnowflakeProfile = z.infer<typeof SnowflakeProfileSchema>;
 export type WireGuardProfile = z.infer<typeof WireGuardProfileSchema>;

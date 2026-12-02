@@ -332,6 +332,18 @@ export interface ServerInfo {
     vmess?: { uuid: string; path?: string; remotePort?: number };
     ech?: string;
   };
+  /** VMess over a WebSocket over TLS straight to the node, no CDN (the wss transport).
+   *  `remoteHost` is the node's address literal and `serverName` its own hostname. */
+  wss?: {
+    remoteHost: string;
+    /** Defaults to 443. */
+    remotePort?: number;
+    serverName: string;
+    path: string;
+    uuid: string;
+    /** Absent or "" sends no User-Agent, "chrome" a browser's upgrade headers, else verbatim. */
+    userAgent?: string;
+  };
   /** Shadowsocks listener that reaches the hub instead of WireGuard, used as a
    *  fallback path for account traffic. Per-region, but the same for all. */
   controlPlaneShadowsocks?: {
@@ -379,30 +391,10 @@ export interface PublicServerInfo {
   shadowsocks?: boolean;
   anytls?: boolean;
   tuic?: boolean;
+  wss?: boolean;
   cdn?: boolean;
   cdnws?: boolean;
   snowflake?: boolean;
-}
-
-/** Strips per-node transport credentials before a server list crosses into the renderer. */
-export function toPublicServerInfo(server: ServerInfo): PublicServerInfo {
-  return {
-    id: server.id,
-    name: server.name,
-    region: server.region,
-    country: server.country,
-    load: server.load,
-    multihop: server.multihop === true,
-    naive: Boolean(server.naive),
-    reality: Boolean(server.reality),
-    hysteria2: Boolean(server.hysteria2),
-    shadowsocks: Boolean(server.shadowsocks),
-    anytls: Boolean(server.anytls),
-    tuic: Boolean(server.tuic),
-    cdn: Boolean(server.cdn),
-    cdnws: Boolean(server.cdn?.vmess?.uuid),
-    snowflake: Boolean(server.snowflake)
-  };
 }
 
 export interface DeviceInfo {
@@ -474,8 +466,8 @@ export interface PangeaApi {
   /** Developer option: send hub traffic through the tunnel, not around it. */
   setHubInTunnel: (enabled: boolean) => Promise<void>;
   getHubInTunnel: () => Promise<boolean>;
-  setPreferredTransport: (value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard") => Promise<void>;
-  getPreferredTransport: () => Promise<"auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard">;
+  setPreferredTransport: (value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard") => Promise<void>;
+  getPreferredTransport: () => Promise<"auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard">;
   setLaunchAtStartup: (enabled: boolean) => Promise<void>;
   getLaunchAtStartup: () => Promise<boolean>;
   /** Kill switch stays armed while disconnected. Independent of auto-connect. */

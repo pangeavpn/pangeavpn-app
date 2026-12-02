@@ -32,7 +32,6 @@ import {
 } from "./resourcePaths";
 import {
   IPC_CHANNELS,
-  toPublicServerInfo,
   type AccountNumberResult,
   type AuthState,
   type BrowserSignInStartResult,
@@ -42,6 +41,7 @@ import {
   type PublicServerInfo,
   type ServerInfo
 } from "../shared/ipc";
+import { toPublicServerInfo } from "../shared/publicServerInfo";
 import * as auth from "./auth";
 import { readSecret, writeSecret } from "./secureStore";
 import {
@@ -193,9 +193,9 @@ function isDockIconAccent(value: unknown): value is DockIconAccent {
 let dockSwitching = false;
 // Panic wipe: the global removal shortcut is inert until the user opts in. Off by default.
 let panicWipeEnabled = false;
-// "auto" (reality, then cloak, shadowsocks, hysteria2, tuic, naive, anytls, cdnws, cdn, snowflake, tectonic),
+// "auto" (reality, then cloak, shadowsocks, hysteria2, tuic, naive, anytls, wss, cdnws, cdn, snowflake, tectonic),
 // or one of those transports only, or "wireguard".
-let preferredTransport: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard" = "auto";
+let preferredTransport: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard" = "auto";
 // Stored language preference: a locale code, or "system" to follow the OS.
 let localePref = "system";
 const hiddenLaunch = process.argv.some(isHiddenLaunchArg);
@@ -1441,7 +1441,7 @@ async function cancelConnectAttempt(): Promise<void> {
 function connectionOptions(): {
   allowLAN: boolean;
   lockdown: boolean;
-  preferredTransport?: "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard";
+  preferredTransport?: "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard";
   disableTransportRace?: boolean;
   gamingMode?: boolean;
 } {
@@ -1627,6 +1627,7 @@ function sanitizePublicServer(candidate: unknown): PublicServerInfo | null {
     shadowsocks: Boolean(s.shadowsocks),
     anytls: Boolean(s.anytls),
     tuic: Boolean(s.tuic),
+    wss: Boolean(s.wss),
     cdn: Boolean(s.cdn),
     cdnws: Boolean(s.cdnws),
     snowflake: Boolean(s.snowflake)
@@ -1695,6 +1696,7 @@ function redactConfigForRenderer(config: ConfigResponse): ConfigResponse {
       tectonic: profile.tectonic
         ? { ...profile.tectonic, keyId: "<redacted>", deviceKey: "<redacted>" }
         : profile.tectonic,
+      wss: profile.wss ? { ...profile.wss, uuid: "<redacted>", path: "<redacted>" } : profile.wss,
       cdn: profile.cdn ? { ...profile.cdn, uuid: "<redacted>", path: "<redacted>" } : profile.cdn,
       cdnws: profile.cdnws ? { ...profile.cdnws, uuid: "<redacted>", path: "<redacted>" } : profile.cdnws,
       wireguard: { ...profile.wireguard, configText: redactWireGuardKeys(profile.wireguard.configText) }
@@ -2417,7 +2419,7 @@ function registerTransportSettingsHandlers(): void {
     () => pangeaApiClient.getHubInTunnel()
   );
 
-  ipcMain.handle(IPC_CHANNELS.setPreferredTransport, async (_event, value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard") => {
+  ipcMain.handle(IPC_CHANNELS.setPreferredTransport, async (_event, value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard") => {
     preferredTransport =
       value === "cloak" ||
       value === "naive" ||
@@ -2427,6 +2429,7 @@ function registerTransportSettingsHandlers(): void {
       value === "tectonic" ||
       value === "anytls" ||
       value === "tuic" ||
+      value === "wss" ||
       value === "cdn" ||
       value === "cdnws" ||
       value === "snowflake" ||
@@ -3010,6 +3013,7 @@ function applyPersistedSettings(settings: Record<string, unknown>): void {
     settings.preferredTransport === "tectonic" ||
     settings.preferredTransport === "anytls" ||
     settings.preferredTransport === "tuic" ||
+    settings.preferredTransport === "wss" ||
     settings.preferredTransport === "cdn" ||
     settings.preferredTransport === "cdnws" ||
     settings.preferredTransport === "snowflake" ||
