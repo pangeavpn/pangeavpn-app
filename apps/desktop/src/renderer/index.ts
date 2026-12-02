@@ -690,6 +690,7 @@ const TRANSPORT_DESCRIPTIONS: Record<string, MessageKey> = {
   shadowsocks: "settings.transport.shadowsocks.desc",
   anytls: "settings.transport.anytls.desc",
   tuic: "settings.transport.tuic.desc",
+  wss: "settings.transport.wss.desc",
   cdn: "settings.transport.cdn.desc",
   cdnws: "settings.transport.cdnws.desc",
   wireguard: "settings.transport.wireguard.desc"
@@ -4227,6 +4228,7 @@ const TRANSPORT_LABELS: Record<string, string> = {
   hysteria2: "Hysteria2",
   anytls: "AnyTLS",
   tuic: "TUIC",
+  wss: "WebSocket",
   cdn: "CDN (VLESS)",
   cdnws: "CDN (VMess)",
   snowflake: "Snowflake",
@@ -4964,6 +4966,7 @@ type TransportChoice =
   | "shadowsocks"
   | "anytls"
   | "tuic"
+  | "wss"
   | "cdn"
   | "cdnws"
   | "snowflake"
@@ -4985,6 +4988,8 @@ function serverSupportsTransport(server: ServerInfo, transport: TransportChoice)
       return Boolean(server.anytls);
     case "tuic":
       return Boolean(server.tuic);
+    case "wss":
+      return Boolean(server.wss);
     case "cdn":
       return Boolean(server.cdn);
     case "cdnws":

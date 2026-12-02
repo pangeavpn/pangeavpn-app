@@ -55,6 +55,7 @@ test("optional transport blocks pass through, but only as objects", () => {
   assert.equal(isCachedServer(server({ hysteria2: undefined })), true);
   assert.equal(isCachedServer(server({ naive: "nope" })), false);
   assert.equal(isCachedServer(server({ snowflake: [] })), false);
+  assert.equal(isCachedServer(server({ wss: "nope" })), false);
 });
 
 test("a null optional block passes through like an absent one", () => {

@@ -57,6 +57,7 @@
     tectonic: idle,
     anytls: idle,
     tuic: idle,
+    wss: idle,
     cdn: idle,
     cdnws: idle,
     snowflake: idle,
