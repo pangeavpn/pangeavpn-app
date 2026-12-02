@@ -51,6 +51,8 @@ export interface DiagnosticsSources {
   /** Security products, VPN services, adapters and firewall profiles: where a
    *  probe reply can vanish outside anything the daemon itself can log. */
   hostSnapshot?: () => Promise<string>;
+  /** The daemon's survey of how this network treats each name our routes dial. */
+  networkSurvey?: () => Promise<string>;
   note?: string;
   now?: Date;
 }
@@ -191,6 +193,22 @@ async function hostSection(snapshot: DiagnosticsSources["hostSnapshot"]): Promis
   }
 }
 
+async function surveySection(survey: DiagnosticsSources["networkSurvey"]): Promise<DiagnosticsSection> {
+  const name = "survey";
+  if (!survey) {
+    const text = `<${name} not run>`;
+    return { name, bytes: Buffer.byteLength(text), text };
+  }
+  try {
+    const text = redactDiagnostics(tailText(await survey(), SECTION_MAX_BYTES));
+    return { name, bytes: Buffer.byteLength(text), text };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const text = `<${name} unavailable: ${redactDiagnostics(reason)}>`;
+    return { name, bytes: Buffer.byteLength(text), text };
+  }
+}
+
 function describeError(error: unknown): string {
   const code = typeof error === "object" && error !== null && "code" in error
     ? String((error as { code?: unknown }).code)
@@ -299,6 +317,7 @@ export async function collectDiagnostics(sources: DiagnosticsSources): Promise<D
   const sections = [
     await daemonStatusSection(sources.daemonStatus),
     await hostSection(sources.hostSnapshot),
+    await surveySection(sources.networkSurvey),
     await daemonRingSection(sources.daemonRing),
     await daemonLogSection(sources),
     await daemonCrashSection(sources),

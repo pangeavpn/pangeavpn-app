@@ -11,6 +11,8 @@ export interface WSSServerInfo {
   uuid: string;
   /** Absent or "" sends the WebSocket client's own, Go-http-client/1.1; "chrome" a browser's upgrade headers; else verbatim. */
   userAgent?: string;
+  /** Other names the node holds a certificate for; only the survey asks about them. */
+  altServerNames?: string[];
 }
 
 /** Daemon-facing block, state.WSSProfile on the Go side. targetHost/targetPort are the

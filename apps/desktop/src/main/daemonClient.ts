@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import http from "node:http";
+import type { SurveyTarget } from "../shared/surveyTargets.ts";
 
 import type {
   ConfigResponse,
@@ -350,6 +351,15 @@ export class DaemonClient implements PostQuantumProvider {
     const query = typeof maxBytes === "number" ? `?max=${maxBytes}` : "";
     const reply = await this.request<{ text: string }>("GET", `/logs/crash${query}`);
     return reply.text;
+  }
+
+  /** Asks, from outside any tunnel, how the network treats each name (POST /diagnostics/survey).
+   *  The daemon bounds a survey at 40s; up to three handshakes a name, four names at a time. */
+  async survey(targets: SurveyTarget[]): Promise<string[]> {
+    // Without the user's roots the daemon can't tell a filter's trusted root from no trust at all.
+    await this.shareUserRoots();
+    const reply = await this.request<{ lines?: unknown }>("POST", "/diagnostics/survey", { targets }, 50000);
+    return Array.isArray(reply.lines) ? reply.lines.map(String) : [];
   }
 
   async getConfig(): Promise<ConfigResponse> {
