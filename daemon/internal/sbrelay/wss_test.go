@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter/certificate"
@@ -222,8 +223,26 @@ func TestWSSCarriesThroughAnInterceptorTheDeviceTrusts(t *testing.T) {
 	if !trusted.Status().Running {
 		t.Fatal("wss reports not running after a successful start")
 	}
+	// The app is owed a notice: the filter sees the route's name and credential.
+	deadline := time.Now().Add(5 * time.Second)
+	for trusted.Status().Interceptor == "" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := trusted.Status().Interceptor; got != "Pangea Test Inspection CA" {
+		t.Fatalf("Interceptor = %q, want the inspecting CA named", got)
+	}
 	if err := trusted.Stop(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if got := trusted.Status().Interceptor; got != "" {
+		t.Fatalf("Interceptor = %q after Stop, want it cleared", got)
+	}
+}
+
+// Without roots of the user's own, no chain can be a filter's, so nothing is asked.
+func TestInterceptedByNeedsTheUsersRoots(t *testing.T) {
+	if got := (&refusalProbe{tag: probeTag}).interceptedBy(context.Background(), nil); got != "" {
+		t.Fatalf("interceptedBy = %q with no user roots", got)
 	}
 }
 

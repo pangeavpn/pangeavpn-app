@@ -102,6 +102,7 @@ func buildWSS(p state.WSSProfile) (spec, error) {
 		targetPort: targetPort(p.TargetPort),
 		localPort:  p.LocalPort,
 		annotate:   refusal.annotate,
+		inspect:    refusal.interceptedBy,
 		extraRoots: extraRoots,
 	}, nil
 }
@@ -296,6 +297,7 @@ func buildCDN(name string, protocol cdnProtocol, p state.CDNProfile, ech []byte)
 		targetPort: targetPort(p.TargetPort),
 		localPort:  p.LocalPort,
 		annotate:   refusal.annotate,
+		inspect:    refusal.interceptedBy,
 		extraRoots: extraRoots,
 		pinHost:    host,
 		applyPin: func(pin Pin) []option.Outbound {

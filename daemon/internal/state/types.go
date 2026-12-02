@@ -59,6 +59,9 @@ type CloakStatus struct {
 type TransportStatus struct {
 	Running bool `json:"running"`
 	PID     *int `json:"pid"`
+	// Interceptor names the issuer when a TLS-inspecting filter the user trusts carries the
+	// session (wss and the CDN routes, which accept one); the app shows a notice.
+	Interceptor string `json:"interceptor,omitempty"`
 }
 
 type WireGuardStatus struct {
