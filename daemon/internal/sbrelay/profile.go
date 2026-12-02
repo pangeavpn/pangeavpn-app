@@ -179,7 +179,13 @@ func buildCDN(name string, protocol cdnProtocol, p state.CDNProfile, ech []byte)
 		remote += fmt.Sprintf(", trusting %d of the user's own roots", len(extraRoots))
 	}
 	probe := &option.DirectOutboundOptions{DialerOptions: protectedDialer()}
-	refusal := &refusalProbe{tag: probeTag, at: dialAt, serverName: serverName, path: path, roots: extraRoots, ech: ech, websocket: protocol == cdnVMess}
+	// The probe asks as the route does: browser headers on the WebSocket, Go's own User-Agent
+	// on HTTPUpgrade, which writes its request through net/http.
+	userAgent := ""
+	if protocol == cdnVMess {
+		userAgent = browserUserAgent
+	}
+	refusal := &refusalProbe{tag: probeTag, at: dialAt, serverName: serverName, path: path, roots: extraRoots, ech: ech, websocket: protocol == cdnVMess, userAgent: userAgent}
 	return spec{
 		outbound:   outbound,
 		extra:      []option.Outbound{{Type: C.TypeDirect, Tag: probeTag, Options: probe}},
