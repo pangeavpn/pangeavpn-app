@@ -32,6 +32,108 @@ func NewCDNWS(logs *state.LogStore) *Manager[state.CDNProfile] {
 	return &Manager[state.CDNProfile]{name: "cdnws", source: state.SourceCDNWS, logs: logs, build: cdnBuilder("cdnws", cdnVMess)}
 }
 
+// NewWSS is VMess over a WebSocket over TLS straight to the node's own hostname: the shape a
+// TLS-inspecting filter passes as an ordinary site where it refuses the CDN's names.
+func NewWSS(logs *state.LogStore) *Manager[state.WSSProfile] {
+	return &Manager[state.WSSProfile]{name: "wss", source: state.SourceWSS, logs: logs, build: buildWSS}
+}
+
+func buildWSS(p state.WSSProfile) (spec, error) {
+	host := strings.TrimSpace(p.RemoteHost)
+	remotePort := p.RemotePort
+	if remotePort == 0 {
+		remotePort = 443
+	}
+	if err := validatePorts("wss", host, remotePort, p.LocalPort, p.TargetPort); err != nil {
+		return spec{}, err
+	}
+	// The node is dialled by address alone: resolving its name outside the tunnel would
+	// tell the network which server this is before a byte of TLS goes out.
+	if net.ParseIP(strings.Trim(host, "[]")) == nil {
+		return spec{}, errors.New("wss remoteHost must be the node's address literal")
+	}
+	if p.UUID == "" {
+		return spec{}, errors.New("wss uuid is required")
+	}
+	serverName := strings.TrimSpace(p.ServerName)
+	if serverName == "" || net.ParseIP(serverName) != nil {
+		return spec{}, errors.New("wss serverName must be the node's hostname")
+	}
+	path := p.Path
+	if path == "" {
+		path = "/"
+	}
+	// A WebSocket upgrade is HTTP/1.1: offering h2 lets the node's web server pick it,
+	// and the upgrade then fails.
+	tls := &option.OutboundTLSOptions{Enabled: true, ServerName: serverName, ALPN: badoption.Listable[string]{"http/1.1"}}
+	if utlsAvailable {
+		tls.UTLS = &option.OutboundUTLSOptions{Enabled: true, Fingerprint: "chrome"}
+	}
+	server := option.ServerOptions{Server: host, ServerPort: uint16(remotePort)}
+	userAgent := upgradeUserAgent(p.UserAgent)
+	vmess := &option.VMessOutboundOptions{
+		DialerOptions:               protectedDialer(),
+		ServerOptions:               server,
+		UUID:                        p.UUID,
+		Security:                    "auto",
+		GlobalPadding:               true,
+		AuthenticatedLength:         true,
+		OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: tls},
+		Transport: &option.V2RayTransportOptions{
+			Type:             C.V2RayTransportTypeWebsocket,
+			WebsocketOptions: option.V2RayWebsocketOptions{Path: path, Headers: upgradeHeaders(serverName, userAgent)},
+		},
+	}
+	extraRoots := parseRoots(p.ExtraRootsPEM)
+	remote := net.JoinHostPort(host, strconv.Itoa(remotePort)) + " (" + serverName + "), VMess over WebSocket"
+	if userAgent == "" {
+		remote += ", non-browser User-Agent"
+	}
+	if len(extraRoots) > 0 {
+		remote += fmt.Sprintf(", trusting %d of the user's own roots", len(extraRoots))
+	}
+	probe := &option.DirectOutboundOptions{DialerOptions: protectedDialer()}
+	refusal := &refusalProbe{tag: probeTag, at: &vmess.ServerOptions, serverName: serverName, path: path, roots: extraRoots, websocket: true, userAgent: userAgent}
+	return spec{
+		outbound:   option.Outbound{Type: C.TypeVMess, Tag: outboundTag, Options: vmess},
+		extra:      []option.Outbound{{Type: C.TypeDirect, Tag: probeTag, Options: probe}},
+		remote:     remote,
+		targetHost: targetHost(p.TargetHost),
+		targetPort: targetPort(p.TargetPort),
+		localPort:  p.LocalPort,
+		annotate:   refusal.annotate,
+		extraRoots: extraRoots,
+	}, nil
+}
+
+// upgradeUserAgent resolves a profile's User-Agent policy: "" leaves it to the WebSocket
+// client, which sends Go's "Go-http-client/1.1"; "chrome" is the browser's; anything else
+// is sent as given.
+func upgradeUserAgent(policy string) string {
+	switch policy = strings.TrimSpace(policy); policy {
+	case "":
+		return ""
+	case "chrome":
+		return browserUserAgent
+	default:
+		return policy
+	}
+}
+
+// upgradeHeaders are a browser's upgrade headers when the User-Agent is a browser's, and
+// only the Host otherwise: Origin and the cache headers without a browser's UA are a
+// combination no real client sends.
+func upgradeHeaders(serverName, userAgent string) badoption.HTTPHeader {
+	if userAgent == browserUserAgent {
+		return browserHeaders(serverName)
+	}
+	headers := badoption.HTTPHeader{"Host": {serverName}}
+	if userAgent != "" {
+		headers["User-Agent"] = []string{userAgent}
+	}
+	return headers
+}
+
 type cdnProtocol int
 
 const (
