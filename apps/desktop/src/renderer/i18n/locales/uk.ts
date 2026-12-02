@@ -112,6 +112,8 @@ export const uk = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Частина застосунків або адрес іде в обхід VPN",
   "hero.splitBadge": "Обхід",
+  "hero.inspected": "Ця мережа розшифровує та перевіряє HTTPS за допомогою сертифіката {issuer}, якому довіряє цей пристрій. Ваш трафік усередині VPN залишається зашифрованим.",
+  "hero.inspectedBadge": "Перевірка",
   "state.KILL_SWITCH": "KILL SWITCH УВІМКНЕНО",
   "hero.headline.KILL_SWITCH": "Нічого не {x}",
   "hero.emphasis.KILL_SWITCH": "проходить",
@@ -507,6 +509,7 @@ export const uk = {
   "connect.offline": "Немає підключення до інтернету. Підключимося, щойно воно з'явиться.",
   "connect.expired": "Ваш час вичерпано — поповніть рахунок, щоб підключитися.",
   "connect.recovered": "З'єднання відновлено.",
+  "connect.inspected": "Підключено через мережу, яка перевіряє зашифрований трафік ({issuer}). Вона бачить, до якого сервера ви підключаєтеся, але не ваш трафік усередині VPN.",
   "connect.refreshServersFailed": "Не вдалося оновити список серверів. Спробу буде повторено автоматично.",
 
   // ── Settings toggles ──────────────────────────────────

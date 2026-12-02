@@ -112,6 +112,8 @@ export const ar = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "بعض التطبيقات أو العناوين تتجاوز VPN",
   "hero.splitBadge": "مقسّم",
+  "hero.inspected": "تفك هذه الشبكة تشفير HTTPS وتفحصه باستخدام شهادة من {issuer} يثق بها هذا الجهاز. تبقى حركة مرورك داخل VPN مشفّرة.",
+  "hero.inspectedBadge": "فحص",
   "state.KILL_SWITCH": "مفتاح الإيقاف مفعّل",
   "hero.headline.KILL_SWITCH": "لا شيء {x}",
   "hero.emphasis.KILL_SWITCH": "يمر",
@@ -507,6 +509,7 @@ export const ar = {
   "connect.offline": "لا يوجد اتصال بالإنترنت. سنتصل فور عودته.",
   "connect.expired": "انتهى وقتك — اشحن رصيدك لإعادة الاتصال.",
   "connect.recovered": "تمت استعادة الاتصال.",
+  "connect.inspected": "تم الاتصال عبر شبكة تفحص الحركة المشفّرة ({issuer}). يمكنها أن ترى الخادم الذي تتصل به، لكن ليس حركة مرورك داخل VPN.",
   "connect.refreshServersFailed": "تعذّر تحديث قائمة الخوادم. ستتم إعادة المحاولة تلقائيًا.",
 
   // ── Settings toggles ──────────────────────────────────
