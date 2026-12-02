@@ -136,8 +136,8 @@ export const TectonicProfileSchema = z.object({
 
 // VMess over a WebSocket over TLS straight to the node: remoteHost is the node's address
 // literal, so the dial needs no lookup, and serverName its own hostname. userAgent absent
-// sends none, "chrome" a browser's upgrade headers, anything else verbatim. The daemon sets
-// targetHost/targetPort under a hop.
+// sends the WebSocket client's own (Go-http-client/1.1), "chrome" a browser's upgrade
+// headers, anything else verbatim. The daemon sets targetHost/targetPort under a hop.
 export const WSSProfileSchema = z.object({
   localPort: z.number().int().nonnegative(),
   remoteHost: z.string().min(1),

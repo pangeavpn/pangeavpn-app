@@ -341,7 +341,7 @@ export interface ServerInfo {
     serverName: string;
     path: string;
     uuid: string;
-    /** Absent or "" sends no User-Agent, "chrome" a browser's upgrade headers, else verbatim. */
+    /** Absent or "" sends the WebSocket client's own, Go-http-client/1.1; "chrome" a browser's upgrade headers; else verbatim. */
     userAgent?: string;
   };
   /** Shadowsocks listener that reaches the hub instead of WireGuard, used as a
