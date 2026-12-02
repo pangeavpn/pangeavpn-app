@@ -5,6 +5,8 @@
   const state = q.get("state") || "DISCONNECTED";
   const latencyMs = Number(q.get("latency") || 0);
   const live = state === "CONNECTED";
+  // ?inspect=1: a wss session carried through a TLS-inspecting filter the device trusts.
+  const inspected = live && q.get("inspect") === "1";
   let sub = q.get("sub") || "active";
   let authenticated = q.get("auth") !== "0";
 
@@ -47,17 +49,17 @@
   const status = () => ({
     state,
     detail: "",
-    activeTransport: live ? "reality" : "",
+    activeTransport: live ? (inspected ? "wss" : "reality") : "",
     connectingTransport: state === "CONNECTING" ? "reality" : "",
     cloak: idle,
     naive: idle,
-    reality: running,
+    reality: inspected ? idle : running,
     hysteria2: idle,
     shadowsocks: idle,
     tectonic: idle,
     anytls: idle,
     tuic: idle,
-    wss: idle,
+    wss: inspected ? { ...running, interceptor: "Zscaler Intermediate Root CA" } : idle,
     cdn: idle,
     cdnws: idle,
     snowflake: idle,

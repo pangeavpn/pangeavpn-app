@@ -112,6 +112,8 @@ export const fa = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "برخی برنامه‌ها یا نشانی‌ها از VPN عبور نمی‌کنند",
   "hero.splitBadge": "تفکیک",
+  "hero.inspected": "این شبکه HTTPS را با گواهی {issuer} که این دستگاه به آن اعتماد دارد رمزگشایی و بازرسی می‌کند. ترافیک شما درون VPN همچنان رمزگذاری‌شده می‌ماند.",
+  "hero.inspectedBadge": "بازرسی",
   "state.KILL_SWITCH": "کلید قطع اضطراری فعال",
   "hero.headline.KILL_SWITCH": "هیچ چیز {x}",
   "hero.emphasis.KILL_SWITCH": "عبور نمی‌کند",
@@ -507,6 +509,7 @@ export const fa = {
   "connect.offline": "اتصال اینترنت وجود ندارد. به محض بازگشت آن متصل می‌شویم.",
   "connect.expired": "زمان شما تمام شد — برای اتصال مجدد شارژ کنید.",
   "connect.recovered": "اتصال بازیابی شد.",
+  "connect.inspected": "از طریق شبکه‌ای وصل شدید که ترافیک رمزگذاری‌شده را بازرسی می‌کند ({issuer}). این شبکه می‌بیند به کدام سرور وصل می‌شوید، اما ترافیک شما درون VPN را نمی‌بیند.",
   "connect.refreshServersFailed": "به‌روزرسانی فهرست سرورها ممکن نشد. به‌طور خودکار دوباره تلاش می‌شود.",
 
   // ── Settings toggles ──────────────────────────────────

@@ -112,6 +112,8 @@ export const en = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Some apps or addresses skip the VPN",
   "hero.splitBadge": "Split",
+  "hero.inspected": "This network decrypts and inspects HTTPS with a certificate from {issuer} that this device trusts. Your traffic inside the VPN stays encrypted.",
+  "hero.inspectedBadge": "Inspected",
   "state.KILL_SWITCH": "KILL SWITCH ARMED",
   "hero.headline.KILL_SWITCH": "Nothing gets {x}",
   "hero.emphasis.KILL_SWITCH": "through",
@@ -507,6 +509,7 @@ export const en = {
   "connect.offline": "No internet connection. We'll connect as soon as it's back.",
   "connect.expired": "Your time is up — top up to reconnect.",
   "connect.recovered": "Connection recovered.",
+  "connect.inspected": "Connected through a network that inspects encrypted traffic ({issuer}). It can see which server you connect to, but not your traffic inside the VPN.",
   "connect.refreshServersFailed": "Couldn't refresh the server list. It will retry automatically.",
 
   // ── Settings toggles ──────────────────────────────────

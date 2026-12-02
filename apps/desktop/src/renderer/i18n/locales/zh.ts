@@ -112,6 +112,8 @@ export const zh = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "部分应用或地址绕过 VPN",
   "hero.splitBadge": "分流",
+  "hero.inspected": "此网络使用本设备信任的 {issuer} 证书解密并检查 HTTPS 流量。您在 VPN 内的流量仍然是加密的。",
+  "hero.inspectedBadge": "受检查",
   "state.KILL_SWITCH": "终止开关已启用",
   "hero.headline.KILL_SWITCH": "流量已{x}",
   "hero.emphasis.KILL_SWITCH": "阻断",
@@ -507,6 +509,7 @@ export const zh = {
   "connect.offline": "没有互联网连接。网络恢复后将自动连接。",
   "connect.expired": "您的时长已用完 — 充值后即可重新连接。",
   "connect.recovered": "连接已恢复。",
+  "connect.inspected": "已通过检查加密流量的网络连接（{issuer}）。它能看到您连接的服务器，但看不到您在 VPN 内的流量。",
   "connect.refreshServersFailed": "无法刷新服务器列表，将自动重试。",
 
   // ── Settings toggles ──────────────────────────────────

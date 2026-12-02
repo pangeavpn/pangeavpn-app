@@ -895,6 +895,11 @@ body[data-theme="light"] .login-brand {
   box-shadow: 0 4px 24px rgba(22, 163, 74, 0.28);
 }
 
+.toast.toast-notice {
+  background: rgba(180, 83, 9, 0.9);
+  box-shadow: 0 4px 24px rgba(180, 83, 9, 0.28);
+}
+
 /* ── Devices modal (from menu, logged-in) ───────────────────── */
 
 .devices-modal-card {
@@ -4383,6 +4388,13 @@ body[data-theme="light"] .multihop-chip-flag { box-shadow: 0 0 0 1px rgba(0, 0, 
 }
 
 .hero-split[hidden] { display: none; }
+
+/* A filter the user trusts decrypts the route: the tunnel inside is intact, but say so. */
+.hero-inspect {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
+}
 
 .hero-split svg {
   width: 12px;

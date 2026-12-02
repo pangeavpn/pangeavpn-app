@@ -112,6 +112,8 @@ export const ru = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Часть приложений или адресов идёт в обход VPN",
   "hero.splitBadge": "Обход",
+  "hero.inspected": "Эта сеть расшифровывает и проверяет HTTPS с помощью сертификата {issuer}, которому доверяет это устройство. Ваш трафик внутри VPN остаётся зашифрованным.",
+  "hero.inspectedBadge": "Проверка",
   "state.KILL_SWITCH": "KILL SWITCH ВКЛЮЧЁН",
   "hero.headline.KILL_SWITCH": "Ничего не {x}",
   "hero.emphasis.KILL_SWITCH": "проходит",
@@ -507,6 +509,7 @@ export const ru = {
   "connect.offline": "Нет подключения к интернету. Подключимся, как только оно появится.",
   "connect.expired": "Ваше время вышло — пополните счёт, чтобы подключиться.",
   "connect.recovered": "Соединение восстановлено.",
+  "connect.inspected": "Подключено через сеть, которая проверяет зашифрованный трафик ({issuer}). Она видит, к какому серверу вы подключаетесь, но не ваш трафик внутри VPN.",
   "connect.refreshServersFailed": "Не удалось обновить список серверов. Попытка повторится автоматически.",
 
   // ── Settings toggles ──────────────────────────────────
