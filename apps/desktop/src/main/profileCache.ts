@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ServerInfo } from "../shared/ipc.ts";
 
 /** How long a hub-registered WireGuard peer is reused before re-registering. */
 export const PROFILE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -24,6 +25,16 @@ export interface FingerprintInput {
   customDns: readonly string[];
   hubInTunnel: boolean;
   server: unknown;
+}
+
+/** A hub server entry as the fingerprint sees it: without what the hub changes on its
+ *  own between list refreshes, so a refresh alone never discards a reusable peer.
+ *  `load` is a live figure recomputed from node stats on nearly every refresh; the hub
+ *  rotates ECH keys every few minutes and the edge hands back retry configs. */
+export function fingerprintedServer(server: ServerInfo | null): ServerInfo | null {
+  if (!server) return server;
+  const { load: _load, ...rest } = server;
+  return rest.cdn ? { ...rest, cdn: { ...rest.cdn, ech: undefined } } : rest;
 }
 
 export function profileFingerprint(input: FingerprintInput): string {
