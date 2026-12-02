@@ -343,6 +343,8 @@ export interface ServerInfo {
     uuid: string;
     /** Absent or "" sends the WebSocket client's own, Go-http-client/1.1; "chrome" a browser's upgrade headers; else verbatim. */
     userAgent?: string;
+    /** Other names the node holds a certificate for; only the survey asks about them. */
+    altServerNames?: string[];
   };
   /** Shadowsocks listener that reaches the hub instead of WireGuard, used as a
    *  fallback path for account traffic. Per-region, but the same for all. */
