@@ -3648,6 +3648,7 @@ async function init(): Promise<void> {
   initTheme();
   initAccent();
   mapHost.replaceChildren(buildDriftMap());
+  document.getElementById("loginMapHost")?.replaceChildren(buildDriftMap());
   setInterval(renderSessionClock, 1000);
   await applyStoredLocale();
   initLanguagePicker();
