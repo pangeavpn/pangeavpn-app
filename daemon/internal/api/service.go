@@ -110,6 +110,12 @@ type cdnManager interface {
 	Status() state.TransportStatus
 }
 
+type wssManager interface {
+	transport.Manager
+	Start(ctx context.Context, profile state.WSSProfile) error
+	Status() state.TransportStatus
+}
+
 // shadowsocksProxyManager carries hub control-plane traffic: no WireGuard, no
 // activeTransport, runs before a profile exists. shadowsocks.ProxyManager fits.
 type shadowsocksProxyManager interface {
@@ -162,6 +168,7 @@ type Service struct {
 	tectonic    tectonicManager
 	cdn         cdnManager
 	cdnws       cdnManager
+	wss         wssManager
 	snowflake   snowflakeManager
 	wg          wg.Manager
 	killSwitch  platform.KillSwitch
@@ -447,6 +454,7 @@ func NewService(
 		tectonic:       tectonicManager,
 		cdn:            cdn,
 		cdnws:          cdnws,
+		wss:            sbrelay.NewWSS(logs),
 		snowflake:      snowflakeManager,
 		wg:             wgManager,
 		killSwitch:     killSwitch,
@@ -604,6 +612,8 @@ func (s *Service) managerForKind(kind string) transport.Manager {
 		return s.cdn
 	case "cdnws":
 		return s.cdnws
+	case "wss":
+		return s.wss
 	case "snowflake":
 		return s.snowflake
 	case transportKindWireGuard:
@@ -1234,6 +1244,23 @@ func (s *Service) startCDNWSTransport(ctx context.Context, profile *state.Profil
 	return s.startRelay(ctx, s.cdnws, func(ctx context.Context) error { return s.cdnws.Start(ctx, start) }, &cdnwsCopy.LocalPort, wireGuardProfile)
 }
 
+func (s *Service) startWSSTransport(ctx context.Context, profile *state.Profile, wireGuardProfile *state.WireGuardProfile) error {
+	wssCopy := *profile.WSS
+	profile.WSS = &wssCopy
+	start := s.wssStart(wssCopy)
+	start.LocalPort = 0
+	return s.startRelay(ctx, s.wss, func(ctx context.Context) error { return s.wss.Start(ctx, start) }, &wssCopy.LocalPort, wireGuardProfile)
+}
+
+// wssStart adds the user's own roots, as cdnStart does: an inspecting filter whose CA only
+// the signed-in user trusts must still verify, since the node's name is checked by chain.
+func (s *Service) wssStart(profile state.WSSProfile) state.WSSProfile {
+	s.userRootsMu.RLock()
+	profile.ExtraRootsPEM = s.userRootsPEM
+	s.userRootsMu.RUnlock()
+	return profile
+}
+
 type statusManager interface {
 	transport.Manager
 	Status() state.TransportStatus
@@ -1411,6 +1438,11 @@ func (s *Service) StarterFor(profile *state.Profile, kind string) (transport.Sta
 			return nil, transport.NotConfigured
 		}
 		return s.startCDNWSTransport, transport.Available
+	case "wss":
+		if profile.WSS == nil {
+			return nil, transport.NotConfigured
+		}
+		return s.startWSSTransport, transport.Available
 	case "snowflake":
 		if snowflakeReleaseGated {
 			return nil, transport.Unavailable
@@ -1790,6 +1822,10 @@ func transportLocalPort(profile *state.Profile, kind string) int {
 	case "cdnws":
 		if profile.CDNWS != nil {
 			return profile.CDNWS.LocalPort
+		}
+	case "wss":
+		if profile.WSS != nil {
+			return profile.WSS.LocalPort
 		}
 	case "snowflake":
 		if profile.Snowflake != nil {
@@ -2576,6 +2612,7 @@ func (s *Service) Status(ctx context.Context) state.StatusResponse {
 	tectonicStatus := s.tectonic.Status()
 	cdnStatus := s.cdn.Status()
 	cdnwsStatus := s.cdnws.Status()
+	wssStatus := s.wss.Status()
 	snowflakeStatus := s.snowflake.Status()
 
 	wgStatus := state.WireGuardStatus{Running: false, Detail: "not connected"}
@@ -2612,6 +2649,7 @@ func (s *Service) Status(ctx context.Context) state.StatusResponse {
 		Tectonic:            tectonicStatus,
 		CDN:                 cdnStatus,
 		CDNWS:               cdnwsStatus,
+		WSS:                 wssStatus,
 		Snowflake:           snowflakeStatus,
 		WireGuard:           wgStatus,
 		KillSwitchActive:    s.killSwitch.Active(),
@@ -2967,6 +3005,8 @@ func (s *Service) runHealthCheck(ctx context.Context) {
 		transportRunning = s.cdn.Status().Running
 	case "cdnws":
 		transportRunning = s.cdnws.Status().Running
+	case "wss":
+		transportRunning = s.wss.Status().Running
 	case "snowflake":
 		transportRunning = s.snowflake.Status().Running
 	case transportKindWireGuard:
@@ -3695,6 +3735,16 @@ func (s *Service) recoverActiveTransport(ctx context.Context, profile state.Prof
 		start = func(ctx context.Context) error { return s.cdnws.Start(ctx, s.cdnStart(*profile.CDNWS)) }
 		running = func() bool { return s.cdnws.Status().Running }
 		localPort = profile.CDNWS.LocalPort
+	case "wss":
+		if s.wss.Status().Running {
+			return nil
+		}
+		if profile.WSS == nil {
+			return errors.New("active transport is wss but profile has no wss config")
+		}
+		start = func(ctx context.Context) error { return s.wss.Start(ctx, s.wssStart(*profile.WSS)) }
+		running = func() bool { return s.wss.Status().Running }
+		localPort = profile.WSS.LocalPort
 	case "snowflake":
 		if s.snowflake.Status().Running {
 			return nil
@@ -4176,6 +4226,19 @@ func (s *Service) restoreTransportForAdoption(ctx context.Context, profile *stat
 			return fmt.Errorf("wireguard tunnel is already running but cdnws restore failed: %w", err)
 		}
 		return nil
+	case "wss":
+		if s.wss.Status().Running {
+			return nil
+		}
+		if profile.WSS == nil {
+			return errors.New("wireguard tunnel is already running but this profile has no wss configuration to restore")
+		}
+		s.machine.Set(state.StateConnecting, "restoring wss for active tunnel")
+		s.logs.Add(state.LogInfo, state.SourceDaemon, "wireguard was already running; restoring wss process")
+		if err := s.wss.Start(ctx, s.wssStart(*profile.WSS)); err != nil {
+			return fmt.Errorf("wireguard tunnel is already running but wss restore failed: %w", err)
+		}
+		return nil
 	case "snowflake":
 		if snowflakeReleaseGated {
 			return errors.New("snowflake transport is temporarily unavailable")
@@ -4314,6 +4377,10 @@ func deepCopyProfile(profile state.Profile) state.Profile {
 	if profile.CDNWS != nil {
 		cdnwsCopy := *profile.CDNWS
 		out.CDNWS = &cdnwsCopy
+	}
+	if profile.WSS != nil {
+		wssCopy := *profile.WSS
+		out.WSS = &wssCopy
 	}
 	if profile.Snowflake != nil {
 		snowflakeCopy := *profile.Snowflake
@@ -4663,6 +4730,11 @@ func transportPermitHosts(profile state.Profile) []string {
 			out = append(out, host)
 		}
 	}
+	if profile.WSS != nil {
+		if host := strings.TrimSpace(profile.WSS.RemoteHost); host != "" {
+			out = append(out, host)
+		}
+	}
 	if profile.Tectonic != nil {
 		if host := profile.Tectonic.NodeHost(); host != "" {
 			out = append(out, host)
@@ -4779,6 +4851,9 @@ func (s *Service) vouchedHosts() map[string]bool {
 		}
 		if profile.TUIC != nil {
 			hosts = append(hosts, profile.TUIC.RemoteHost)
+		}
+		if profile.WSS != nil {
+			hosts = append(hosts, profile.WSS.RemoteHost)
 		}
 		if profile.Tectonic != nil {
 			hosts = append(hosts, profile.Tectonic.NodeHost())

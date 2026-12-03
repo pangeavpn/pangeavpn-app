@@ -112,6 +112,8 @@ export const es = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Algunas apps o direcciones evitan la VPN",
   "hero.splitBadge": "Dividido",
+  "hero.inspected": "Esta red descifra e inspecciona HTTPS con un certificado de {issuer} en el que este dispositivo confía. Tu tráfico dentro de la VPN sigue cifrado.",
+  "hero.inspectedBadge": "Inspeccionada",
   "state.KILL_SWITCH": "KILL SWITCH ACTIVO",
   "hero.headline.KILL_SWITCH": "Nada {x}",
   "hero.emphasis.KILL_SWITCH": "pasa",
@@ -256,6 +258,7 @@ export const es = {
   "settings.transport.shadowsocks": "Shadowsocks",
   "settings.transport.anytls": "AnyTLS",
   "settings.transport.tuic": "TUIC",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN (VLESS)",
   "settings.transport.cdnws": "CDN (VMess)",
   "settings.transport.wireguard": "WireGuard (sin camuflaje)",
@@ -269,6 +272,7 @@ export const es = {
   "settings.transport.shadowsocks.desc": "Sin nada de TLS, así que un bloqueo dirigido a TLS no lo alcanza.",
   "settings.transport.anytls.desc": "Una sesión TLS con relleno, que suaviza el patrón TLS-en-TLS que otros transportes TLS dejan ver.",
   "settings.transport.tuic.desc": "QUIC que parece HTTP/3 normal. Necesita una red que deje pasar UDP.",
+  "settings.transport.wss.desc": "Conecta directo al servidor con un WebSocket estándar, como un sitio web. Sigue siendo ilegible incluso en redes que abren el tráfico HTTPS.",
   "settings.transport.cdn.desc": "Pasa por una red de distribución de contenidos, así que bloquear las direcciones de nuestros servidores no lo detiene. Más lento que los demás.",
   "settings.transport.cdnws.desc": "También pasa por una red de distribución de contenidos y sigue siendo ilegible incluso en redes que abren el tráfico HTTPS. Más lento que los demás.",
   "settings.transport.wireguard.desc": "Conecta directo al servidor, sin nada que lo oculte. El más fácil de detectar y cortar para un censor.",
@@ -505,6 +509,7 @@ export const es = {
   "connect.offline": "Sin conexión a internet. Nos conectaremos en cuanto vuelva.",
   "connect.expired": "Tu tiempo se acabó: recarga para reconectar.",
   "connect.recovered": "Conexión recuperada.",
+  "connect.inspected": "Conectado a través de una red que inspecciona el tráfico cifrado ({issuer}). Puede ver a qué servidor te conectas, pero no tu tráfico dentro de la VPN.",
   "connect.refreshServersFailed": "No se pudo actualizar la lista de servidores. Se reintentará automáticamente.",
 
   // ── Settings toggles ──────────────────────────────────

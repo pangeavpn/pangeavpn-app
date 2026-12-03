@@ -157,6 +157,7 @@ const expiredSignOutBtn = document.getElementById("expiredSignOutBtn") as HTMLBu
 const serverRotateBtn = document.getElementById("serverRotateBtn") as HTMLButtonElement;
 const heroPq = document.getElementById("heroPq") as HTMLElement;
 const heroSplit = document.getElementById("heroSplit") as HTMLElement;
+const heroInspect = document.getElementById("heroInspect") as HTMLElement;
 const heroServerLabel = document.getElementById("heroServerLabel") as HTMLElement;
 const multihopBtn = document.getElementById("multihopBtn") as HTMLButtonElement;
 const multihopEntryPop = document.getElementById("multihopEntryPop") as HTMLElement;
@@ -690,6 +691,7 @@ const TRANSPORT_DESCRIPTIONS: Record<string, MessageKey> = {
   shadowsocks: "settings.transport.shadowsocks.desc",
   anytls: "settings.transport.anytls.desc",
   tuic: "settings.transport.tuic.desc",
+  wss: "settings.transport.wss.desc",
   cdn: "settings.transport.cdn.desc",
   cdnws: "settings.transport.cdnws.desc",
   wireguard: "settings.transport.wireguard.desc"
@@ -4227,6 +4229,7 @@ const TRANSPORT_LABELS: Record<string, string> = {
   hysteria2: "Hysteria2",
   anytls: "AnyTLS",
   tuic: "TUIC",
+  wss: "WebSocket",
   cdn: "CDN (VLESS)",
   cdnws: "CDN (VMess)",
   snowflake: "Snowflake",
@@ -4518,6 +4521,7 @@ function renderStatus(status: StatusResponse): void {
   // A post-quantum keyed tunnel looks like any other; the chip is its only tell.
   heroPq.hidden = !(connected && wg.postQuantum === true);
   heroSplit.hidden = !splitChipVisible(connected, status);
+  syncInspectedNotice(connected ? interceptorOf(status) : "", connected);
   syncSplitStatus(status);
   renderSessionClock();
 
@@ -4548,6 +4552,40 @@ function renderStatus(status: StatusResponse): void {
   refreshEntrySlot();
   updateControlStates();
   updateBusyIndicator();
+}
+
+let inspectNoticeShownFor: string | null = null;
+
+/** The issuer a TLS-inspecting filter signed the active route's certificate with, if any:
+ *  only wss and the CDN routes accept one. */
+function interceptorOf(status: StatusResponse): string {
+  switch (status.activeTransport) {
+    case "wss":
+      return status.wss?.interceptor ?? "";
+    case "cdn":
+      return status.cdn?.interceptor ?? "";
+    case "cdnws":
+      return status.cdnws?.interceptor ?? "";
+    default:
+      return "";
+  }
+}
+
+/** A filter the user trusts may carry the tunnel, but never silently: a chip while it does,
+ *  and a toast the first time each session. */
+function syncInspectedNotice(issuer: string, connected: boolean): void {
+  heroInspect.hidden = !issuer;
+  if (issuer) {
+    const note = t("hero.inspected", { issuer });
+    heroInspect.title = note;
+    heroInspect.setAttribute("aria-label", note);
+    if (inspectNoticeShownFor !== issuer) {
+      inspectNoticeShownFor = issuer;
+      showToast(t("connect.inspected", { issuer }), 12000, "notice");
+    }
+  } else if (!connected) {
+    inspectNoticeShownFor = null;
+  }
 }
 
 function renderLogs(entries: LogEntry[]): void {
@@ -4807,12 +4845,13 @@ function startConnectionProgressMessages(): () => void {
   return cleanup;
 }
 
-function showToast(message: string, durationMs = 5000, success = false): void {
+/** tone: false for an error, true for a success, "notice" for something the user should know. */
+function showToast(message: string, durationMs = 5000, tone: boolean | "notice" = false): void {
   const container = document.getElementById("toastContainer");
   if (!container) return;
 
   const toast = document.createElement("div");
-  toast.className = success ? "toast toast-success" : "toast";
+  toast.className = tone === "notice" ? "toast toast-notice" : tone ? "toast toast-success" : "toast";
   toast.textContent = message;
   container.appendChild(toast);
 
@@ -4964,6 +5003,7 @@ type TransportChoice =
   | "shadowsocks"
   | "anytls"
   | "tuic"
+  | "wss"
   | "cdn"
   | "cdnws"
   | "snowflake"
@@ -4985,6 +5025,8 @@ function serverSupportsTransport(server: ServerInfo, transport: TransportChoice)
       return Boolean(server.anytls);
     case "tuic":
       return Boolean(server.tuic);
+    case "wss":
+      return Boolean(server.wss);
     case "cdn":
       return Boolean(server.cdn);
     case "cdnws":

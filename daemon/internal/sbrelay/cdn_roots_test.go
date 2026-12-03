@@ -183,6 +183,13 @@ func TestCDNTrustsRootsTheUserTrusts(t *testing.T) {
 	if err := trusted.Start(ctx, testCDNProfile(port, ca.pem)); err != nil {
 		t.Fatalf("dial with the user's root failed: %v", err)
 	}
+	deadline := time.Now().Add(5 * time.Second)
+	for trusted.Status().Interceptor == "" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := trusted.Status().Interceptor; got != "Pangea Test Inspection CA" {
+		t.Fatalf("Interceptor = %q, want the inspecting CA named for the app's notice", got)
+	}
 	if err := trusted.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}

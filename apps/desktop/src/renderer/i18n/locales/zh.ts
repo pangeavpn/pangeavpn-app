@@ -112,6 +112,8 @@ export const zh = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "部分应用或地址绕过 VPN",
   "hero.splitBadge": "分流",
+  "hero.inspected": "此网络使用本设备信任的 {issuer} 证书解密并检查 HTTPS 流量。您在 VPN 内的流量仍然是加密的。",
+  "hero.inspectedBadge": "受检查",
   "state.KILL_SWITCH": "终止开关已启用",
   "hero.headline.KILL_SWITCH": "流量已{x}",
   "hero.emphasis.KILL_SWITCH": "阻断",
@@ -256,6 +258,7 @@ export const zh = {
   "settings.transport.shadowsocks": "Shadowsocks",
   "settings.transport.anytls": "AnyTLS",
   "settings.transport.tuic": "TUIC",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN (VLESS)",
   "settings.transport.cdnws": "CDN (VMess)",
   "settings.transport.wireguard": "WireGuard（不伪装）",
@@ -269,6 +272,7 @@ export const zh = {
   "settings.transport.shadowsocks.desc": "完全不用 TLS，针对 TLS 的封锁碰不到它。",
   "settings.transport.anytls.desc": "带填充的 TLS 会话，抹平其他 TLS 传输暴露的 TLS-in-TLS 特征。",
   "settings.transport.tuic.desc": "看起来像普通 HTTP/3 的 QUIC。需要网络放行 UDP。",
+  "settings.transport.wss.desc": "通过标准 WebSocket 直连服务器，就像访问普通网站。即使在会解密 HTTPS 流量的网络上也无法被读取。",
   "settings.transport.cdn.desc": "经由内容分发网络（CDN）连接，封锁我们服务器的地址也拦不住它。比其他方式慢。",
   "settings.transport.cdnws.desc": "同样经由内容分发网络（CDN）连接，即使在会解密 HTTPS 流量的网络上也无法被读取。比其他方式慢。",
   "settings.transport.wireguard.desc": "直连服务器，没有任何遮掩。审查者最容易识别并切断。",
@@ -505,6 +509,7 @@ export const zh = {
   "connect.offline": "没有互联网连接。网络恢复后将自动连接。",
   "connect.expired": "您的时长已用完 — 充值后即可重新连接。",
   "connect.recovered": "连接已恢复。",
+  "connect.inspected": "已通过检查加密流量的网络连接（{issuer}）。它能看到您连接的服务器，但看不到您在 VPN 内的流量。",
   "connect.refreshServersFailed": "无法刷新服务器列表，将自动重试。",
 
   // ── Settings toggles ──────────────────────────────────

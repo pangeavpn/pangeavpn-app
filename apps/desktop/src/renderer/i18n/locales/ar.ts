@@ -112,6 +112,8 @@ export const ar = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "بعض التطبيقات أو العناوين تتجاوز VPN",
   "hero.splitBadge": "مقسّم",
+  "hero.inspected": "تفك هذه الشبكة تشفير HTTPS وتفحصه باستخدام شهادة من {issuer} يثق بها هذا الجهاز. تبقى حركة مرورك داخل VPN مشفّرة.",
+  "hero.inspectedBadge": "فحص",
   "state.KILL_SWITCH": "مفتاح الإيقاف مفعّل",
   "hero.headline.KILL_SWITCH": "لا شيء {x}",
   "hero.emphasis.KILL_SWITCH": "يمر",
@@ -256,6 +258,7 @@ export const ar = {
   "settings.transport.shadowsocks": "Shadowsocks",
   "settings.transport.anytls": "AnyTLS",
   "settings.transport.tuic": "TUIC",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN (VLESS)",
   "settings.transport.cdnws": "CDN (VMess)",
   "settings.transport.wireguard": "WireGuard (بدون تمويه)",
@@ -269,6 +272,7 @@ export const ar = {
   "settings.transport.shadowsocks.desc": "لا TLS إطلاقًا، فلا يطاله حجب موجَّه إلى TLS.",
   "settings.transport.anytls.desc": "جلسة TLS مبطَّنة، تخفّف بصمة TLS داخل TLS التي تظهرها وسائط TLS الأخرى.",
   "settings.transport.tuic.desc": "QUIC يبدو مثل HTTP/3 عادي. يحتاج إلى شبكة تسمح بمرور UDP.",
+  "settings.transport.wss.desc": "يتصل بالخادم مباشرة عبر WebSocket قياسي، مثل أي موقع ويب. ويبقى غير مقروء حتى على الشبكات التي تفكّ تشفير حركة HTTPS.",
   "settings.transport.cdn.desc": "يمرّ عبر شبكة توصيل محتوى (CDN)، فلا يوقفه حجب عناوين خوادمنا. أبطأ من غيره.",
   "settings.transport.cdnws.desc": "يمرّ هو أيضًا عبر شبكة توصيل محتوى (CDN)، ويبقى غير مقروء حتى على الشبكات التي تفكّ تشفير حركة HTTPS. أبطأ من غيره.",
   "settings.transport.wireguard.desc": "يتصل بالخادم مباشرة دون أي تمويه. الأسهل على الرقيب أن يكتشفه ويقطعه.",
@@ -505,6 +509,7 @@ export const ar = {
   "connect.offline": "لا يوجد اتصال بالإنترنت. سنتصل فور عودته.",
   "connect.expired": "انتهى وقتك — اشحن رصيدك لإعادة الاتصال.",
   "connect.recovered": "تمت استعادة الاتصال.",
+  "connect.inspected": "تم الاتصال عبر شبكة تفحص الحركة المشفّرة ({issuer}). يمكنها أن ترى الخادم الذي تتصل به، لكن ليس حركة مرورك داخل VPN.",
   "connect.refreshServersFailed": "تعذّر تحديث قائمة الخوادم. ستتم إعادة المحاولة تلقائيًا.",
 
   // ── Settings toggles ──────────────────────────────────

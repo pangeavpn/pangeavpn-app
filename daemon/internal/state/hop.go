@@ -89,6 +89,12 @@ func ApplyHop(p Profile) Profile {
 		cdnws.TargetHost = loopbackHost
 		out.CDNWS = &cdnws
 	}
+	if p.WSS != nil {
+		wss := *p.WSS
+		wss.TargetPort = singBoxTargetPort(p.Hop)
+		wss.TargetHost = loopbackHost
+		out.WSS = &wss
+	}
 	// Tectonic's node hands every session to its own WireGuard and takes no
 	// per-session target, so through an entry node it would egress there.
 	if p.Hop != nil {

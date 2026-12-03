@@ -112,6 +112,8 @@ export const fr = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Certaines applications ou adresses contournent le VPN",
   "hero.splitBadge": "Divisé",
+  "hero.inspected": "Ce réseau déchiffre et inspecte le HTTPS avec un certificat de {issuer} auquel cet appareil fait confiance. Votre trafic dans le VPN reste chiffré.",
+  "hero.inspectedBadge": "Inspecté",
   "state.KILL_SWITCH": "KILL SWITCH ACTIF",
   "hero.headline.KILL_SWITCH": "Rien ne {x}",
   "hero.emphasis.KILL_SWITCH": "passe",
@@ -256,6 +258,7 @@ export const fr = {
   "settings.transport.shadowsocks": "Shadowsocks",
   "settings.transport.anytls": "AnyTLS",
   "settings.transport.tuic": "TUIC",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN (VLESS)",
   "settings.transport.cdnws": "CDN (VMess)",
   "settings.transport.wireguard": "WireGuard (sans camouflage)",
@@ -269,6 +272,7 @@ export const fr = {
   "settings.transport.shadowsocks.desc": "Aucun TLS du tout, donc un blocage visant TLS le manque.",
   "settings.transport.anytls.desc": "Une session TLS avec remplissage, qui atténue la signature TLS-dans-TLS que d'autres transports TLS laissent voir.",
   "settings.transport.tuic.desc": "Du QUIC qui ressemble à du HTTP/3 ordinaire. Nécessite un réseau qui laisse passer l'UDP.",
+  "settings.transport.wss.desc": "Se connecte directement au serveur par un WebSocket standard, comme un site web. Reste illisible même sur les réseaux qui ouvrent le trafic HTTPS.",
   "settings.transport.cdn.desc": "Passe par un réseau de diffusion de contenu, donc bloquer les adresses de nos serveurs ne l'arrête pas. Plus lent que les autres.",
   "settings.transport.cdnws.desc": "Passe aussi par un réseau de diffusion de contenu et reste illisible même sur les réseaux qui ouvrent le trafic HTTPS. Plus lent que les autres.",
   "settings.transport.wireguard.desc": "Se connecte directement au serveur, sans rien pour le masquer. La plus facile à repérer et à couper pour un censeur.",
@@ -505,6 +509,7 @@ export const fr = {
   "connect.offline": "Pas de connexion internet. Nous nous connecterons dès son retour.",
   "connect.expired": "Votre temps est écoulé — rechargez pour vous reconnecter.",
   "connect.recovered": "Connexion rétablie.",
+  "connect.inspected": "Connecté via un réseau qui inspecte le trafic chiffré ({issuer}). Il voit à quel serveur vous vous connectez, mais pas votre trafic dans le VPN.",
   "connect.refreshServersFailed": "Impossible d'actualiser la liste des serveurs. Une nouvelle tentative sera effectuée automatiquement.",
 
   // ── Settings toggles ──────────────────────────────────

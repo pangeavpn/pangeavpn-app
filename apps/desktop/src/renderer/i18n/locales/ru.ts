@@ -112,6 +112,8 @@ export const ru = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Часть приложений или адресов идёт в обход VPN",
   "hero.splitBadge": "Обход",
+  "hero.inspected": "Эта сеть расшифровывает и проверяет HTTPS с помощью сертификата {issuer}, которому доверяет это устройство. Ваш трафик внутри VPN остаётся зашифрованным.",
+  "hero.inspectedBadge": "Проверка",
   "state.KILL_SWITCH": "KILL SWITCH ВКЛЮЧЁН",
   "hero.headline.KILL_SWITCH": "Ничего не {x}",
   "hero.emphasis.KILL_SWITCH": "проходит",
@@ -256,6 +258,7 @@ export const ru = {
   "settings.transport.shadowsocks": "Shadowsocks",
   "settings.transport.anytls": "AnyTLS",
   "settings.transport.tuic": "TUIC",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN (VLESS)",
   "settings.transport.cdnws": "CDN (VMess)",
   "settings.transport.wireguard": "WireGuard (без маскировки)",
@@ -269,6 +272,7 @@ export const ru = {
   "settings.transport.shadowsocks.desc": "Никакого TLS, поэтому блокировка, нацеленная на TLS, его не задевает.",
   "settings.transport.anytls.desc": "TLS-сессия с заполнением, сглаживающая признак TLS-в-TLS, который выдают другие TLS-транспорты.",
   "settings.transport.tuic.desc": "QUIC, похожий на обычный HTTP/3. Нужна сеть, которая пропускает UDP.",
+  "settings.transport.wss.desc": "Подключается прямо к серверу через обычный WebSocket, как веб-сайт. Остаётся нечитаемым даже в сетях, которые вскрывают HTTPS-трафик.",
   "settings.transport.cdn.desc": "Идёт через сеть доставки контента (CDN), поэтому блокировка адресов наших серверов его не останавливает. Медленнее остальных.",
   "settings.transport.cdnws.desc": "Тоже идёт через сеть доставки контента (CDN) и остаётся нечитаемым даже в сетях, которые вскрывают HTTPS-трафик. Медленнее остальных.",
   "settings.transport.wireguard.desc": "Подключается прямо к серверу, ничем не прикрываясь. Цензору проще всего заметить и отрезать.",
@@ -505,6 +509,7 @@ export const ru = {
   "connect.offline": "Нет подключения к интернету. Подключимся, как только оно появится.",
   "connect.expired": "Ваше время вышло — пополните счёт, чтобы подключиться.",
   "connect.recovered": "Соединение восстановлено.",
+  "connect.inspected": "Подключено через сеть, которая проверяет зашифрованный трафик ({issuer}). Она видит, к какому серверу вы подключаетесь, но не ваш трафик внутри VPN.",
   "connect.refreshServersFailed": "Не удалось обновить список серверов. Попытка повторится автоматически.",
 
   // ── Settings toggles ──────────────────────────────────

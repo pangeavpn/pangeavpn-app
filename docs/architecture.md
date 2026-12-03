@@ -125,6 +125,7 @@ client for the HTTP API registered in
 | `POST` | `/killswitch/clear` | Clear an inactive-session lock |
 | `POST` | `/transport-memory/clear` | Forget the last-good transport remembered for each network |
 | `POST` | `/user-roots` | Hand over the roots the signed-in user trusts (such as a school's TLS-inspection CA), which the CDN dial adds to the system store; held in memory only |
+| `POST` | `/diagnostics/survey` | Ask, from outside any tunnel, how the network treats up to 16 names the app chose: who answers TLS and whose root vouches for the certificate, what a plain GET gets, and whether a WebSocket upgrade gets through with Go's User-Agent and with a browser's. Sockets are pinned to the physical NIC like the CDN dial; nothing is sent through a certificate nobody trusts, and paths are never reported |
 | `POST` | `/realityproxy/start`, `/realityproxy/stop` | Run the local REALITY proxy that carries hub traffic |
 | `POST` | `/ssproxy/start`, `/ssproxy/stop` | Run the local Shadowsocks proxy that carries hub traffic |
 | `POST` | `/pq/offer`, `/pq/finish`, `/pq/encapsulate` | ML-KEM-768 key material for the peer's pre-shared key and the hub channel |
@@ -315,10 +316,11 @@ In automatic mode the daemon tries transports in this order:
 5. TUIC
 6. NaiveProxy
 7. AnyTLS
-8. CDN over VMess (`cdnws`)
-9. CDN over VLESS (`cdn`)
-10. Snowflake
-11. Tectonic (beta, so it comes last)
+8. Direct WebSocket (`wss`)
+9. CDN over VMess (`cdnws`)
+10. CDN over VLESS (`cdn`)
+11. Snowflake
+12. Tectonic (beta, so it comes last)
 
 The order is `AutoCascadeOrder` in
 [`daemon/internal/transport/cascade.go`](../daemon/internal/transport/cascade.go),
@@ -395,6 +397,7 @@ Application traffic
 | TUIC | [`daemon/internal/sbrelay`](../daemon/internal/sbrelay) using embedded sing-box (TUIC v5 over QUIC, node certificate pinned) | Enabled when provisioned |
 | NaiveProxy | [`daemon/internal/naive`](../daemon/internal/naive) with a CGO-linked native engine and in-process relay | Windows and macOS builds when the native inputs resolve; release CI requires it. Android arm64-v8a |
 | AnyTLS | [`daemon/internal/anytls`](../daemon/internal/anytls) using embedded sing-box (padded TLS session, WireGuard carried as UDP-over-TCP) | Enabled when provisioned |
+| Direct WebSocket (`wss`) | [`daemon/internal/sbrelay`](../daemon/internal/sbrelay) using embedded sing-box (VMess over a WebSocket + TLS, dialled at the node's own address under its hostname, with the hostname's public certificate) | Enabled when the node's `wss` block is provisioned |
 | CDN VMess (`cdnws`) | [`daemon/internal/sbrelay`](../daemon/internal/sbrelay) using embedded sing-box (VMess over a WebSocket + TLS, dialled at a CDN edge that proxies to the node) | Enabled when the node's `cdn` block carries a `vmess` route |
 | CDN VLESS (`cdn`) | [`daemon/internal/sbrelay`](../daemon/internal/sbrelay) using embedded sing-box (VLESS over HTTPUpgrade + TLS, dialled at the same kind of edge) | Enabled when provisioned |
 | Tectonic | [`daemon/internal/tectonic`](../daemon/internal/tectonic) using the [Tectonic](https://github.com/pangeavpn/Tectonic) library (WireGuard spread over short-lived TLS 1.3 lanes) | Beta. Enabled when the hub issues a credential, never under multihop; auto mode tries it last |
@@ -423,6 +426,19 @@ mode tries `cdnws` first. Both come from the node's one `cdn` block: the VLESS
 fields build `cdn`, and its `vmess` route, when present, builds `cdnws`. Tectonic
 deliberately refuses these filters, since its login only holds on an unbroken
 TLS session.
+
+`wss` is the same VMess-over-WebSocket shape without the CDN. It dials the
+node's address directly, with the node's own hostname for SNI and `Host` and
+the public certificate the node's web server holds for it, so a filter sees an
+ordinary HTTPS site rather than a Cloudflare one. Because the address is the
+node's own, it is permitted and routed like any other dedicated transport
+endpoint, not treated as a shared edge. It offers only HTTP/1.1, so the web
+server can't take the upgrade onto h2. By default it sends a client's
+User-Agent rather than a browser's, because some filters answer a browser with
+a sign-in or caution page that a tunnel can't follow. It trusts the same
+user roots as CDN. When an upgrade is refused, the daemon asks again outside the
+tunnel and logs who answered, where a redirect pointed (host and path only),
+and whether the other kind of User-Agent got a different answer.
 
 The daemon never launches a separate `wg`, `wg-quick`, `wireguard-go`, Cloak or
 NaiveProxy process. "In-process" is about the tunnel engines, though, not every

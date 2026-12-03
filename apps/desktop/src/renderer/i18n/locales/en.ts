@@ -112,6 +112,8 @@ export const en = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "Some apps or addresses skip the VPN",
   "hero.splitBadge": "Split",
+  "hero.inspected": "This network decrypts and inspects HTTPS with a certificate from {issuer} that this device trusts. Your traffic inside the VPN stays encrypted.",
+  "hero.inspectedBadge": "Inspected",
   "state.KILL_SWITCH": "KILL SWITCH ARMED",
   "hero.headline.KILL_SWITCH": "Nothing gets {x}",
   "hero.emphasis.KILL_SWITCH": "through",
@@ -256,6 +258,7 @@ export const en = {
   "settings.transport.shadowsocks": "Shadowsocks",
   "settings.transport.anytls": "AnyTLS",
   "settings.transport.tuic": "TUIC",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN (VLESS)",
   "settings.transport.cdnws": "CDN (VMess)",
   "settings.transport.wireguard": "WireGuard (no disguise)",
@@ -269,6 +272,7 @@ export const en = {
   "settings.transport.shadowsocks.desc": "No TLS at all, so a block aimed at TLS misses it.",
   "settings.transport.anytls.desc": "A padded TLS session, smoothing the TLS-in-TLS shape other TLS transports leak.",
   "settings.transport.tuic.desc": "QUIC that looks like ordinary HTTP/3. Needs a network that lets UDP through.",
+  "settings.transport.wss.desc": "Connects straight to the server over a standard WebSocket, like a website. Stays unreadable even on networks that open up HTTPS traffic.",
   "settings.transport.cdn.desc": "Goes through a content delivery network, so blocking our servers' addresses doesn't stop it. Slower than the others.",
   "settings.transport.cdnws.desc": "Also goes through a content delivery network, and stays unreadable even on networks that open up HTTPS traffic. Slower than the others.",
   "settings.transport.wireguard.desc": "Connects straight to the server, nothing hiding it. The easiest for a censor to spot and block.",
@@ -505,6 +509,7 @@ export const en = {
   "connect.offline": "No internet connection. We'll connect as soon as it's back.",
   "connect.expired": "Your time is up — top up to reconnect.",
   "connect.recovered": "Connection recovered.",
+  "connect.inspected": "Connected through a network that inspects encrypted traffic ({issuer}). It can see which server you connect to, but not your traffic inside the VPN.",
   "connect.refreshServersFailed": "Couldn't refresh the server list. It will retry automatically.",
 
   // ── Settings toggles ──────────────────────────────────

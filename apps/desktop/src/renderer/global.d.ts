@@ -151,6 +151,7 @@ declare global {
     shadowsocks?: boolean;
     anytls?: boolean;
     tuic?: boolean;
+    wss?: boolean;
     cdn?: boolean;
     cdnws?: boolean;
     snowflake?: boolean;
@@ -249,8 +250,8 @@ declare global {
     /** Developer option: send hub traffic through the tunnel, not around it. */
     setHubInTunnel: (enabled: boolean) => Promise<void>;
     getHubInTunnel: () => Promise<boolean>;
-    setPreferredTransport: (value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard") => Promise<void>;
-    getPreferredTransport: () => Promise<"auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard">;
+    setPreferredTransport: (value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard") => Promise<void>;
+    getPreferredTransport: () => Promise<"auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard">;
     setLaunchAtStartup: (enabled: boolean) => Promise<void>;
     getLaunchAtStartup: () => Promise<boolean>;
     setLockdown: (enabled: boolean) => Promise<void>;

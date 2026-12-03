@@ -179,3 +179,30 @@ test("a host collector that fails becomes a section with the reason", async () =
   );
   assert.match(section(payload, "host"), /^<host unavailable: powershell\.exe ENOENT>$/);
 });
+
+test("the network survey lands right after the host, with addresses redacted and names kept", async () => {
+  const payload = await collectDiagnostics(
+    sources({
+      hostSnapshot: async () => "host",
+      networkSurvey: async () =>
+        'au-sydney-1:\n  wss syd1.node.example at 203.0.113.7:8443: certificate from "Zscaler Intermediate Root CA", trusted by the system'
+    })
+  );
+  const names = payload.sections.map((s) => s.name);
+  assert.equal(names.indexOf("survey"), names.indexOf("host") + 1);
+  const text = section(payload, "survey");
+  assert.match(text, /wss syd1\.node\.example at \[redacted:ipv4\]:8443/);
+  assert.match(text, /Zscaler Intermediate Root CA/);
+});
+
+test("a survey that fails, or none at all, still leaves a section that says why", async () => {
+  assert.match(section(await collectDiagnostics(sources()), "survey"), /^<survey not run>$/);
+  const failed = await collectDiagnostics(
+    sources({
+      networkSurvey: async () => {
+        throw new Error("daemon request failed (404)");
+      }
+    })
+  );
+  assert.match(section(failed, "survey"), /^<survey unavailable: daemon request failed \(404\)>$/);
+});
