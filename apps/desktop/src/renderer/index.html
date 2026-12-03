@@ -57,7 +57,13 @@
     <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
 
     <div id="loginScreen" class="login-screen" hidden>
-      <span class="login-brand" role="img" aria-label="PangeaVPN" data-i18n-aria-label="header.brandAriaLabel"></span>
+      <div class="login-aside">
+        <div id="loginMapHost" class="login-map" aria-hidden="true"></div>
+        <div class="login-wordmark">
+          <span class="login-brand" role="img" aria-label="PangeaVPN" data-i18n-aria-label="header.brandAriaLabel"></span>
+          <h1 data-i18n="app.brand">PangeaVPN</h1>
+        </div>
+      </div>
       <div class="login-tools">
         <button id="loginThemeToggleBtn" class="btn-icon theme-toggle" type="button" aria-pressed="false" aria-label="Toggle theme" data-i18n-aria-label="header.toggleTheme" title="Toggle theme" data-i18n-title="header.toggleTheme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M20.2 14.2A8.2 8.2 0 0 1 9.8 3.8a8.2 8.2 0 1 0 10.4 10.4Z"/></svg>
@@ -67,7 +73,6 @@
         </button>
       </div>
       <div class="login-content">
-        <h1 data-i18n="app.brand">PangeaVPN</h1>
         <div id="loginChooser" class="login-chooser">
           <button id="browserSignInBtn" class="login-button" type="button" data-i18n="login.browser.signIn">Sign in with browser</button>
           <p class="login-note" data-i18n="login.browser.note">Opens pangeavpn.org in your browser. For the most private sign-in, use your account number instead.</p>

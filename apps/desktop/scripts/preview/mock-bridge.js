@@ -7,6 +7,11 @@
   const live = state === "CONNECTED";
   let sub = q.get("sub") || "active";
   let authenticated = q.get("auth") !== "0";
+  const loginScenario = q.get("login");
+  if (q.get("theme")) localStorage.setItem("pangea-vpn-theme", q.get("theme"));
+  if (loginScenario === "browser") {
+    addEventListener("load", () => setTimeout(() => document.getElementById("browserSignInBtn")?.click(), 300));
+  }
 
   const calls = (window.__calls = []);
   window.__setSub = (next) => {
@@ -86,6 +91,7 @@
     getConfig: { profiles: [] },
     getLogs: [],
     login: () => {
+      if (loginScenario === "fail") return { authenticated: false, user: null, error: "INVALID_ACCOUNT_NUMBER" };
       authenticated = true;
       return { authenticated: true, user: { email: "", name: "" } };
     },
