@@ -108,6 +108,15 @@ func TestBodiesQueriesAndReplies(t *testing.T) {
 	}
 }
 
+func TestStatusJSONIsTheReplyAsSent(t *testing.T) {
+	reply := `{"state":"CONNECTED","profileId":"p1","extra":{"b":1,"a":2}}`
+	c, seen := daemonStub(t, func(seenRequest) (int, string) { return 200, reply })
+	raw, err := c.GetStatusJSON(context.Background())
+	if err != nil || string(raw) != reply || (*seen)[0] != (seenRequest{"GET", "/status", ""}) {
+		t.Fatalf("got %s %v %+v", raw, err, *seen)
+	}
+}
+
 func TestA2xxThatIsNotJSONFails(t *testing.T) {
 	c, _ := daemonStub(t, func(seenRequest) (int, string) { return 200, "" })
 	if _, err := c.ClearKillSwitch(context.Background()); err == nil {

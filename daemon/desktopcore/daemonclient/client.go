@@ -172,6 +172,14 @@ func (c *DaemonClient) GetStatus(ctx context.Context) (state.StatusResponse, err
 	return out, err
 }
 
+// GetStatusJSON is GetStatus with the reply as the daemon wrote it, for a
+// caller that hands it on whole (the renderer's getStatus).
+func (c *DaemonClient) GetStatusJSON(ctx context.Context) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := c.request(ctx, http.MethodGet, "/status", nil, 0, &out)
+	return out, err
+}
+
 // Connect starts a session on a profile already stored with the daemon.
 func (c *DaemonClient) Connect(ctx context.Context, profileID string, opts ConnectOptions) (OkResponse, error) {
 	return c.connectLike(ctx, "/connect", profileID, opts)
