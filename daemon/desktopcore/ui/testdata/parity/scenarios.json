@@ -1,0 +1,283 @@
+[
+  {
+    "name": "disconnected",
+    "query": "state=DISCONNECTED",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#serverPickerBtn" }, { "wait": 500 }, { "checkpoint": "picker-open" },
+      { "key": "Escape" }, { "wait": 400 }, { "checkpoint": "picker-escaped" },
+      { "click": "#serverPickerBtn" }, { "wait": 500 },
+      { "click": "#serverPickerOverlayList .region-row[data-key=\"eu-central\"]" }, { "wait": 300 }, { "checkpoint": "connecting" },
+      { "wait": 1500 }, { "checkpoint": "after-connect" }
+    ]
+  },
+  {
+    "name": "connected",
+    "query": "state=CONNECTED",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#multihopBtn" }, { "wait": 300 }, { "checkpoint": "multihop-on" },
+      { "click": "#regionSlots .region-entry-slot" }, { "wait": 300 }, { "checkpoint": "entry-pop" },
+      { "click": "#multihopEntryChips .multihop-chip:nth-child(3)" }, { "wait": 300 }, { "checkpoint": "entry-chosen" },
+      { "wait": 2000 }, { "checkpoint": "after-redial" },
+      { "click": "#serverRotateBtn" }, { "wait": 300 }, { "checkpoint": "rotating" },
+      { "wait": 2000 }, { "checkpoint": "rotated" },
+      { "click": "#multihopBtn" }, { "wait": 2000 }, { "checkpoint": "multihop-off" },
+      { "click": "#serverDisconnectBtn" }, { "wait": 300 }, { "checkpoint": "disconnecting" }
+    ]
+  },
+  {
+    "name": "connected-picker",
+    "query": "state=CONNECTED&servers=many",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#serverPickerBtn" }, { "wait": 500 }, { "checkpoint": "picker-open" },
+      { "click": "#serverPickerOverlayList .region-wrap[data-key=\"us-west\"] .region-expand" }, { "wait": 200 }, { "checkpoint": "expanded" },
+      { "click": "#serverPickerOverlayList .region-wrap[data-key=\"us-west\"] .region-node:nth-child(2)" }, { "wait": 300 }, { "checkpoint": "node-picked" },
+      { "wait": 2000 }, { "checkpoint": "switched" },
+      { "click": "#multihopBtn" }, { "wait": 300 },
+      { "click": "#serverPickerBtn" }, { "wait": 500 }, { "checkpoint": "picker-multihop" }
+    ]
+  },
+  {
+    "name": "connecting",
+    "query": "state=CONNECTING",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "error",
+    "query": "state=ERROR",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "killswitch",
+    "query": "state=DISCONNECTED&ks=1",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "login",
+    "query": "auth=0",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "login" },
+      { "click": "#loginScreenBtn" }, { "wait": 200 }, { "checkpoint": "empty-token" },
+      { "input": "#loginTokenInput", "value": "abcdefgh jkmn" }, { "wait": 100 }, { "checkpoint": "typed" },
+      { "click": "#loginScreenBtn" }, { "wait": 1500 }, { "checkpoint": "signed-in" }
+    ]
+  },
+  {
+    "name": "login-fail",
+    "query": "auth=0&login=fail",
+    "steps": [
+      { "wait": 3000 },
+      { "input": "#loginTokenInput", "value": "ABCDEFGHJKMNPQRS" },
+      { "key": "Enter", "target": "#loginTokenInput" }, { "wait": 500 }, { "checkpoint": "failed" }
+    ]
+  },
+  {
+    "name": "login-browser",
+    "query": "auth=0&login=browser",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "waiting" },
+      { "click": "#browserSignInEnterCodeBtn" }, { "wait": 100 }, { "checkpoint": "code-form" },
+      { "input": "#browserSignInCodeInput", "value": "abcde1234" }, { "click": "#browserSignInCodeBtn" }, { "wait": 200 }, { "checkpoint": "short-code" },
+      { "input": "#browserSignInCodeInput", "value": "abcde12345" }, { "click": "#browserSignInCodeBtn" }, { "wait": 1500 }, { "checkpoint": "signed-in" }
+    ]
+  },
+  {
+    "name": "login-browser-cancel",
+    "query": "auth=0&login=browser",
+    "steps": [
+      { "wait": 3000 },
+      { "click": "#browserSignInCancelBtn" }, { "wait": 300 }, { "checkpoint": "cancelled" },
+      { "click": "#loginSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings-signed-out" }
+    ]
+  },
+  {
+    "name": "expired",
+    "query": "sub=expired",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#expiredRecheckBtn" }, { "wait": 300 }, { "checkpoint": "checking" },
+      { "wait": 1000 }, { "checkpoint": "still-expired" },
+      { "click": "#expiredSignOutBtn" }, { "wait": 1000 }, { "checkpoint": "signed-out" }
+    ]
+  },
+  {
+    "name": "expired-connected",
+    "query": "sub=expired&state=CONNECTED",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "no-subscription",
+    "query": "sub=none",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" }
+    ]
+  },
+  {
+    "name": "daemon-setup",
+    "query": "daemon=setup",
+    "steps": [
+      { "wait": 2000 }, { "checkpoint": "recovery" },
+      { "click": "#daemonRecoveryBtn" }, { "wait": 500 }, { "checkpoint": "restart-failed" }
+    ]
+  },
+  {
+    "name": "daemon-down",
+    "query": "daemon=down",
+    "steps": [
+      { "wait": 2200 }, { "checkpoint": "loading" },
+      { "wait": 29800 }, { "checkpoint": "recovery" }
+    ]
+  },
+  {
+    "name": "settings",
+    "query": "state=DISCONNECTED",
+    "steps": [
+      { "wait": 3000 },
+      { "click": "#menuBtn" }, { "wait": 200 }, { "checkpoint": "menu-open" },
+      { "click": "#heroCard" }, { "wait": 200 }, { "checkpoint": "menu-closed" },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secProvisioning\"]" }, { "wait": 1000 }, { "checkpoint": "nav-provisioning" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secNetwork\"]" }, { "wait": 1000 }, { "checkpoint": "nav-network" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secSplitTunnel\"]" }, { "wait": 1000 }, { "checkpoint": "nav-split" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secStartup\"]" }, { "wait": 1000 }, { "checkpoint": "nav-startup" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secNotifications\"]" }, { "wait": 1000 }, { "checkpoint": "nav-notifications" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secPanic\"]" }, { "wait": 1000 }, { "checkpoint": "nav-panic" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secLanguage\"]" }, { "wait": 1000 }, { "checkpoint": "nav-language" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secAppearance\"]" }, { "wait": 1000 }, { "checkpoint": "nav-appearance" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secUpdate\"]" }, { "wait": 1000 }, { "checkpoint": "nav-update" },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secTransport\"]" }, { "wait": 1000 }, { "checkpoint": "nav-transport" },
+      { "click": "#transportPickerBtn" }, { "wait": 300 }, { "checkpoint": "transport-pane" },
+      { "click": "#transportOptions .option-row[data-value=\"shadowsocks\"]" }, { "wait": 500 }, { "checkpoint": "transport-picked" },
+      { "key": "Escape" }, { "wait": 300 }, { "checkpoint": "transport-escaped" },
+      { "click": "#provisioningPickerBtn" }, { "wait": 300 }, { "checkpoint": "provisioning-pane" },
+      { "click": "#hubRealityToggle" }, { "wait": 300 }, { "checkpoint": "hub-toggled" },
+      { "click": "#hubFrontedTestBtn" }, { "wait": 300 }, { "checkpoint": "hub-tested" },
+      { "click": "#provisioningBackBtn" }, { "wait": 300 }, { "checkpoint": "provisioning-back" },
+      { "click": "#accountNumberToggleBtn" }, { "wait": 300 }, { "checkpoint": "account-revealed" },
+      { "click": "#allowLanToggle" }, { "click": "#postQuantumToggle" }, { "wait": 300 }, { "checkpoint": "network-toggles" },
+      { "change": "#dnsPresetSelect", "value": "quad9" }, { "wait": 300 }, { "checkpoint": "dns-quad9" },
+      { "change": "#dnsPresetSelect", "value": "custom" }, { "wait": 300 }, { "checkpoint": "dns-custom" },
+      { "change": "#wireguardMtuInput", "value": "1300" }, { "wait": 300 }, { "checkpoint": "mtu" },
+      { "click": "#autoConnectToggle" }, { "click": "#lockdownToggle" }, { "click": "#notificationsToggle" }, { "click": "#panicWipeToggle" }, { "wait": 300 }, { "checkpoint": "startup-toggles" },
+      { "click": "#checkUpdatesBtn" }, { "wait": 300 }, { "checkpoint": "update-checked" },
+      { "key": "Escape" }, { "wait": 300 }, { "checkpoint": "closed" }
+    ]
+  },
+  {
+    "name": "appearance",
+    "query": "state=CONNECTED&platform=darwin",
+    "steps": [
+      { "wait": 3000 },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secAppearance\"]" }, { "wait": 1000 }, { "checkpoint": "appearance" },
+      { "click": "#accentSwatches .accent-swatch[data-accent=\"ocean\"]" }, { "wait": 200 }, { "checkpoint": "accent-ocean" },
+      { "click": "#regionStyleOptions .region-style-option[data-style=\"drawer\"]" }, { "wait": 200 }, { "checkpoint": "style-drawer" },
+      { "click": "#showInDockToggle" }, { "wait": 200 }, { "checkpoint": "dock-off" },
+      { "change": "#languageSelect", "value": "fr" }, { "wait": 300 }, { "checkpoint": "language-fr" },
+      { "click": "#settingsOverlayCloseBtn" }, { "wait": 300 }, { "checkpoint": "closed" },
+      { "click": "#themeToggleBtn" }, { "wait": 200 }, { "checkpoint": "theme-light" },
+      { "click": "#regionSlots .region-row" }, { "wait": 300 }, { "checkpoint": "slot-clicked" },
+      { "wait": 2000 }, { "checkpoint": "slot-switched" }
+    ]
+  },
+  {
+    "name": "region-styles",
+    "query": "state=DISCONNECTED&servers=many",
+    "storage": { "pangea-vpn-region-style": "ledger", "pangea-vpn-accent": "rose" },
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "ledger" },
+      { "click": "#serverPickerBtn" }, { "wait": 500 }, { "checkpoint": "picker" }
+    ]
+  },
+  {
+    "name": "theme-light-win",
+    "query": "theme=light&platform=win32&state=CONNECTED",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" }
+    ]
+  },
+  {
+    "name": "lang-fr",
+    "query": "lang=fr&state=CONNECTED",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" }
+    ]
+  },
+  {
+    "name": "lang-ar-expired",
+    "query": "lang=ar&sub=expired",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "lang-fa-expired",
+    "query": "lang=fa&sub=expired&platform=linux",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "lang-ru-zh",
+    "query": "lang=ru&state=CONNECTING",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" }
+    ]
+  },
+  {
+    "name": "lang-zh",
+    "query": "lang=zh&sub=expired",
+    "steps": [{ "wait": 3000 }, { "checkpoint": "loaded" }]
+  },
+  {
+    "name": "logs",
+    "query": "state=CONNECTED",
+    "storage": { "pangea:verboseErrors": "1" },
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "loaded" },
+      { "click": "#logsSection .collapse-toggle" }, { "wait": 600 }, { "checkpoint": "logs-open" },
+      { "click": "#copyLogsBtn" }, { "wait": 100 }, { "checkpoint": "copy-empty" },
+      { "click": "#clearLogsBtn" }, { "wait": 100 }, { "checkpoint": "cleared" },
+      { "click": "#sendDiagnosticsBtn" }, { "wait": 200 }, { "checkpoint": "diagnostics" },
+      { "input": "#diagnosticsNote", "value": "it broke" },
+      { "click": "#diagnosticsSendBtn" }, { "wait": 300 }, { "checkpoint": "diagnostics-sent" },
+      { "key": "Escape" }, { "wait": 200 }, { "checkpoint": "diagnostics-closed" },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 },
+      { "click": "#settingsNav .settings-nav-item[data-settings-target=\"secDeveloper\"]" }, { "wait": 1000 }, { "checkpoint": "developer" },
+      { "click": "#hubInTunnelToggle" }, { "wait": 300 }, { "checkpoint": "hub-in-tunnel" },
+      { "click": "#logsSection .collapse-toggle" }, { "wait": 600 }, { "checkpoint": "logs-closed" }
+    ]
+  },
+  {
+    "name": "version-taps",
+    "query": "state=DISCONNECTED",
+    "steps": [
+      { "wait": 3000 },
+      { "click": "#appVersion" }, { "click": "#appVersion" }, { "click": "#appVersion" }, { "click": "#appVersion" }, { "click": "#appVersion" },
+      { "wait": 300 }, { "checkpoint": "verbose-on" },
+      { "wait": 6000 }, { "checkpoint": "toast-gone" }
+    ]
+  },
+  {
+    "name": "devices-signout",
+    "query": "state=DISCONNECTED",
+    "steps": [
+      { "wait": 3000 },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 },
+      { "click": "#menuDevicesBtn" }, { "wait": 300 }, { "checkpoint": "devices" },
+      { "key": "Escape" }, { "wait": 200 }, { "checkpoint": "devices-closed" },
+      { "click": "#logoutBtn" }, { "wait": 1000 }, { "checkpoint": "signed-out" }
+    ]
+  },
+  {
+    "name": "browser-signed-in",
+    "query": "signin=browser&state=CONNECTED",
+    "steps": [
+      { "wait": 3000 },
+      { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" },
+      { "click": "#accountBrowserGetNumberBtn" }, { "wait": 200 }, { "checkpoint": "opened" }
+    ]
+  }
+]
