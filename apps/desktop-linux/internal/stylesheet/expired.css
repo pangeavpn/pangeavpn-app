@@ -1,0 +1,85 @@
+/*
+ * styles.css's #expiredScreen: the page under the header when the account
+ * has no time left. flow/rules_expired.go carries the layout.
+ */
+
+window.pangea box.expired-screen {
+  padding: 4px 24px 12px;
+  background-color: @bg_base;
+}
+
+window.pangea scrolledwindow.expired-screen scrollbar {
+  opacity: 0;
+}
+
+window.pangea .expired-mark {
+  border-radius: 999px;
+  color: @accent;
+  background-color: @accent_glow;
+}
+
+/* .hero-kicker strong: 0.66rem 700, 0.16em, upper case; normal is 12px. */
+window.pangea label.expired-kicker {
+  font-size: 10.56px;
+  font-weight: 700;
+  letter-spacing: 1.69px;
+  line-height: 12px;
+  color: @warning;
+}
+
+/* --warning is about 2:1 on cream: the darker amber. */
+window.pangea.light label.expired-kicker {
+  color: #b45309;
+}
+
+/* "Sora", "Space Grotesk", sans-serif is Arial: 1.4rem 600 at 1.15. */
+window.pangea label.expired-headline {
+  font-family: "Sora", "Space Grotesk", Arial, sans-serif;
+  font-size: 22.4px;
+  font-weight: 600;
+  letter-spacing: -0.67px;
+  line-height: 25.76px;
+  color: @text_primary;
+}
+
+/* 0.82rem at 1.5. */
+window.pangea label.expired-body {
+  font-size: 13.12px;
+  line-height: 19.68px;
+  color: @text_secondary;
+}
+
+/* 0.74rem: normal is 14px. */
+window.pangea label.expired-date {
+  font-size: 11.84px;
+  line-height: 14px;
+  color: @text_muted;
+}
+
+window.pangea .expired-actions {
+  margin-top: 8px;
+}
+
+/* .btn-lg with padding-block 8px: 34px. styles.css's .btn-lg comes after
+   .btn-ghost, so it wins on the ghost button too. */
+window.pangea .expired-actions > button.btn-lg {
+  padding: 8px 24px;
+  font-size: 14.4px;
+  font-weight: 600;
+}
+
+window.pangea .expired-actions > button.btn-lg label {
+  line-height: 16px;
+}
+
+/* 0.76rem at 1.4, shown: margin-top 2px past the gap. */
+window.pangea label.expired-message {
+  margin-top: 2px;
+  font-size: 12.16px;
+  line-height: 17.02px;
+  color: @text_secondary;
+}
+
+window.pangea label.expired-message.is-refreshing {
+  opacity: 0.35;
+}
