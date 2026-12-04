@@ -329,8 +329,18 @@ func (s *Session) Click(n *uitree.Node) {
 	}
 }
 
-// ClickID clicks the element with that id, if the document holds it.
-func (s *Session) ClickID(id string) { s.Click(s.doc.Get(id)) }
+// ClickID clicks the element with that id, if the document holds it. An id
+// starting with "." is the first element with that class, in document
+// order (preview clicks on elements with no id).
+func (s *Session) ClickID(id string) {
+	if cls, ok := strings.CutPrefix(id, "."); ok {
+		if r := s.doc.Root(); r != nil {
+			s.Click(r.FindClass(cls))
+		}
+		return
+	}
+	s.Click(s.doc.Get(id))
+}
 
 // PreviewStep runs one click= entry, as the WinUI shell reads them
 // (scripts/parity/README.md): "id" clicks the element, ".class" the first
@@ -351,12 +361,6 @@ func (s *Session) PreviewStep(entry string) (scroll string) {
 	if id, cls, ok := strings.Cut(entry, " "); ok {
 		if n := s.doc.Get(id); n != nil {
 			s.Click(n.FindClass(strings.TrimPrefix(cls, ".")))
-		}
-		return ""
-	}
-	if cls, ok := strings.CutPrefix(entry, "."); ok {
-		if r := s.doc.Root(); r != nil {
-			s.Click(r.FindClass(cls))
 		}
 		return ""
 	}

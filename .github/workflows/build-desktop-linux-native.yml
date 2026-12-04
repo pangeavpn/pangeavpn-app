@@ -158,6 +158,9 @@ jobs:
             menu=state=CONNECTED&click=menuBtn
             settings=state=CONNECTED&click=menuBtn,menuSettingsBtn
             picker=state=CONNECTED&click=serverPickerBtn
+            picker-many=state=DISCONNECTED&servers=many&click=serverPickerBtn
+            picker-multihop=state=DISCONNECTED&click=multihopBtn,serverPickerBtn
+            multihop=state=DISCONNECTED&click=multihopBtn,.region-entry-slot
             update=state=CONNECTED&update=available&click=menuBtn,menuUpdateBtn
             devices=state=CONNECTED&devices=3&click=menuBtn,menuSettingsBtn,menuDevicesBtn
             recovery=daemon=down

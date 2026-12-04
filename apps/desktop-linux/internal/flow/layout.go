@@ -62,6 +62,9 @@ type Layout struct {
 	MaxHeight                 int  // px: a scroller's most before it scrolls
 	Scroll                    bool // overflow-y: auto
 	ScrollX                   bool // overflow-x: auto
+	// Scrollbar is a scroller whose bar takes room beside the content, as
+	// a ::-webkit-scrollbar does, rather than floating over it.
+	Scrollbar bool
 
 	// Text.
 	TextAlign Align // text-align (Start, Center, End)
@@ -79,6 +82,9 @@ type Layout struct {
 	Hidden bool
 	// Keep keeps an empty text element's box.
 	Keep bool
+	// HideEmpty is :empty { display: none }: a text element with no text
+	// has no box (a block's margins would otherwise remain).
+	HideEmpty bool
 	// Special hands the element to a hand-drawn widget.
 	Special string
 	// Abs is position: absolute (or fixed) inside the parent: out of the
@@ -104,9 +110,9 @@ func (l Layout) Insets() (v [4]int, set [4]bool) {
 }
 
 func (l Layout) sig() string {
-	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%s%d",
+	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d",
 		l.Display, l.Row, l.Column, l.Cols, l.Align, l.Justify, l.Wrap, l.Grow, l.AlignSelf != 0, l.MarginStartAuto,
-		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Special, l.IconSize)
+		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize)
 }
 
 // IsRow reports children laid side by side.
@@ -160,11 +166,13 @@ func (l *Layout) merge(o Layout) {
 	l.MarginStartAuto = l.MarginStartAuto || o.MarginStartAuto
 	l.Scroll = l.Scroll || o.Scroll
 	l.ScrollX = l.ScrollX || o.ScrollX
+	l.Scrollbar = l.Scrollbar || o.Scrollbar
 	l.NoWrap = l.NoWrap || o.NoWrap
 	l.Ellipsis = l.Ellipsis || o.Ellipsis
 	l.Upper = l.Upper || o.Upper
 	l.Hidden = l.Hidden || o.Hidden
 	l.Keep = l.Keep || o.Keep
+	l.HideEmpty = l.HideEmpty || o.HideEmpty
 	if o.StrongWeight != "" {
 		l.StrongWeight = o.StrongWeight
 	}
