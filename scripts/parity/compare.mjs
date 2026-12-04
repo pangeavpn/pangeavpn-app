@@ -5,7 +5,8 @@
 //   node scripts/parity/compare.mjs <oracle.json> <native.json> <map.json>
 //
 // map.json pairs a native name (x:Name, or a Tag for repeated elements) with
-// a renderer selector: "#id", ".class" (first match) or ".class[n]" (n-th).
+// a renderer selector: "#id", ".class" (first match), ".class[n]" (n-th) or
+// "~div.parent > h1" (the end of the element's path in the oracle dump).
 // Repeated native names take "[n]" the same way.
 import fs from "node:fs";
 
@@ -23,7 +24,11 @@ function pick(list, key, match) {
 
 const fromOracle = (sel) =>
   pick(oracle, sel, (b, base) =>
-    base.startsWith("#") ? b.id === base.slice(1) : (b.cls ?? "").split(/\s+/).includes(base.slice(1))
+    base.startsWith("#")
+      ? b.id === base.slice(1)
+      : base.startsWith("~")
+        ? b.path.endsWith(base.slice(1))
+        : (b.cls ?? "").split(/\s+/).includes(base.slice(1))
   );
 const fromNative = (name) => pick(native, name, (b, base) => b.name === base);
 

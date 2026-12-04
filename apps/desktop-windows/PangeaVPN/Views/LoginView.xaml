@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #loginScreen: the continent aside (1fr) and the sign-in
+  column (352px), with the theme and settings buttons over the top-right
+  corner. Names follow the element ids.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.LoginView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls">
+
+    <Grid x:Name="LoginScreen" Background="{ThemeResource BgBase}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="352" />
+        </Grid.ColumnDefinitions>
+
+        <!-- .login-aside: glow, dot grid, the map, then the fade to the base colour. -->
+        <Grid x:Name="LoginAside">
+            <c:PaintLayer x:Name="AsideBackground" />
+            <Canvas x:Name="LoginMapStage">
+                <Grid x:Name="LoginMapHost" Width="300" Height="300">
+                    <Canvas x:Name="LoginMapGlow" />
+                    <c:DriftMapView x:Name="LoginMap" LoginMode="True" />
+                </Grid>
+            </Canvas>
+            <c:PaintLayer x:Name="AsideOverlay" />
+            <!-- .login-wordmark: bottom 26px, start 28px, gap 10px -->
+            <StackPanel x:Name="LoginWordmark" Orientation="Horizontal" Spacing="10"
+                        HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="28,0,0,26">
+                <BitmapIcon x:Name="LoginBrand" Width="26" Height="26" ShowAsMonochrome="True"
+                            UriSource="ms-appx:///Assets/logo-africa.png" Foreground="{StaticResource Accent}"
+                            VerticalAlignment="Center" />
+                <TextBlock x:Name="LoginWordmarkTitle" VerticalAlignment="Center"
+                           FontFamily="Segoe UI Variable Display" FontSize="23.2" CharacterSpacing="-30"
+                           LineHeight="31" LineStackingStrategy="BlockLineHeight" Margin="0,0,-0.696,0"
+                           Foreground="{ThemeResource TextPrimary}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- .login-content: padding 40px 32px 20px, centred column, gap 10px. -->
+        <Grid x:Name="LoginContent" Grid.Column="1" Background="{ThemeResource BgSurface}"
+              BorderBrush="{ThemeResource Border}" BorderThickness="1,0,0,0" Padding="32,40,32,20">
+            <StackPanel VerticalAlignment="Center" Spacing="10" UseLayoutRounding="False">
+                <!-- .login-chooser: column, gap 12px -->
+                <StackPanel x:Name="LoginChooser" Spacing="12">
+                    <Button x:Name="BrowserSignInBtn" Style="{StaticResource LoginPrimaryButton}" />
+                    <TextBlock x:Name="LoginNote" TextAlignment="Center" TextWrapping="Wrap"
+                               FontFamily="{StaticResource BodyFont}" FontSize="12"
+                               LineHeight="17.4" LineStackingStrategy="BlockLineHeight"
+                               Foreground="{ThemeResource TextMuted}" />
+                    <!-- .login-or: hairlines either side of an uppercase "or", gap 12px, margin 4px 0 -->
+                    <Grid x:Name="LoginOr" Margin="0,4" Height="15" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Rectangle Height="1" VerticalAlignment="Center" Fill="{ThemeResource Border}" />
+                        <TextBlock x:Name="LoginOrText" Grid.Column="1" Margin="0,0,1.568,0"
+                                   VerticalAlignment="Center" FontFamily="{StaticResource BodyFont}" FontSize="11.2"
+                                   CharacterSpacing="140" LineHeight="15" LineStackingStrategy="BlockLineHeight"
+                                   Foreground="{ThemeResource TextMuted}" />
+                        <Rectangle Grid.Column="2" Height="1" VerticalAlignment="Center" Fill="{ThemeResource Border}" />
+                    </Grid>
+                    <TextBlock x:Name="LoginSubtitle" TextAlignment="Center" TextWrapping="Wrap"
+                               FontFamily="{StaticResource BodyFont}" FontSize="13.12"
+                               LineHeight="19.024" LineStackingStrategy="BlockLineHeight"
+                               Foreground="{ThemeResource TextSecondary}">
+                        <Run x:Name="LoginSubtitleText" /><Run Text=" " /><Hyperlink x:Name="LoginDashboardLink"
+                            UnderlineStyle="None" Foreground="{StaticResource Accent}"><Run x:Name="LoginDashboardLinkText" /></Hyperlink>
+                    </TextBlock>
+                    <TextBox x:Name="LoginTokenInput" Margin="0,2,0,0" Style="{StaticResource LoginTokenInput}" />
+                    <Button x:Name="CachedTokenBtn" Visibility="Collapsed" />
+                    <Button x:Name="LoginScreenBtn" Style="{StaticResource LoginGhostButton}" />
+                </StackPanel>
+                <!-- .login-message: min-height 20px, 0.85rem muted -->
+                <TextBlock x:Name="LoginScreenMessage" MinHeight="20" TextAlignment="Center" TextWrapping="Wrap"
+                           FontFamily="{StaticResource BodyFont}" FontSize="13.6"
+                           Foreground="{ThemeResource TextMuted}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- .login-tools: top 12px, end 12px, gap 4px -->
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,12,0">
+            <Button x:Name="LoginThemeToggleBtn" Style="{StaticResource IconButton}" Click="OnThemeToggle"
+                    FontFamily="Segoe UI Symbol" FontSize="13.6">
+                <TextBlock x:Name="LoginThemeGlyph" />
+            </Button>
+            <Button x:Name="LoginSettingsBtn" Style="{StaticResource IconButton}">
+                <c:VectorIcon Icon="settings" Width="17" Height="17" />
+            </Button>
+        </StackPanel>
+    </Grid>
+</UserControl>

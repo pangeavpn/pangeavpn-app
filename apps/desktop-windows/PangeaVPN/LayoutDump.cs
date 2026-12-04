@@ -11,6 +11,10 @@ namespace PangeaVPN;
 /// </summary>
 internal static class LayoutDump
 {
+    // Held here: a DispatcherQueueTimer whose wrapper is collected stops
+    // without firing, and the first GC (the painted layers' bitmaps) would do it.
+    private static Microsoft.UI.Dispatching.DispatcherQueueTimer? timer;
+
     public static void Schedule(Window window, string[] args)
     {
         var arg = args.FirstOrDefault(a => a.StartsWith("--dump-layout=", StringComparison.Ordinal));
@@ -19,14 +23,22 @@ internal static class LayoutDump
             return;
         }
         var file = arg["--dump-layout=".Length..];
-        var timer = window.DispatcherQueue.CreateTimer();
+        timer = window.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(2500);
         timer.IsRepeating = false;
         timer.Tick += (_, _) =>
         {
-            var boxes = new List<object>();
-            Walk(root, root, boxes);
-            File.WriteAllText(file, JsonSerializer.Serialize(boxes, new JsonSerializerOptions { WriteIndented = true }));
+            try
+            {
+                var boxes = new List<object>();
+                Walk(root, root, boxes);
+                File.WriteAllText(file, JsonSerializer.Serialize(boxes, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception ex)
+            {
+                // DispatcherQueue timers drop exceptions silently; say what broke.
+                UiLog.Write($"dump-layout: failed {ex}");
+            }
             Application.Current.Exit();
         };
         timer.Start();

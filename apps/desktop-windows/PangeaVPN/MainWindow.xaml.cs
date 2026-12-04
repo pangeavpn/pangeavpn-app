@@ -34,6 +34,8 @@ public sealed record MainViewState
     public string Message { get; init; } = "";
     /// <summary>Overrides the assembly version, as the preview's mock bridge does.</summary>
     public string? Version { get; init; }
+    /// <summary>Signed out: the login screen covers the shell.</summary>
+    public bool ShowLogin { get; init; }
 }
 
 public sealed partial class MainWindow : Window
@@ -177,6 +179,7 @@ public sealed partial class MainWindow : Window
         {
             AppVersion.Text = "v" + version;
         }
+        Login.Visibility = s.ShowLogin ? Visibility.Visible : Visibility.Collapsed;
         var state = s.State;
         Map.SetState(state, s.Offline);
 
