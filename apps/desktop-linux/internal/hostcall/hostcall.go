@@ -93,9 +93,9 @@ func (a args) into(i int, out any) error {
 	return nil
 }
 
-func (a args) str(i int) (s string, err error) { err = a.into(i, &s); return }
+func (a args) str(i int) (s string, err error)  { err = a.into(i, &s); return }
 func (a args) num(i int) (n float64, err error) { err = a.into(i, &n); return }
-func (a args) flag(i int) (b bool, err error)  { err = a.into(i, &b); return }
+func (a args) flag(i int) (b bool, err error)   { err = a.into(i, &b); return }
 
 type method func(os host.Host, a args) (any, error)
 
