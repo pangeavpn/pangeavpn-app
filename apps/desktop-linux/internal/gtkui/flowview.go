@@ -432,13 +432,25 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			pl.Justify = flow.Stretch
 		}
 	}
+	// Positioned children are out of the flow: justify-content places
+	// the others, counted among themselves.
+	inFlow := 0
+	for _, c := range it.Children {
+		if !c.Layout.Abs {
+			inFlow++
+		}
+	}
+	flowIndex := 0
 	outs := make([]gtk.Widgetter, len(it.Children))
 	nids := make([]int64, len(it.Children))
 	for i, c := range it.Children {
 		outs[i] = f.render(c)
 		nids[i] = c.NID
 		cw := f.nodes[c.NID]
-		f.placeChild(gtk.BaseWidget(outs[i]), c, pl, row, i, len(it.Children))
+		f.placeChild(gtk.BaseWidget(outs[i]), c, pl, row, flowIndex, inFlow)
+		if !c.Layout.Abs {
+			flowIndex++
+		}
 		if cw.lbl != nil && c.Kind == flow.Text && !c.Layout.NoWrap && !c.Layout.Ellipsis {
 			// In a row a paragraph asks for its unwrapped width (flex items
 			// start at max-content); in a column it takes the column's, or
@@ -449,6 +461,11 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			}
 			want := 1
 			if row || (cross != flow.Stretch && cross != flow.Fill) {
+				want = -1
+			}
+			if cross == flow.Stretch && l.Align == flow.Stretch && c.Layout.AlignSelf == 0 && (c.Layout.Width > 0 || c.Layout.MaxWidth > 0) {
+				// A block with a width sits at the start of its column
+				// (placeChild) at that width, or its text's if narrower.
 				want = -1
 			}
 			if cw.lbl.MaxWidthChars() != want {
@@ -507,8 +524,17 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 	expand := it.Layout.Grow
 	switch parent.Justify {
 	case flow.Center:
-		if n == 1 {
+		// The first and last items take the free space either side, so
+		// the run sits in the middle.
+		switch {
+		case n == 1:
 			mainAlign, expand = gtk.AlignCenter, true
+		case i == 0:
+			mainAlign, expand = gtk.AlignEnd, true
+		case i == n-1:
+			mainAlign, expand = gtk.AlignStart, true
+		default:
+			mainAlign = gtk.AlignCenter
 		}
 	case flow.End:
 		if i == 0 {
@@ -643,6 +669,11 @@ func (f *flowView) buildSpecial(w *flowWidget, it flow.Item) gtk.Widgetter {
 		})
 		w.btn.SetChild(x)
 		return w.btn
+	case "brand-mark":
+		// logo-africa.png masked over the accent (.daemon-recovery-brand).
+		m := brandMark(max(it.Layout.Width, 16), "accent")
+		m.SetVAlign(gtk.AlignFill)
+		return m
 	case "spinner":
 		size := max(it.Layout.Width, 14)
 		w.spin = newSpinner(size, float64(max(it.Layout.Gap, 2)))
