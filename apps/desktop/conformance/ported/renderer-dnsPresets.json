@@ -1,0 +1,13 @@
+{
+  "module": "src/renderer/dnsPresets.ts",
+  "adapter": "adapters/renderer/dnsPresets.ts",
+  "go": "daemon/internal/clientkit/view/dns_presets.go",
+  "goMethods": [
+    "DNS_PRESETS",
+    "dnsChoiceFor",
+    "dnsServersFor"
+  ],
+  "tests": [
+    "src/renderer/dnsPresets.test.ts"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "module": "src/renderer/daemonHealth.ts",
+  "adapter": "adapters/renderer/daemonHealth.ts",
+  "go": "daemon/internal/clientkit/view/daemon_health.go",
+  "goMethods": [
+    "initialDaemonHealth",
+    "daemonHealthAfterFailure",
+    "daemonHealthAfterSuccess"
+  ],
+  "tests": [
+    "src/renderer/daemonHealth.test.ts"
+  ]
+}

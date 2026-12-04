@@ -1,0 +1,12 @@
+{
+  "module": "src/main/trayHint.ts",
+  "adapter": "adapters/main/trayHint.ts",
+  "go": "daemon/internal/clientkit/view/tray_hint.go",
+  "goMethods": [
+    "shouldShowTrayHint",
+    "trayHintBodyKey"
+  ],
+  "tests": [
+    "src/main/trayHint.test.ts"
+  ]
+}

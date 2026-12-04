@@ -1,0 +1,12 @@
+{
+  "module": "src/renderer/flags.ts",
+  "adapter": "adapters/renderer/flags.ts",
+  "go": "daemon/internal/clientkit/view/flags.go",
+  "goMethods": [
+    "hasFlag",
+    "buildFlag"
+  ],
+  "tests": [
+    "src/renderer/flags.test.ts"
+  ]
+}
