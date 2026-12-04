@@ -1,0 +1,12 @@
+{
+  "module": "src/main/loopbackCallback.ts",
+  "adapter": "adapters/main/loopbackCallback.ts",
+  "go": "daemon/desktopcore/app/loopbackcallback.go",
+  "goMethods": [
+    "DEFAULT_LOOPBACK_TEXT",
+    "startLoopbackCallback"
+  ],
+  "tests": [
+    "src/main/loopbackCallback.test.ts"
+  ]
+}
