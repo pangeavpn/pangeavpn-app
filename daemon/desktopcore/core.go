@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
 )
 
 // Error codes a front end can switch on. Messages are for logs, not users:
@@ -66,6 +67,11 @@ type Core struct {
 	// port handles them, and every push is forwarded as an event named
 	// after its channel.
 	bus *bridge.Bus
+
+	// host is the OS surface main.ts used Electron for, carried out by the
+	// shell: calls go out as "host.call" events, answers come back through
+	// "host.reply", and OS events through "host.event".
+	host *host.Remote
 }
 
 type method func(ctx context.Context, args json.RawMessage) (any, error)
@@ -76,8 +82,8 @@ func New(opts Options) *Core {
 	if url == "" {
 		url = DefaultDaemonURL
 	}
-	host := currentHost()
-	tokens := func(context.Context) ([]string, error) { return host.ReadDaemonTokens() }
+	platformHost := currentHost()
+	tokens := func(context.Context) ([]string, error) { return platformHost.ReadDaemonTokens() }
 	if opts.TokenPaths != nil {
 		paths := opts.TokenPaths
 		tokens = func(context.Context) ([]string, error) { return readTokens(paths), nil }
@@ -93,6 +99,7 @@ func New(opts Options) *Core {
 	}
 	c.methodTable = c.methods()
 	c.bus.Tap(func(channel string, payload json.RawMessage) { c.emit(channel, payload) })
+	c.host = host.NewRemote(func(call host.Call) { c.emitReliable("host.call", call) })
 	return c
 }
 
@@ -106,6 +113,9 @@ func readTokens(paths []string) []string {
 	}
 	return tokens
 }
+
+// Host is the shell's OS surface, for the main-process port.
+func (c *Core) Host() *host.Remote { return c.host }
 
 // Bus is the IPC bus the main-process port registers its handlers on.
 func (c *Core) Bus() *bridge.Bus { return c.bus }
@@ -217,6 +227,20 @@ func (c *Core) emit(kind string, data any) {
 			}
 		}
 	}
+}
+
+// emitReliable queues an event that must not be dropped (a host call: a
+// lost "hide the window" is a bug, unlike a superseded status). It blocks
+// while the queue is full rather than discarding the oldest event.
+func (c *Core) emitReliable(kind string, data any) {
+	raw, err := json.Marshal(struct {
+		Type string `json:"type"`
+		Data any    `json:"data,omitempty"`
+	}{kind, data})
+	if err != nil {
+		return
+	}
+	c.events <- raw
 }
 
 func encodeReply(result any, err error) []byte {

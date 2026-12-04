@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/auth"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
@@ -242,5 +243,32 @@ func TestCallRoutesChannels(t *testing.T) {
 	}
 	if got := string(c.NextEvent(time.Second)); got != `{"type":"app:updateError","data":"offline"}` {
 		t.Fatalf("event: %s", got)
+	}
+}
+
+func TestHostRoundTrip(t *testing.T) {
+	c := New(Options{TokenPaths: []string{}})
+	defer c.Close()
+	done := make(chan bool)
+	go func() { done <- c.Host().RegisterShortcut("CommandOrControl+Shift+X") }()
+	var ev struct {
+		Type string    `json:"type"`
+		Data host.Call `json:"data"`
+	}
+	if err := json.Unmarshal(c.NextEvent(time.Second), &ev); err != nil || ev.Type != "host.call" || ev.Data.Method != "registerShortcut" || ev.Data.ID == 0 {
+		t.Fatalf("call %+v %v", ev, err)
+	}
+	reply, _ := json.Marshal(host.Reply{ID: ev.Data.ID, Result: json.RawMessage("true")})
+	if got := string(c.Call("host.reply", reply)); got != `{"ok":true}` {
+		t.Fatalf("reply: %s", got)
+	}
+	if !<-done {
+		t.Fatal("answer lost")
+	}
+	var clicked []string
+	c.Host().OnEvent(func(e host.Event) { clicked = append(clicked, e.Kind) })
+	c.Call("host.event", []byte(`{"kind":"tray.click"}`))
+	if len(clicked) != 1 || clicked[0] != host.EventTrayClick {
+		t.Fatalf("events %v", clicked)
 	}
 }
