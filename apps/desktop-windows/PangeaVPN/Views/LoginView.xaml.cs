@@ -20,6 +20,7 @@ public sealed partial class LoginView : UserControl
     {
         InitializeComponent();
         ApplyText();
+        LoginScreenMessage.MinBlockHeight(20);
         // h1 asks for weight 650. CSS font matching picks the nearest heavier
         // face Chromium sees, Bold, rather than a variable-font instance.
         LoginWordmarkTitle.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
@@ -49,6 +50,9 @@ public sealed partial class LoginView : UserControl
         LoginTokenInput.PlaceholderText = Strings.T("login.tokenPlaceholder");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LoginTokenInput, Strings.T("login.tokenAriaLabel"));
         LoginScreenBtn.Content = Strings.T("login.signIn");
+        BrowserSignInPairLabel.Text = Strings.T("login.browser.pairLabel");
+        BrowserSignInCodeInput.PlaceholderText = Strings.T("login.browser.codePlaceholder");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BrowserSignInCodeInput, Strings.T("login.browser.codeAriaLabel"));
         ToolTipService.SetToolTip(LoginThemeToggleBtn, Strings.T("header.toggleTheme"));
         ToolTipService.SetToolTip(LoginSettingsBtn, Strings.T("settings.title"));
     }
@@ -56,6 +60,7 @@ public sealed partial class LoginView : UserControl
     private void Sync()
     {
         LoginThemeGlyph.Text = ThemeManager.IsLight ? "☽" : "☀";
+        BrowserSignInPairDash.Stroke = new SolidColorBrush(ThemeManager.WithAlpha(ThemeManager.AccentColor, 0.6));
         if (mapGlow is not null)
         {
             // drop-shadow(0 0 18px accent/0.35) in dark; filter: none in light.
@@ -63,8 +68,6 @@ public sealed partial class LoginView : UserControl
             mapGlow.Opacity = ThemeManager.IsLight ? 0 : 0.35f;
         }
     }
-
-    private void OnThemeToggle(object sender, RoutedEventArgs e) => ThemeManager.SetTheme(!ThemeManager.IsLight);
 
     /// <summary>
     /// filter: drop-shadow on the map: a blurred, accent-tinted copy of the

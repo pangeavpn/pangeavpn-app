@@ -20,18 +20,13 @@ public sealed partial class DevicesModalView : UserControl
         AutomationProperties.SetName(DevicesModalCloseBtn, Strings.T("settings.close"));
     }
 
-    public event Action<string>? RemoveRequested;
+    // Opened, closed and filled by the presenter (.update-overlay.visible).
 
-    public event Action<string, string>? RenameRequested;
+    /// <summary>The backdrop was clicked: a click on the overlay element itself.</summary>
+    public event Action? BackdropClicked;
 
-    /// <summary>showDevicesModal: the spinner until the list arrives.</summary>
-    public void ShowLoading()
-    {
-        DevicesModalMessage.Text = "";
-        DevicesModalItems.Children.Clear();
-        DevicesModalItems.Children.Add(LoadingRow());
-        Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
-    }
+    /// <summary>.visible: shown as it is.</summary>
+    public void Open() => Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
 
     /// <summary>.device-list-loading: a centred spinner, padding 16px 0.</summary>
     internal static FrameworkElement LoadingRow() => new Grid
@@ -41,32 +36,32 @@ public sealed partial class DevicesModalView : UserControl
         Children = { new Spinner { HorizontalAlignment = HorizontalAlignment.Center } },
     };
 
-    /// <summary>renderDevicesModalList: this device first; none found says so.</summary>
-    public void Render(IReadOnlyList<DeviceRow> devices)
+    private string? rendered;
+
+    /// <summary>#devicesModalList as index.ts left it: the spinner, or the rows.</summary>
+    public void Render(UiNode list, UiActions ui)
     {
-        DevicesModalItems.Children.Clear();
-        if (devices.Count == 0)
+        var signature = list.Signature();
+        if (signature == rendered)
         {
-            DevicesModalMessage.Text = Strings.T("devices.none");
             return;
         }
-        DevicesModalMessage.Text = "";
-        foreach (var d in devices.OrderBy(d => d.IsCurrent ? 0 : 1))
+        rendered = signature;
+        DevicesModalItems.Children.Clear();
+        foreach (var el in list.Elements)
         {
-            var item = new DeviceItem(d, inModal: true);
-            item.RemoveRequested += id => RemoveRequested?.Invoke(id);
-            item.RenameRequested += (id, name) => RenameRequested?.Invoke(id, name);
-            DevicesModalItems.Children.Add(item);
+            if (el.Has("device-list-loading"))
+            {
+                DevicesModalItems.Children.Add(LoadingRow());
+            }
+            else if (el.Has("device-item"))
+            {
+                DevicesModalItems.Children.Add(new DeviceItem(el, ui));
+            }
         }
     }
 
-    public void SetMessage(string text) => DevicesModalMessage.Text = text;
-
-    public DeviceItem? Item(string id) => DevicesModalItems.Children.OfType<DeviceItem>().FirstOrDefault(i => i.DeviceId == id);
-
     public void Hide() => Modal.Close(this);
 
-    private void OnClose(object sender, RoutedEventArgs e) => Hide();
-
-    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e) => Hide();
+    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e) => BackdropClicked?.Invoke();
 }

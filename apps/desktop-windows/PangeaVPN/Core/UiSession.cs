@@ -30,6 +30,11 @@ public sealed class UiSession : IDisposable
 {
     private readonly CoreClient core;
     private readonly DispatcherQueue ui;
+    // While Start waits for the first tree to settle, patches are applied
+    // on the event thread as they come, under this gate.
+    private readonly object gate = new();
+    private readonly AutoResetEvent patched = new(false);
+    private bool direct;
 
     public UiDocument Document { get; } = new();
 
@@ -47,15 +52,43 @@ public sealed class UiSession : IDisposable
     /// ui.start. preview is a preview-server query ("state=CONNECTED"): the
     /// presenter then runs against the Go mock bridge instead of the daemon.
     /// </summary>
-    public void Start(string? preview, string? osLocale = null)
+    /// <param name="until">
+    /// When set, Start returns once the tree satisfies it (or after
+    /// timeoutMs): what the shell must know before it builds its window, such
+    /// as the locale index.ts activates once the bridge answers. Patches that
+    /// land meanwhile are applied without raising <see cref="Changed"/>.
+    /// </param>
+    public void Start(string? preview, Func<UiDocument, bool>? until = null, int timeoutMs = 2000, string? osLocale = null)
     {
-        var snap = core.Call("ui.start", new
+        lock (gate)
         {
-            platform = "win32",
-            preview,
-            osLocale = osLocale ?? System.Globalization.CultureInfo.CurrentUICulture.Name,
-        });
-        Changed?.Invoke(Document.Apply(snap, replace: true));
+            direct = until is not null;
+            var snap = core.Call("ui.start", new
+            {
+                platform = "win32",
+                preview,
+                osLocale = osLocale ?? System.Globalization.CultureInfo.CurrentUICulture.Name,
+            });
+            Changed?.Invoke(Document.Apply(snap, replace: true));
+        }
+        if (until is null)
+        {
+            return;
+        }
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (true)
+        {
+            lock (gate)
+            {
+                var left = deadline - Environment.TickCount64;
+                if (until(Document) || left <= 0)
+                {
+                    direct = false;
+                    return;
+                }
+            }
+            patched.WaitOne((int)Math.Max(1, deadline - Environment.TickCount64));
+        }
     }
 
     private void OnCoreEvent(CoreEvent e)
@@ -63,6 +96,15 @@ public sealed class UiSession : IDisposable
         if (e.Type != "ui.patch")
         {
             return;
+        }
+        lock (gate)
+        {
+            if (direct)
+            {
+                Document.Apply(e.Data, replace: false);
+                patched.Set();
+                return;
+            }
         }
         ui.TryEnqueue(() => Changed?.Invoke(Document.Apply(e.Data, replace: false)));
     }

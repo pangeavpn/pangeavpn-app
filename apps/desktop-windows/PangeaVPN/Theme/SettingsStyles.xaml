@@ -568,7 +568,7 @@
       .btn-ghost as a settings action: padding 10px 14px inside a transparent
       1px border, pill, 0.85rem/500; hover btn-ghost-hover over 0.15s.
     -->
-    <Style x:Key="GhostButton" TargetType="Button">
+    <Style x:Key="SettingsGhostButton" TargetType="Button">
         <Setter Property="Background" Value="{ThemeResource BtnGhostBg}" />
         <Setter Property="Foreground" Value="{ThemeResource BtnGhostText}" />
         <Setter Property="BorderBrush" Value="Transparent" />

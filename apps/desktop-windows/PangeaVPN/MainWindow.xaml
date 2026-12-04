@@ -13,10 +13,14 @@
       header, then the stage: a 268px map column and the hero column.
     -->
     <Grid x:Name="Root" Background="{ThemeResource BgBase}">
+        <!-- .shell scrolls (no bar): the stage fills the window, the logs panel sits below it. -->
+        <ScrollViewer x:Name="ShellScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Hidden">
         <Grid x:Name="Shell" Padding="14">
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
-                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- .header: padding 0 18px, gap 10px -->
@@ -34,7 +38,7 @@
                            FontFamily="{StaticResource BodyFont}" FontSize="10.4" Foreground="{ThemeResource TextMuted}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <!-- applyTheme() replaces the SVG with a text glyph: sun in dark, moon in light. -->
-                    <Button x:Name="ThemeToggleBtn" Style="{StaticResource IconButton}" Click="OnThemeToggle"
+                    <Button x:Name="ThemeToggleBtn" Style="{StaticResource IconButton}"
                             FontFamily="Segoe UI Symbol" FontSize="13.333">
                         <TextBlock x:Name="ThemeGlyph" />
                     </Button>
@@ -45,7 +49,8 @@
             </Grid>
 
             <!-- .stage -->
-            <Grid Grid.Row="1">
+            <!-- .stage: min-height is the window less the header -->
+            <Grid x:Name="Stage" Grid.Row="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="268" />
                     <ColumnDefinition Width="*" />
@@ -140,13 +145,59 @@
 
                     <!-- .hero-actions: margin-top 10px, gap 8px -->
                     <StackPanel Margin="0,10,0,0" Spacing="8">
-                        <Button x:Name="ServerConnectBtn" Style="{StaticResource PrimaryLgButton}" Height="42" Click="OnConnectClick" />
-                        <Button x:Name="ServerDisconnectBtn" Style="{StaticResource QuietLgButton}" Height="42" Click="OnDisconnectClick" />
+                        <Button x:Name="ServerConnectBtn" Style="{StaticResource PrimaryLgButton}" Height="42" />
+                        <Button x:Name="ServerDisconnectBtn" Style="{StaticResource QuietLgButton}" Height="42" />
                     </StackPanel>
                 </StackPanel>
             </Grid>
-        </Grid>
 
+            <!-- #logsSection (.panel.logs-panel.collapsible): margin 12px 0 4px, padding 12px 16px,
+                 radius 20px, surface/0.45 over a border/0.3 hairline. -->
+            <Border x:Name="LogsSection" Grid.Row="2" Margin="0,12,0,4" Padding="16,12" CornerRadius="20" BorderThickness="1"
+                    Visibility="Collapsed" UseLayoutRounding="False">
+                <StackPanel>
+                    <!-- .collapse-toggle: padding 2px 0, 0.85rem/600, the arrow (1rem, muted) at the end -->
+                    <Button x:Name="LogsToggle" Tag="collapse-toggle" Style="{StaticResource CollapseToggle}">
+                        <Grid>
+                            <TextBlock x:Name="LogsTitle" VerticalAlignment="Center" FontFamily="{StaticResource BodyFont}"
+                                       FontSize="13.6" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimary}" />
+                            <TextBlock x:Name="LogsArrow" Tag="collapse-arrow" Text="&#x25BE;" HorizontalAlignment="Right"
+                                       FontFamily="{StaticResource BodyFont}" FontSize="16" LineHeight="23"
+                                       LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}"
+                                       RenderTransformOrigin="0.5,0.5">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform x:Name="LogsArrowTurn" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                        </Grid>
+                    </Button>
+                    <!-- .collapse-content, open: padding-top 12px -->
+                    <StackPanel x:Name="LogsSectionContent" Padding="0,12,0,0" Visibility="Collapsed">
+                        <!-- .logs-actions: wrapping row, gap 6px, margin-bottom 8px; .btn-ghost at 0.78rem, padding 6px 10px -->
+                        <c:WrapPanel Tag="logs-actions" Spacing="6" Margin="0,0,0,8">
+                            <Button x:Name="CopyDiagnosticsBtn" Style="{StaticResource LogsActionButton}" />
+                            <Button x:Name="CopyLogsBtn" Style="{StaticResource LogsActionButton}" />
+                            <Button x:Name="OpenLogsFolderBtn" Style="{StaticResource LogsActionButton}" />
+                            <Button x:Name="SendDiagnosticsBtn" Style="{StaticResource LogsActionButton}" />
+                            <Button x:Name="ClearLogsBtn" Style="{StaticResource LogsActionButton}" />
+                        </c:WrapPanel>
+                        <!-- .logs: logs colours, radius 14px, padding 10px, 200-320px, Consolas 0.78rem/1.45, pre-wrap -->
+                        <Border Tag="logs" CornerRadius="14" Background="{ThemeResource LogsBg}" MinHeight="200" MaxHeight="320">
+                            <ScrollViewer x:Name="Logs" Padding="10" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto">
+                                <TextBlock x:Name="LogsText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.48"
+                                           LineHeight="18" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource LogsText}"
+                                           IsTextSelectionEnabled="True" />
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+        </ScrollViewer>
+
+        <!-- #expiredScreen covers the stage, not the header (z-index 50). -->
+        <v:ExpiredView x:Name="ExpiredView" />
         <!-- .hero-message: fixed at left 14px, bottom 12px -->
         <TextBlock x:Name="UiMessage" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,12" MaxWidth="260"
                    FontFamily="{StaticResource BodyFont}" FontSize="10.88" Foreground="{ThemeResource TextMuted}" TextWrapping="Wrap"
@@ -154,6 +205,7 @@
         <!-- #loginScreen covers the shell until the user is signed in. -->
         <v:HeaderMenu x:Name="HeaderMenu" />
         <v:LoginView x:Name="Login" Visibility="Collapsed" />
+        <v:DeviceLimitView x:Name="DeviceLimitView" />
         <!-- Overlays, in the renderer's z-order: settings covers the main
              view's popovers, and the modals settings opens sit above it. -->
         <v:MultihopPopoverView x:Name="MultihopPopover" />

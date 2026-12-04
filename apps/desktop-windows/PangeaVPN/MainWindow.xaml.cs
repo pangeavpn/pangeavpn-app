@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -17,6 +16,23 @@ public sealed record MainViewState
     /// <summary>body[data-state] / .hero-card[data-state].</summary>
     public string State { get; init; } = "DISCONNECTED";
     public bool Offline { get; init; }
+    /// <summary>#state: t(state).</summary>
+    public string StateLabel { get; init; } = "";
+    /// <summary>#heroHeadline's children, setHeadline's text and strong.</summary>
+    public IReadOnlyList<(string Text, bool Strong)> Headline { get; init; } = [];
+    /// <summary>.fact-key in order: Session, Down, Up, Via.</summary>
+    public IReadOnlyList<string> FactKeys { get; init; } = [];
+    public string PqLabel { get; init; } = "";
+    public string ServerLabel { get; init; } = "";
+    public string PickerLabel { get; init; } = "";
+    public string MultihopLabel { get; init; } = "";
+    public string ConnectLabel { get; init; } = "";
+    public string DisconnectLabel { get; init; } = "";
+    /// <summary>title attributes: the tooltips.</summary>
+    public string ThemeTitle { get; init; } = "";
+    public string MenuTitle { get; init; } = "";
+    public string MultihopTitle { get; init; } = "";
+    public string RotateTitle { get; init; } = "";
     public bool PostQuantum { get; init; }
     public string Detail { get; init; } = "";
     public string Session { get; init; } = "—";
@@ -24,6 +40,8 @@ public sealed record MainViewState
     public string Up { get; init; } = "—";
     public string Via { get; init; } = "—";
     public IReadOnlyList<RegionRow> Regions { get; init; } = [];
+    /// <summary>.region-slots.is-multihop: Entry → Exit.</summary>
+    public bool MultihopSlots { get; init; }
     public string MoreCount { get; init; } = "";
     public bool MultihopVisible { get; init; } = true;
     public bool MultihopOn { get; init; }
@@ -32,23 +50,22 @@ public sealed record MainViewState
     public bool ShowConnect { get; init; } = true;
     public bool ConnectEnabled { get; init; } = true;
     public string Message { get; init; } = "";
-    /// <summary>Overrides the assembly version, as the preview's mock bridge does.</summary>
-    public string? Version { get; init; }
+    /// <summary>#appVersion.</summary>
+    public string Version { get; init; } = "";
     /// <summary>Signed out: the login screen covers the shell.</summary>
     public bool ShowLogin { get; init; }
 }
 
 public sealed partial class MainWindow : Window
 {
-    private readonly CoreClient core;
+    private readonly TextBlock[] factKeys = new TextBlock[4];
     private readonly TextBlock factSession = FactValue();
     private readonly TextBlock factDown = FactValue();
     private readonly TextBlock factUp = FactValue();
     private readonly TextBlock factVia = FactValue();
 
-    public MainWindow(CoreClient core, MainViewState? preview)
+    public MainWindow()
     {
-        this.core = core;
         InitializeComponent();
         ThemeManager.Register(Root);
 
@@ -64,42 +81,21 @@ public sealed partial class MainWindow : Window
         // The map is 336px with margin-left: -58px in a 268px grid column
         // (place-items: center). Its margin box (278px) overflows the column,
         // so Chromium starts it at the column's edge: 58px bled off the left.
-        // Vertically it is centred in the stage.
+        // Vertically it is centred in the stage. Under dir=rtl the column's
+        // start edge is its right, and the physical left margin bleeds nothing.
+        // .stage's min-height: the window less the shell's 14px padding and the header.
+        ShellScroll.SizeChanged += (_, e) => Stage.MinHeight = Math.Max(0, e.NewSize.Height - 28 - 46);
         MapStage.SizeChanged += (_, e) =>
         {
-            Canvas.SetLeft(Map, -58);
+            Canvas.SetLeft(Map, Strings.IsRtl ? 0 : -58);
             Canvas.SetTop(Map, (e.NewSize.Height - 336) / 2);
         };
 
-        ApplyStaticText();
+        ApplyDirection();
         BuildFacts();
-        // The header menu opens Settings; so does the sign-in screen's gear.
         HeaderMenu.Attach(MenuBtn, Root);
-        HeaderMenu.SettingsRequested += () => SettingsView.Open();
-        if (Login.FindName("LoginSettingsBtn") is Button loginSettings)
-        {
-            loginSettings.Click += (_, _) =>
-            {
-                if (!SettingsView.Driven)
-                {
-                    SettingsView.Open();
-                }
-            };
-        }
         ThemeManager.Changed += SyncBrand;
         SyncBrand();
-
-        if (preview is not null)
-        {
-            Render(preview);
-            Views.OverlayPreview.Apply(Root);
-            return;
-        }
-
-        Render(new MainViewState());
-        core.EventReceived += OnCoreEvent;
-        core.StartEvents();
-        _ = core.CallAsync("status.watch", new { intervalMs = 1000 });
     }
 
     private static uint DpiOf(Window w) => GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(w));
@@ -107,27 +103,24 @@ public sealed partial class MainWindow : Window
     [System.Runtime.InteropServices.LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(IntPtr hwnd);
 
-    private void ApplyStaticText()
+    // html[dir=rtl]: the layout mirrors, but physical CSS sides stay put.
+    private void ApplyDirection()
     {
-        AppVersion.Text = "v" + (typeof(App).Assembly.GetName().Version?.ToString(3) ?? "-");
-        HeroServerLabel.Text = Strings.Upper(Strings.T("hero.region"));
-        ServerPickerLabel.Text = Strings.T("hero.allRegions");
-        MultihopLabel.Text = Strings.T("multihop.title");
-        HeroPqLabel.Text = Strings.T("hero.postQuantumBadge");
-        ServerConnectBtn.Content = Strings.T("hero.connect");
-        ServerDisconnectBtn.Content = Strings.T("hero.disconnect");
-        ToolTipService.SetToolTip(ThemeToggleBtn, Strings.T("header.toggleTheme"));
-        ToolTipService.SetToolTip(MenuBtn, Strings.T("header.menu"));
-        ToolTipService.SetToolTip(MultihopBtn, Strings.T("multihop.hint"));
-        ToolTipService.SetToolTip(ServerRotateBtn, Strings.T("hero.switchServer"));
         if (Strings.IsRtl)
         {
             Root.FlowDirection = FlowDirection.RightToLeft;
+            // .hero-card's padding-right stays on the right.
+            HeroCard.Padding = Controls.Ui.Phys(HeroCard.Padding);
+            // .hero-dot's margin-left too: the dot starts at the right edge,
+            // its glow ring centred on it, and the label 4px + the 7px gap on.
+            HeroDot.Margin = new Thickness(0, 0, 8, 0);
+            HeroDotGlow.Margin = new Thickness(-4, 0, 4, 0);
         }
+        Controls.Ui.Untrack(StateText, HeroPqLabel, HeroHeadline, HeroServerLabel);
     }
 
     // .fact: padding-right 7px and a hairline after each but the last;
-    // .fact + .fact adds padding-left 7px.
+    // .fact + .fact adds padding-left 7px. Physical sides: dir=rtl keeps them.
     private void BuildFacts()
     {
         var facts = new[] { ("fact.session", factSession), ("fact.down", factDown), ("fact.up", factUp), ("fact.via", factVia) };
@@ -136,10 +129,9 @@ public sealed partial class MainWindow : Window
             var (key, value) = facts[i];
             var stack = new StackPanel();
             value.Tag = key switch { "fact.session" => "factSession", "fact.down" => "rxBytes", "fact.up" => "txBytes", _ => "factVia" };
-            stack.Children.Add(new TextBlock
+            var keyText = factKeys[i] = new TextBlock
             {
                 Tag = "fact-key",
-                Text = Strings.Upper(Strings.T(key)),
                 FontFamily = (FontFamily)Application.Current.Resources["BodyFont"],
                 FontSize = 9.28,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
@@ -149,14 +141,16 @@ public sealed partial class MainWindow : Window
                 Height = 12,
                 LineHeight = 12,
                 LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-            }.WithThemeForeground("TextSecondary"));
+            }.WithThemeForeground("TextSecondary");
+            Controls.Ui.Untrack(keyText);
+            stack.Children.Add(keyText);
             stack.Children.Add(value);
             var cell = new Border
             {
                 Tag = "fact",
                 Child = stack,
-                Padding = new Thickness(i == 0 ? 0 : 7, 0, i == facts.Length - 1 ? 0 : 7, 0),
-                BorderThickness = new Thickness(0, 0, i == facts.Length - 1 ? 0 : 1, 0),
+                Padding = Controls.Ui.Phys(i == 0 ? 0 : 7, 0, i == facts.Length - 1 ? 0 : 7, 0),
+                BorderThickness = Controls.Ui.Phys(0, 0, i == facts.Length - 1 ? 0 : 1, 0),
             };
             cell.BorderBrush = new SolidColorBrush(ThemeManager.Token("BorderSubtle"));
             cell.ActualThemeChanged += (_, _) => cell.BorderBrush = new SolidColorBrush(ThemeManager.Token("BorderSubtle"));
@@ -185,19 +179,20 @@ public sealed partial class MainWindow : Window
         BrandLogo.Foreground = ThemeManager.IsLight
             ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x84, 0x84, 0x7c))
             : (Brush)Application.Current.Resources["Accent"];
+        // .panel: color-mix(surface 45%, transparent) over color-mix(border 30%, transparent).
+        LogsSection.Background = new SolidColorBrush(ThemeManager.WithAlpha(ThemeManager.Token("BgSurface"), 0.45));
+        LogsSection.BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(ThemeManager.Token("Border"), 0.30));
     }
 
     public void Render(MainViewState s)
     {
-        if (s.Version is { } version)
-        {
-            AppVersion.Text = "v" + version;
-        }
+        AppVersion.Text = s.Version;
         Login.Visibility = s.ShowLogin ? Visibility.Visible : Visibility.Collapsed;
         var state = s.State;
         Map.SetState(state, s.Offline);
 
-        StateText.Text = Strings.Upper(Strings.T("state." + state));
+        // .hero-kicker strong: text-transform: uppercase.
+        StateText.Text = Strings.Upper(s.StateLabel);
         var (dot, glow, kicker) = KickerColors(state, s.Offline);
         HeroDot.Fill = new SolidColorBrush(dot);
         HeroDotGlow.Fill = glow is { } g ? new SolidColorBrush(g) : new SolidColorBrush(Colors.Transparent);
@@ -218,23 +213,29 @@ public sealed partial class MainWindow : Window
         HeroPq.BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(success, 0.38));
         HeroPqIcon.Foreground = new SolidColorBrush(success);
         HeroPqLabel.Foreground = new SolidColorBrush(success);
+        // .hero-pq-label, .hero-server-label and .fact-key: text-transform: uppercase.
+        HeroPqLabel.Text = Strings.Upper(s.PqLabel);
 
-        // setHeadline: the catalogue's "{x}" is the emphasised word.
-        var template = Strings.T("hero.headline." + state);
-        var parts = template.Split("{x}");
-        HeroHeadline.Inlines.Clear();
-        HeroHeadline.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = parts[0] });
-        HeroHeadline.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+        if (!s.Headline.SequenceEqual(renderedHeadline))
         {
-            Text = Strings.T("hero.emphasis." + state),
-            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-        });
-        if (parts.Length > 1)
-        {
-            HeroHeadline.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = parts[1] });
+            renderedHeadline = s.Headline;
+            HeroHeadline.Inlines.Clear();
+            foreach (var (text, strong) in s.Headline)
+            {
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text };
+                if (strong)
+                {
+                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                }
+                HeroHeadline.Inlines.Add(run);
+            }
         }
         HeroDetail.Text = s.Detail;
 
+        for (var i = 0; i < factKeys.Length && i < s.FactKeys.Count; i++)
+        {
+            factKeys[i].Text = Strings.Upper(s.FactKeys[i]);
+        }
         factSession.Text = s.Session;
         factDown.Text = s.Down;
         factUp.Text = s.Up;
@@ -243,11 +244,15 @@ public sealed partial class MainWindow : Window
 
         // Patches arrive every second while connected (the session clock);
         // rebuild the tiles only when a region row actually changed.
-        if (!s.Regions.SequenceEqual(renderedRegions))
+        if (!s.Regions.SequenceEqual(renderedRegions) || s.MultihopSlots != renderedMultihop)
         {
             renderedRegions = s.Regions;
-            RenderRegions(s.Regions);
+            renderedMultihop = s.MultihopSlots;
+            RenderRegions(s.Regions, s.MultihopSlots);
         }
+        HeroServerLabel.Text = Strings.Upper(s.ServerLabel);
+        ServerPickerLabel.Text = s.PickerLabel;
+        MultihopLabel.Text = s.MultihopLabel;
         RegionMoreCount.Text = s.MoreCount;
         MultihopBtn.Visibility = s.MultihopVisible ? Visibility.Visible : Visibility.Collapsed;
         ServerRotateBtn.IsEnabled = s.CanRotate;
@@ -256,15 +261,36 @@ public sealed partial class MainWindow : Window
         ServerConnectBtn.Visibility = s.ShowConnect ? Visibility.Visible : Visibility.Collapsed;
         ServerDisconnectBtn.Visibility = s.ShowConnect ? Visibility.Collapsed : Visibility.Visible;
         ServerConnectBtn.IsEnabled = s.ConnectEnabled;
+        ServerConnectBtn.Content = s.ConnectLabel;
+        ServerDisconnectBtn.Content = s.DisconnectLabel;
         UiMessage.Text = s.Message;
+
+        TitleTip(ThemeToggleBtn, s.ThemeTitle);
+        TitleTip(MenuBtn, s.MenuTitle);
+        TitleTip(MultihopBtn, s.MultihopTitle);
+        TitleTip(ServerRotateBtn, s.RotateTitle);
     }
 
-    private IReadOnlyList<RegionRow> renderedRegions = [];
+    // The title attribute: a tooltip, set only when it changes.
+    private static void TitleTip(DependencyObject el, string title)
+    {
+        if (ToolTipService.GetToolTip(el) as string != title)
+        {
+            ToolTipService.SetToolTip(el, title.Length > 0 ? title : null);
+        }
+    }
 
-    private void RenderRegions(IReadOnlyList<RegionRow> regions)
+    private IReadOnlyList<(string, bool)> renderedHeadline = [];
+    private IReadOnlyList<RegionRow> renderedRegions = [];
+    private bool renderedMultihop;
+
+    private void RenderRegions(IReadOnlyList<RegionRow> regions, bool multihop)
     {
         RegionSlots.Children.Clear();
         RegionSlots.RowDefinitions.Clear();
+        // Tiles: .region-slots.is-multihop { column-gap: 22px } with an accent
+        // arrow (::after, 1rem) centred between the hops; dir=rtl points it left.
+        RegionSlots.ColumnSpacing = multihop ? 22 : 8;
         for (var i = 0; i < regions.Count; i++)
         {
             if (i % 2 == 0)
@@ -276,9 +302,27 @@ public sealed partial class MainWindow : Window
             Grid.SetColumn(tile, i % 2);
             RegionSlots.Children.Add(tile);
         }
+        if (multihop && RegionSlots.RowDefinitions.Count > 0)
+        {
+            // Centred on the whole box, across the gap; drawn over the tiles.
+            var arrow = new TextBlock
+            {
+                Text = Strings.IsRtl ? "←" : "→",
+                FontFamily = (FontFamily)Application.Current.Resources["BodyFont"],
+                FontSize = 16,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Foreground = (Brush)Application.Current.Resources["Accent"],
+            };
+            Grid.SetColumnSpan(arrow, 2);
+            Grid.SetRowSpan(arrow, RegionSlots.RowDefinitions.Count);
+            RegionSlots.Children.Add(arrow);
+        }
     }
 
-    // .hero-dot and .hero-kicker strong per .hero-card[data-state] and [data-offline].
+    // The stylesheet's .hero-dot and .hero-kicker strong colours per
+    // .hero-card[data-state] and body[data-offline]: CSS, not a rule of the app's.
     private static (Windows.UI.Color Dot, Windows.UI.Color? Glow, Windows.UI.Color Kicker) KickerColors(string state, bool offline)
     {
         var warning = ThemeManager.Token("WarningColor");
@@ -294,31 +338,5 @@ public sealed partial class MainWindow : Window
             "KILL_SWITCH" => (warning, ThemeManager.Token("WarningGlow"), warning),
             _ => (ThemeManager.Token("PillDotOff"), null, ThemeManager.Token("TextSecondary")),
         };
-    }
-
-    private void OnThemeToggle(object sender, RoutedEventArgs e) => ThemeManager.SetTheme(!ThemeManager.IsLight);
-
-    // Raised on the core's event thread.
-    private void OnCoreEvent(CoreEvent ev)
-    {
-        if (ev.Type != "status")
-        {
-            return;
-        }
-        var state = ev.Data.TryGetProperty("state", out var st) ? st.GetString() ?? "DISCONNECTED" : "DISCONNECTED";
-        DispatcherQueue.TryEnqueue(() => Render(new MainViewState
-        {
-            State = state,
-            ShowConnect = state is not ("CONNECTED" or "CONNECTING"),
-        }));
-    }
-
-    private void OnConnectClick(object sender, RoutedEventArgs e)
-    {
-        // Connecting is the presenter's provisionAndConnect flow (docs/native-desktop.md).
-    }
-
-    private void OnDisconnectClick(object sender, RoutedEventArgs e)
-    {
     }
 }
