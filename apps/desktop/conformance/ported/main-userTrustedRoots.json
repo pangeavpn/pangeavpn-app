@@ -1,0 +1,11 @@
+{
+  "module": "src/main/userTrustedRoots.ts",
+  "adapter": "adapters/main/userTrustedRoots.ts",
+  "go": "daemon/desktopcore/store/usertrustedroots.go",
+  "goMethods": [
+    "userTrustedRootsPem"
+  ],
+  "tests": [
+    "src/main/userTrustedRoots.test.ts"
+  ]
+}

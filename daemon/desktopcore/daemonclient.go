@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/store"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
@@ -327,8 +328,7 @@ func signedAuthorization(token, method, route string, body []byte, now time.Time
 	return "Pangea-HMAC ts=" + ts + ",nonce=" + nonce + ",sig=" + hex.EncodeToString(mac.Sum(nil)), nil
 }
 
-// userTrustedRootsPEM stands in for userTrustedRoots.ts until it is ported;
-// sharing an empty set leaves the daemon on the system store, as an older
-// daemon without the route does.
-// TODO(port): apps/desktop/src/main/userTrustedRoots.ts.
-func userTrustedRootsPEM() string { return "" }
+// userTrustedRootsPEM is the default userRoots option, as userTrustedRootsPem
+// is in the TS client: the roots this user's OS trusts that the daemon
+// cannot see from its own account.
+func userTrustedRootsPEM() string { return store.UserTrustedRootsPEM(nil) }
