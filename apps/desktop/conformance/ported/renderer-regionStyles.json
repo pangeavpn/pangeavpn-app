@@ -1,0 +1,15 @@
+{
+  "module": "src/renderer/regionStyles.ts",
+  "adapter": "adapters/renderer/regionStyles.ts",
+  "go": "daemon/internal/clientkit/view/region_styles.go",
+  "goMethods": [
+    "REGION_STYLES",
+    "DEFAULT_REGION_STYLE",
+    "isRegionStyle",
+    "resolveRegionStyle",
+    "pickerAlwaysReachable"
+  ],
+  "tests": [
+    "src/renderer/regionStyles.test.ts"
+  ]
+}
