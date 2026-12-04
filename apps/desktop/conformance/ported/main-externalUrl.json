@@ -1,0 +1,12 @@
+{
+  "module": "src/main/externalUrl.ts",
+  "adapter": "adapters/main/externalUrl.ts",
+  "go": "daemon/desktopcore/app/externalurl.go",
+  "goMethods": [
+    "ALLOWED_EXTERNAL_HOSTS",
+    "isSafeExternalUrl"
+  ],
+  "tests": [
+    "src/main/externalUrl.test.ts"
+  ]
+}

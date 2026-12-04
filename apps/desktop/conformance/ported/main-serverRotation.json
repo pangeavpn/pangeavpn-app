@@ -1,0 +1,13 @@
+{
+  "module": "src/main/serverRotation.ts",
+  "adapter": "adapters/main/serverRotation.ts",
+  "go": "daemon/desktopcore/app/serverrotation.go",
+  "goMethods": [
+    "SERVER_ROTATION_COOLDOWN_MS",
+    "shouldRotateServers",
+    "planAfterServerExhausted"
+  ],
+  "tests": [
+    "src/main/serverRotation.test.ts"
+  ]
+}
