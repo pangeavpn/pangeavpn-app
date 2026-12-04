@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
 	"net"
 	"runtime"
 	"time"
@@ -16,6 +17,24 @@ import (
 
 func (c *Core) methods() map[string]method {
 	return map[string]method{
+		// The shell's side of host.Host: answers to "host.call" events that
+		// carry an id, and things the OS did on its own.
+		"host.reply": func(_ context.Context, args json.RawMessage) (any, error) {
+			var r host.Reply
+			if err := decodeArgs(args, &r); err != nil {
+				return nil, err
+			}
+			c.host.Answer(r)
+			return nil, nil
+		},
+		"host.event": func(_ context.Context, args json.RawMessage) (any, error) {
+			var e host.Event
+			if err := decodeArgs(args, &e); err != nil {
+				return nil, err
+			}
+			c.host.Dispatch(e)
+			return nil, nil
+		},
 		"core.info": func(context.Context, json.RawMessage) (any, error) {
 			return map[string]string{"version": c.version, "os": runtime.GOOS, "arch": runtime.GOARCH}, nil
 		},
