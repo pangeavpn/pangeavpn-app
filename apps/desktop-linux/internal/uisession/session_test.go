@@ -304,3 +304,16 @@ func TestPreviewArgs(t *testing.T) {
 		t.Fatalf("%q %v", q, st)
 	}
 }
+
+func TestPreviewClicks(t *testing.T) {
+	q, ids := PreviewClicks("state=CONNECTED&click=menuBtn,menuSettingsBtn&theme=light")
+	if q != "state=CONNECTED&theme=light" || len(ids) != 2 || ids[0] != "menuBtn" || ids[1] != "menuSettingsBtn" {
+		t.Fatalf("%q %v", q, ids)
+	}
+	if q, ids := PreviewClicks("auth=0"); q != "auth=0" || ids != nil {
+		t.Fatalf("%q %v", q, ids)
+	}
+	if _, ids := PreviewClicks("click=a%2Cb"); len(ids) != 2 || ids[1] != "b" {
+		t.Fatalf("escaped list: %v", ids)
+	}
+}

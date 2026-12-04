@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -97,6 +98,30 @@ func PreviewArgs(query string) (string, map[string]string) {
 		}
 	}
 	return strings.Join(keep, "&"), storage
+}
+
+// PreviewClicks splits click=<id>,<id>… off a --ui-preview query: the
+// parity oracle's --eval clicks those elements in the renderer, and the
+// shell clicks them in turn after load (it is not a preview-server option).
+func PreviewClicks(query string) (string, []string) {
+	var keep, clicks []string
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, "click="); ok {
+			if u, err := url.QueryUnescape(v); err == nil {
+				v = u
+			}
+			for _, id := range strings.Split(v, ",") {
+				if id != "" {
+					clicks = append(clicks, id)
+				}
+			}
+			continue
+		}
+		if part != "" {
+			keep = append(keep, part)
+		}
+	}
+	return strings.Join(keep, "&"), clicks
 }
 
 // Session runs one presenter. Its Document belongs to the UI thread: read
