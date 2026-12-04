@@ -91,6 +91,27 @@ func TestEventsReachListenersInOrder(t *testing.T) {
 	}
 }
 
+func TestMacLoginItemCalls(t *testing.T) {
+	r, seen := shell(t, map[string]any{
+		"setOpenAtLogin": errors.New("requires approval"),
+		"openAtLogin":    true,
+		"openedAtLogin":  true,
+	})
+	if err := r.SetOpenAtLogin(true); err == nil || err.Error() != "requires approval" {
+		t.Fatalf("setOpenAtLogin %v", err)
+	}
+	if on, err := r.OpenAtLogin(); !on || err != nil {
+		t.Fatalf("openAtLogin %v %v", on, err)
+	}
+	if !r.OpenedAtLogin() {
+		t.Fatal("openedAtLogin")
+	}
+	raw, _ := json.Marshal((*seen)[0])
+	if string(raw) != `{"id":1,"method":"setOpenAtLogin","args":[true]}` {
+		t.Fatalf("wire %s", raw)
+	}
+}
+
 func TestMainProcessCallsOnTheWire(t *testing.T) {
 	r, seen := shell(t, map[string]any{"dockVisible": true})
 	r.DestroyWindow()

@@ -205,6 +205,10 @@ public sealed class HostService : IDisposable
             case "setDockVisible":
             case "setDockIcon": return null;
             case "dockVisible": return false;
+            // macOS's login item; on Windows the core keeps the Run key itself.
+            case "setOpenAtLogin": return null;
+            case "openAtLogin":
+            case "openedAtLogin": return false;
             // Windows has no global menu bar; the core sends null here anyway.
             case "setApplicationMenu": return null;
             // TODO(main process): close the window for good; apply the web-contents

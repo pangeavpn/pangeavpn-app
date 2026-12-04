@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -170,6 +171,12 @@ func (c *Core) startMainProcess(a appReadyArgs) *mainProcess {
 	if argv == nil {
 		argv = os.Args
 	}
+	// macOS gives a login item no arguments, so the hidden start --hidden
+	// asks for elsewhere is the app noticing it was opened at login. (The
+	// Electron app never managed this and always showed its window.)
+	if h.GOOS == "darwin" && c.host.OpenedAtLogin() {
+		argv = append(slices.Clone(argv), "--hidden")
+	}
 	// __dirname of the compiled main.ts: resourcePaths looked for icons
 	// relative to it.
 	mainModuleDir := filepath.Join(h.ResourcesPath, "app.asar", "dist", "main")
@@ -194,7 +201,7 @@ func (c *Core) startMainProcess(a appReadyArgs) *mainProcess {
 			Home:            h.Home,
 		},
 		Resources:   resources{h, mainModuleDir},
-		LoginItem:   loginItem{&platform.LoginItem{Host: h, Warnf: warnf}},
+		LoginItem:   loginItem{&platform.LoginItem{Host: h, Mac: c.host, Warnf: warnf}},
 		Network:     networkWatcher{netwatch.New(netwatch.Options{Warnf: warnf})},
 		Loopback:    loopback{},
 		DesktopLink: desktopLink{},
