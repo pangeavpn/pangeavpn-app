@@ -11,8 +11,12 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # scripts/package-macos.mjs passes apps/desktop/package.json's version
+    # for both, as electron-builder set CFBundleShortVersionString and
+    # CFBundleVersion, and the year for the copyright line.
     MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "1"
+    PANGEA_COPYRIGHT: "Copyright © 2026 Pangea"
 
 targets:
   PangeaVPN:
@@ -76,11 +80,36 @@ targets:
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/Core/build
         OTHER_LDFLAGS: -lpangeacore
         ENABLE_HARDENED_RUNTIME: YES
+        # Empty on purpose; the file says why. The release signature is
+        # scripts/package-macos.mjs's, with the same file.
+        CODE_SIGN_ENTITLEMENTS: PangeaVPN.entitlements
         # The build scripts read the repo outside the project folder.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # The app itself needs no sandbox exceptions: it only reaches the hub
         # and the daemon on 127.0.0.1. The daemon stays a launchd service.
         ENABLE_APP_SANDBOX: NO
+    # The Info.plist electron-builder wrote for the Electron app, key for key,
+    # less what only Electron or Chromium read. scripts/verify-macos-package.mjs
+    # checks the built one against the same list.
+    #   Kept out on purpose:
+    #   - NSCameraUsageDescription, NSMicrophoneUsageDescription,
+    #     NSAudioCaptureUsageDescription, NSBluetoothAlwaysUsageDescription,
+    #     NSBluetoothPeripheralUsageDescription: Electron's stock Info.plist
+    #     carries them ("This app needs access to the camera") so a page's
+    #     getUserMedia or Web Bluetooth call does not crash the process.
+    #     PangeaVPN never asked for any of them and the native app has no
+    #     web page that could.
+    #   - NSMainNibFile, NSPrincipalClass AtomApplication, LSEnvironment
+    #     (MallocNanoZone), ElectronAsarIntegrity,
+    #     NSPrefersDisplaySafeAreaCompatibilityMode: Electron's own runtime.
+    #   - CFBundleURLTypes: neither app registers pangeavpn://. electron-builder
+    #     had no `protocols` and main.ts never called setAsDefaultProtocolClient;
+    #     browser sign-in comes back over the loopback callback.
+    #   Different on purpose:
+    #   - CFBundleIconFile: Electron copied the icon in as icon.icns; this is
+    #     the same file (apps/desktop/build/PangeaVPN.icns) under its own name.
+    #   - LSMinimumSystemVersion: 14.0 here, 12.0 in Electron. See
+    #     docs/native-desktop.md (open decisions).
     info:
       path: Generated/PangeaVPN-Info.plist
       properties:
@@ -93,6 +122,30 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
+        NSSupportsAutomaticGraphicsSwitching: true
+        NSRequiresAquaSystemAppearance: false
+        NSQuitAlwaysKeepsWindows: false
         # No LSUIElement: Electron's app started with a Dock icon and main.ts
         # hid it when "Show in Dock" was off (setDockVisible).
-        NSHumanReadableCopyright: Pangea
+        # electron-builder's "Copyright © <build year> <author>".
+        NSHumanReadableCopyright: $(PANGEA_COPYRIGHT)
+        # electron-builder's configureLocalhostAts, verbatim. The core's
+        # traffic is Go's net/http, which ATS never sees; this only keeps any
+        # AppKit load (an http:// image, a link preview) as open as Electron
+        # left it.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            localhost:
+              NSTemporaryExceptionAllowsInsecureHTTPSLoads: false
+              NSIncludesSubdomains: false
+              NSTemporaryExceptionAllowsInsecureHTTPLoads: true
+              NSTemporaryExceptionMinimumTLSVersion: "1.0"
+              NSTemporaryExceptionRequiresForwardSecrecy: false
+            "127.0.0.1":
+              NSTemporaryExceptionAllowsInsecureHTTPSLoads: false
+              NSIncludesSubdomains: false
+              NSTemporaryExceptionAllowsInsecureHTTPLoads: true
+              NSTemporaryExceptionMinimumTLSVersion: "1.0"
+              NSTemporaryExceptionRequiresForwardSecrecy: false
