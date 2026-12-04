@@ -2,8 +2,10 @@ name: Build macOS native shell
 
 # The SwiftUI/AppKit shell in apps/desktop-macos on the Go core
 # (daemon/desktopcore). Nobody on the team builds it locally yet, so this
-# job is its compiler and its eyes: it builds, runs the host self-test,
-# and screenshots the app's own window next to the Electron renderer.
+# workflow is its compiler and its eyes: `build` builds, runs the host
+# self-test, and screenshots the app's own window next to the Electron
+# renderer; `package` builds the arm64 pkg with scripts/package-macos.mjs,
+# installs it over the released Electron app, and launches what it installed.
 
 on:
   push:
@@ -13,7 +15,11 @@ on:
       - 'apps/desktop/src/renderer/**'
       - 'apps/desktop/build/**'
       - 'daemon/**'
+      - 'apps/desktop/package.json'
       - 'scripts/build-core.mjs'
+      - 'scripts/package-macos.mjs'
+      - 'scripts/verify-macos-package.mjs'
+      - 'scripts/lib/**'
       - 'scripts/parity/**'
       - '.github/workflows/build-desktop-macos-native.yml'
   workflow_dispatch:
@@ -281,6 +287,279 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-native-parity
+          path: out/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  package:
+    name: Package, install over Electron, launch (arm64)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        # -eo pipefail, so a failing command before a tee fails the step.
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/out
+      # The release the pkg is installed over: the last stable Electron build,
+      # as a user who updates has it.
+      ELECTRON_BASELINE: '0.8.2'
+      SERVICE: system/com.pangea.pangeavpn.daemon
+      STAGED_DAEMON: /Library/Application Support/PangeaVPN/PangeaDaemon
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: daemon/go.mod
+          cache: true
+          cache-dependency-path: daemon/go.sum
+
+      - name: Tool versions
+        run: |
+          mkdir -p "$OUT"
+          sw_vers
+          uname -m
+          xcodebuild -version
+          go version
+          node --version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      # No secrets on this branch: without MAC_CODESIGN_IDENTITY the app and
+      # pkg are ad-hoc signed and not notarized. The script needs no npm
+      # packages, so there is no npm ci.
+      - name: Build the arm64 pkg
+        run: |
+          node scripts/package-macos.mjs --arch arm64 2>&1 | tee "$OUT/package.log"
+          ls -la dist/bin/mac/installer/arm64 dist/installers
+          cat dist/bin/mac/manifest.json
+          pkg="$(ls dist/bin/mac/installer/arm64/PangeaVPN-*-arm64.pkg)"
+          echo "PKG=$GITHUB_WORKSPACE/$pkg" >> "$GITHUB_ENV"
+          echo "VERSION=$(node -p 'require("./apps/desktop/package.json").version')" >> "$GITHUB_ENV"
+
+      - name: Package build errors
+        if: failure()
+        run: |
+          grep -n -B2 -A6 -E "error:|fatal error|package-macos:|FAIL" "$OUT/package.log" | head -300 || true
+
+      - name: Verify the pkg
+        run: node scripts/verify-macos-package.mjs --arch arm64 "$PKG"
+
+      - name: Inspect the pkg and its payload
+        run: |
+          rm -rf "$OUT/expanded"
+          pkgutil --expand "$PKG" "$OUT/expanded"
+          echo "::group::Distribution"; cat "$OUT/expanded/Distribution"; echo "::endgroup::"
+          echo "::group::PackageInfo"; cat "$OUT"/expanded/*.pkg/PackageInfo; echo "::endgroup::"
+          lsbom -p fmug "$OUT"/expanded/*.pkg/Bom > "$OUT/payload-bom.txt"
+          echo "::group::Payload (path, mode, uid, gid)"; cat "$OUT/payload-bom.txt"; echo "::endgroup::"
+          # The daemon postinstall stages: there, root-owned, 755.
+          awk -F'\t' -v p=./PangeaVPN.app/Contents/Resources/daemon/daemon \
+            '$1 == p && $2 == "100755" && $3 == "0" { found = 1 } END { exit !found }' "$OUT/payload-bom.txt" \
+            || { echo "::error::the payload's daemon is missing, not 755 or not root-owned"; exit 1; }
+          awk -F'\t' '$1 == "./PangeaVPN.app/Contents/MacOS/PangeaVPN" { found = 1 } END { exit !found }' "$OUT/payload-bom.txt"
+          # Only the app at the top level, and nothing of Electron's.
+          if cut -f1 "$OUT/payload-bom.txt" | grep -vE '^\.$|^\./PangeaVPN\.app(/|$)'; then
+            echo "::error::the payload holds more than PangeaVPN.app"; exit 1
+          fi
+          if grep -E "Electron Framework|\.asar|Helper[^/]*\.app" "$OUT/payload-bom.txt"; then
+            echo "::error::Electron files in the payload"; exit 1
+          fi
+          pkgutil --check-signature "$PKG" || true
+
+      # The upgrade a user makes: their Electron install, then this pkg over it
+      # (the in-app updater runs the same `installer -pkg ... -target /`).
+      - name: Install the released Electron app
+        id: electron
+        continue-on-error: true
+        run: |
+          base="https://github.com/pangeavpn/pangeavpn-app/releases/download/v$ELECTRON_BASELINE"
+          name="PangeaVPN-$ELECTRON_BASELINE-arm64.pkg"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name" "$base/$name"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP" && grep " $name\$" SHA256SUMS.txt | shasum -a 256 -c -)
+          rm -rf "$OUT/electron-expanded"
+          pkgutil --expand "$RUNNER_TEMP/$name" "$OUT/electron-expanded"
+          sudo installer -pkg "$RUNNER_TEMP/$name" -target / -verbose
+          test -e "/Applications/PangeaVPN.app/Contents/Frameworks/Electron Framework.framework"
+          plutil -p /Applications/PangeaVPN.app/Contents/Info.plist > "$OUT/info-electron.txt"
+          sudo shasum -a 256 "$STAGED_DAEMON" | cut -d' ' -f1 > "$RUNNER_TEMP/electron-daemon.sha256"
+          pkgutil --pkg-info com.pangea.pangeavpn
+
+      - name: Electron baseline unavailable
+        if: steps.electron.outcome != 'success'
+        run: echo "::warning::could not install the Electron $ELECTRON_BASELINE pkg; the native pkg is tested as a fresh install"
+
+      - name: Install the native pkg
+        run: |
+          sudo installer -pkg "$PKG" -target / -verbose 2>&1 | tee "$OUT/installer.log"
+          pkgutil --pkg-info com.pangea.pangeavpn | tee "$OUT/pkg-info.txt"
+          grep -qx "version: $VERSION" "$OUT/pkg-info.txt"
+
+      - name: Check the installed app
+        run: |
+          APP=/Applications/PangeaVPN.app
+          plutil -p "$APP/Contents/Info.plist" > "$OUT/info-native.txt"
+          cat "$OUT/info-native.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "$VERSION"
+          # "upgrade" replaced the bundle whole: nothing of Electron's is left.
+          for leftover in "Contents/Frameworks/Electron Framework.framework" "Contents/Frameworks/PangeaVPN Helper.app" \
+            "Contents/Resources/app.asar" "Contents/Resources/app-update.yml"; do
+            if [ -e "$APP/$leftover" ]; then echo "::error::left over from Electron: $leftover"; exit 1; fi
+          done
+          # Root-owned, which postinstall's trust check and the daemon's
+          # downgrade check (installedAppVersion) both require.
+          test "$(stat -f %u "$APP")" = 0
+          test "$(stat -f %u "$APP/Contents/Info.plist")" = 0
+          test "$(stat -f %u "$APP/Contents/Resources/daemon/daemon")" = 0
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          node scripts/verify-macos-package.mjs --arch arm64 "$APP"
+          if [ -f "$OUT/info-electron.txt" ]; then
+            echo "::group::Info.plist: Electron $ELECTRON_BASELINE -> native"
+            diff "$OUT/info-electron.txt" "$OUT/info-native.txt" || true
+            echo "::endgroup::"
+            echo "::group::PackageInfo: Electron $ELECTRON_BASELINE -> native"
+            diff "$OUT"/electron-expanded/*.pkg/PackageInfo "$OUT"/expanded/*.pkg/PackageInfo || true
+            echo "::endgroup::"
+            echo "::group::Distribution: Electron $ELECTRON_BASELINE -> native"
+            diff "$OUT/electron-expanded/Distribution" "$OUT/expanded/Distribution" || true
+            echo "::endgroup::"
+          fi
+
+      - name: Check the staged daemon and its service
+        run: |
+          sudo test -x "$STAGED_DAEMON"
+          test "$(sudo stat -f '%Su:%Sg %Lp' "$STAGED_DAEMON")" = "root:wheel 755"
+          sudo codesign --verify --strict "$STAGED_DAEMON"
+          if [ -f "$RUNNER_TEMP/electron-daemon.sha256" ]; then
+            now="$(sudo shasum -a 256 "$STAGED_DAEMON" | cut -d' ' -f1)"
+            if [ "$now" = "$(cat "$RUNNER_TEMP/electron-daemon.sha256")" ]; then
+              echo "::error::postinstall left the Electron release's daemon in place"; exit 1
+            fi
+          fi
+          for label in com.pangea.pangeavpn.daemon com.pangea.pangeavpn.pf; do
+            test "$(stat -f '%Su %Lp' "/Library/LaunchDaemons/$label.plist")" = "root 644"
+            # Exits non-zero when the service is not loaded.
+            sudo launchctl print "system/$label" > "$OUT/launchctl-$label.txt"
+          done
+          head -40 "$OUT/launchctl-com.pangea.pangeavpn.daemon.txt"
+          grep -qF "$STAGED_DAEMON" "$OUT/launchctl-com.pangea.pangeavpn.daemon.txt"
+          state=""
+          for i in $(seq 1 30); do
+            state="$(sudo launchctl print "$SERVICE" | sed -n 's/^[[:space:]]*state = //p' | head -1)"
+            [ "$state" = "running" ] && break
+            sleep 1
+          done
+          echo "daemon service state: $state"
+          if [ "$state" != "running" ]; then
+            sudo tail -50 /var/log/pangeavpn-daemon.log || true
+            echo "::error::the daemon's launchd service is loaded but not running"; exit 1
+          fi
+          listening=""
+          for i in $(seq 1 20); do
+            if sudo lsof -nP -iTCP:8787 -sTCP:LISTEN; then listening=1; break; fi
+            sleep 1
+          done
+          [ -n "$listening" ] || echo "::warning::nothing listens on 127.0.0.1:8787 yet"
+          sudo tail -30 /var/log/pangeavpn-daemon.log || true
+
+      - name: Launch the installed app (host self-test)
+        run: |
+          APP=/Applications/PangeaVPN.app
+          report="$OUT/installed-host-selftest.json"
+          set +e
+          "$APP/Contents/MacOS/PangeaVPN" --host-selftest="$report" > "$OUT/installed-selftest.log" 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            kill -0 $pid 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $pid 2>/dev/null; then
+            echo "::warning::self-test still running after 60s; killing it"
+            kill $pid
+          fi
+          wait $pid
+          echo "exit: $?"
+          set -e
+          tail -50 "$OUT/installed-selftest.log"
+          if [ ! -s "$report" ]; then
+            echo "::error::the installed app wrote no self-test report (it did not launch, or crashed)"; exit 1
+          fi
+          python3 - "$report" <<'PY'
+          import json, sys
+          steps = json.load(open(sys.argv[1]))
+          items = steps if isinstance(steps, list) else steps.get("steps", [])
+          # readShortcutLink is Windows-only and unknownMethod probes the error path.
+          expected = {"readShortcutLink", "unknownMethod"}
+          bad = [s for s in items if isinstance(s, dict) and s.get("error") and s.get("method") not in expected]
+          for s in bad:
+              print(f"::warning::installed host self-test: {s.get('method')} -> {s.get('error')}")
+          print(f"{len(items)} steps, {len(bad)} unexpected errors")
+          PY
+          if grep -q "quit did not finish" "$OUT/installed-selftest.log"; then
+            echo "::error::quitting hung (before-quit never answered)"; exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## macOS native pkg (arm64, ad-hoc)"
+            echo ""
+            echo "- pkg: \`$(basename "${PKG:-none}")\`"
+            echo "- installed over Electron $ELECTRON_BASELINE: ${{ steps.electron.outcome }}"
+            if [ -f "$OUT/info-electron.txt" ] && [ -f "$OUT/info-native.txt" ]; then
+              echo ""
+              echo "<details><summary>Info.plist, Electron → native</summary>"
+              echo ""
+              echo '```diff'
+              diff "$OUT/info-electron.txt" "$OUT/info-native.txt" || true
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p "$OUT/logs"
+          sudo tail -400 /var/log/install.log > "$OUT/logs/install.log" 2>/dev/null || true
+          sudo cp /var/log/pangeavpn-daemon.log "$OUT/logs/" 2>/dev/null || true
+          sudo chown -R "$(id -un)" "$OUT/logs" || true
+          cp "$HOME/Library/Application Support/pangeavpn-desktop/logs/ui.log" "$OUT/logs/" 2>/dev/null || true
+          cp "$HOME"/Library/Logs/DiagnosticReports/PangeaVPN* "$OUT/logs/" 2>/dev/null || true
+          if ls "$OUT"/logs/PangeaVPN* >/dev/null 2>&1; then
+            echo "::warning::the app crashed; crash reports are in the artifact"
+            head -80 "$OUT"/logs/PangeaVPN* || true
+          fi
+
+      - name: Upload the pkg
+        if: always() && env.PKG != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-native-pkg-arm64
+          path: |
+            dist/bin/mac/installer/arm64/*.pkg
+            dist/bin/mac/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-native-pkg-logs
           path: out/**
           if-no-files-found: warn
           retention-days: 14
