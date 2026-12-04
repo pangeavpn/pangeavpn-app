@@ -1,0 +1,16 @@
+{
+  "module": "src/renderer/accentThemes.ts",
+  "adapter": "adapters/renderer/accentThemes.ts",
+  "go": "daemon/internal/clientkit/view/accent_themes.go",
+  "goMethods": [
+    "ACCENT_THEMES",
+    "ACCENT_NAMES",
+    "DEFAULT_ACCENT",
+    "isAccentName",
+    "resolveAccent",
+    "swatchColor"
+  ],
+  "tests": [
+    "src/renderer/accentThemes.test.ts"
+  ]
+}
