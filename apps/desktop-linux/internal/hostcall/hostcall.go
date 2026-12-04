@@ -294,6 +294,28 @@ var methods = map[string]method{
 	}),
 	"setDockVisible": oneBool(host.Host.SetDockVisible),
 	"setDockIcon":    oneString(host.Host.SetDockIcon),
+	"dockVisible":    func(os host.Host, _ args) (any, error) { return os.DockVisible(), nil },
+
+	"destroyWindow":         none(host.Host.DestroyWindow),
+	"installSecurityGuards": none(host.Host.InstallSecurityGuards),
+	// null removes the menu.
+	"setApplicationMenu": void(func(os host.Host, a args) error {
+		var items []host.MenuItem
+		if err := a.into(0, &items); err != nil {
+			return err
+		}
+		os.SetApplicationMenu(items)
+		return nil
+	}),
+	"setOpenAtLogin": void(func(os host.Host, a args) error {
+		on, err := a.flag(0)
+		if err != nil {
+			return err
+		}
+		return os.SetOpenAtLogin(on)
+	}),
+	"openAtLogin":   func(os host.Host, _ args) (any, error) { return os.OpenAtLogin() },
+	"openedAtLogin": func(os host.Host, _ args) (any, error) { return os.OpenedAtLogin(), nil },
 }
 
 // Methods lists every wire name the dispatcher knows.
