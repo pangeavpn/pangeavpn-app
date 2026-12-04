@@ -80,7 +80,8 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
   picker, popovers, modals, toasts, logs and the remaining full screens
   are being built. `Shell/HostService.cs` implements every `host.Host` call
   (`--host-selftest=<file>` exercises them).
-- Windows installer: native NSIS that upgrades over the Electron install.
+- Windows installer: native NSIS that upgrades over the Electron install
+  (`npm run package:windows`); built in CI, never run on a dev machine yet.
 
 ### Not started
 
@@ -105,3 +106,7 @@ cd daemon && go test ./desktopcore/... ./internal/clientkit/...
 
 - macOS minimum goes from 12 to 14 so the iOS app's `@Observable` stores
   can be shared.
+- Installers: Windows is packaged natively (`node scripts/package-windows.mjs`,
+  apps/desktop-windows/installer/pangeavpn.nsi, checked by
+  scripts/verify-windows-package.mjs). The pkg, AppImage and deb packaging is
+  still driven by electron-builder and has to be rebuilt per platform.
