@@ -68,8 +68,17 @@ func (f *fakeOS) Quit()                                { f.rec("Quit") }
 func (f *fakeOS) Relaunch(argv []string)               { f.rec("Relaunch", argv) }
 func (f *fakeOS) SetDockVisible(v bool)                { f.rec("SetDockVisible", v) }
 func (f *fakeOS) SetDockIcon(icon string)              { f.rec("SetDockIcon", icon) }
-func (f *fakeOS) Locale() string                       { f.rec("Locale"); return "en-GB" }
-func (f *fakeOS) TrayBounds() host.Rect                { f.rec("TrayBounds"); return host.Rect{} }
+func (f *fakeOS) DockVisible() bool                    { f.rec("DockVisible"); return false }
+func (f *fakeOS) DestroyWindow()                       { f.rec("DestroyWindow") }
+func (f *fakeOS) InstallSecurityGuards()               { f.rec("InstallSecurityGuards") }
+func (f *fakeOS) SetApplicationMenu(items []host.MenuItem) {
+	f.rec("SetApplicationMenu", len(items))
+}
+func (f *fakeOS) SetOpenAtLogin(on bool) error { f.rec("SetOpenAtLogin", on); return nil }
+func (f *fakeOS) OpenAtLogin() (bool, error)   { f.rec("OpenAtLogin"); return false, nil }
+func (f *fakeOS) OpenedAtLogin() bool          { f.rec("OpenedAtLogin"); return false }
+func (f *fakeOS) Locale() string               { f.rec("Locale"); return "en-GB" }
+func (f *fakeOS) TrayBounds() host.Rect        { f.rec("TrayBounds"); return host.Rect{} }
 func (f *fakeOS) CursorScreenPoint() host.Point {
 	f.rec("CursorScreenPoint")
 	return host.Point{X: 10, Y: 20}

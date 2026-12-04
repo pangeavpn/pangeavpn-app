@@ -497,6 +497,29 @@ func (h *linuxHost) SetAppUserModelID(string) {}
 func (h *linuxHost) FocusApp()                { later(func() { h.win().Present() }) }
 func (h *linuxHost) SetDockVisible(bool)      {}
 func (h *linuxHost) SetDockIcon(string)       {}
+func (h *linuxHost) DockVisible() bool        { return false }
+
+// DestroyWindow hides the window for good. Destroying the GtkApplication's
+// only window would end the app, which Electron's destroy did not: the
+// tray kept it running.
+func (h *linuxHost) DestroyWindow() { later(func() { h.win().SetVisible(false) }) }
+
+// InstallSecurityGuards: the lockdown was for Chromium's web contents.
+// Native widgets do not navigate, open windows or ask for permissions;
+// links already go out through OpenExternal.
+func (h *linuxHost) InstallSecurityGuards() {}
+
+// SetApplicationMenu: Electron on Linux showed no menu bar for the
+// frameless window, and main.ts only removes it here.
+func (h *linuxHost) SetApplicationMenu([]host.MenuItem) {}
+
+// The login item is macOS's (SMAppService); on Linux the core writes the
+// XDG autostart entry itself and never calls these.
+func (h *linuxHost) SetOpenAtLogin(bool) error  { return errMacOnly }
+func (h *linuxHost) OpenAtLogin() (bool, error) { return false, errMacOnly }
+func (h *linuxHost) OpenedAtLogin() bool        { return false }
+
+var errMacOnly = errors.New("the login item is macOS-only")
 
 func (h *linuxHost) Quit() {
 	h.events(host.EventBeforeQuit, map[string]any{})

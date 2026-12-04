@@ -4,6 +4,9 @@ package gtkui
 
 /*
 #cgo pkg-config: gtk4 gtk4-x11 x11
+// GTK 4.22 deprecates its X11 calls (GNOME is Wayland-only); X11 sessions
+// still need them, so keep the build quiet.
+#cgo CFLAGS: -Wno-deprecated-declarations
 #include <stdint.h>
 #include <stdlib.h>
 #include <gtk/gtk.h>
