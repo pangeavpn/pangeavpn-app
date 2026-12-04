@@ -29,7 +29,11 @@ struct CSSText: View {
         self.underline = underline
     }
 
-    private var natural: CGFloat { font.ascender - font.descender + font.leading }
+    /// The line Text sets with no spacing: the font's ascent, descent and
+    /// leading each rounded, as Chromium's line-height: normal is. From the
+    /// unrounded sum, lineSpacing came out up to a pixel over per line, and
+    /// the settings hints (line-height 1.4) ran 18px lines for 17.47.
+    private var natural: CGFloat { cssNormalLineHeight(font) }
 
     var body: some View {
         let target = lineHeight ?? natural
