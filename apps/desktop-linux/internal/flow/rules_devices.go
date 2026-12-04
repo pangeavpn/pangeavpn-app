@@ -1,0 +1,24 @@
+package flow
+
+// The device list (styles.css "Device limit / management screen" and
+// "Devices modal"), shared by #deviceLimitScreen and #devicesModal.
+func init() {
+	Register(
+		// .spinner: a 14px ring with a 2px border.
+		Rule{Sel: ".spinner", L: Layout{Special: "spinner", Width: 14, Height: 14, Gap: 2}},
+
+		Rule{Sel: ".device-list", L: Layout{Display: Flex, Column: true, Gap: 8, MaxHeight: 200, Scroll: true}},
+		Rule{Sel: ".devices-modal-card .device-list", L: Layout{MaxHeight: 240}},
+		Rule{Sel: ".device-list-loading", L: Layout{Display: Flex, Justify: Center}},
+		// A row: the name and date, then the buttons; text-align: left.
+		Rule{Sel: ".device-item", L: Layout{Display: Flex, Align: Center, Justify: Between, Gap: 12, TextAlign: Start}},
+		Rule{Sel: ".device-info", L: Layout{Display: Flex, Column: true, Gap: 2, Grow: true}},
+		// The name ellipsises; the current device's badge is an
+		// inline-block pill after it, so the line is a row.
+		Rule{Sel: ".device-name", L: Layout{Display: Flex, Align: Center}},
+		Rule{Sel: ".device-name > span:not(.device-current-badge)", L: Layout{Ellipsis: true}},
+		Rule{Sel: ".device-current-badge", L: Layout{Upper: true, NoWrap: true}},
+		Rule{Sel: ".device-actions", L: Layout{Display: Flex, Align: Center, Gap: 6}},
+		Rule{Sel: ".devices-modal-message", L: Layout{Keep: true}},
+	)
+}

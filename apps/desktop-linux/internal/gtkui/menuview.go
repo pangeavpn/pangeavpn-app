@@ -22,7 +22,7 @@ type menuView struct {
 }
 
 func newMenuView(s *Shell) *menuView {
-	v := &menuView{s: s, root: box(true, 0, "menu-dropdown")}
+	v := &menuView{s: s, root: named(box(true, 0, "menu-dropdown"), "MenuDropdown")}
 	v.root.SetHAlign(gtk.AlignEnd)
 	v.root.SetVAlign(gtk.AlignStart)
 	// Under the menu button: the shell's 14px padding, the 46px header's
@@ -31,11 +31,11 @@ func newMenuView(s *Shell) *menuView {
 	v.root.SetMarginEnd(14 + 18)
 	v.root.SetVisible(false)
 	v.settingsLbl = label("")
-	v.settings = button(v.settingsLbl, "menu-item")
+	v.settings = named(button(v.settingsLbl, "menu-item"), "MenuSettingsBtn")
 	s.wireClick(v.settings, "menuSettingsBtn")
 	v.root.Append(v.settings)
 	v.updateLbl = label("")
-	v.updateBtn = button(v.updateLbl, "menu-item", "menu-update-item")
+	v.updateBtn = named(button(v.updateLbl, "menu-item", "menu-update-item"), "MenuUpdateBtn")
 	s.wireClick(v.updateBtn, "menuUpdateBtn")
 	v.root.Append(v.updateBtn)
 

@@ -5,6 +5,7 @@ package gtkui
 import (
 	"fmt"
 
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
@@ -14,9 +15,15 @@ import (
 // mainView is index.html's <main class="shell">: the header, then the
 // stage, a 268px column the drift map shows through and the hero. The
 // map itself is drawn by the window's background layer.
+//
+// The shell scrolls (overflow-y: auto, no scrollbar) so the logs panel
+// can sit below the stage, which keeps a full window's height
+// (min-height: calc(100% - var(--header-h))).
 type mainView struct {
-	s    *Shell
-	root *gtk.Box
+	s     *Shell
+	root  *gtk.Box
+	outer *gtk.ScrolledWindow
+	stage *gtk.Box
 
 	version     *gtk.Label
 	themeToggle *gtk.Button
@@ -73,10 +80,10 @@ func newMainView(s *Shell) *mainView {
 	v.root.SetHExpand(true)
 	v.root.SetVExpand(true)
 
-	// Header: brand, version, then the tools at the end.
-	header := box(false, 0, "header")
-	header.Append(brandLogo(28))
-	v.version = label("", "app-version")
+	// Header: brand, version, then the tools at the end; gap 10.
+	header := box(false, 10, "header")
+	header.Append(named(brandLogo(28), "BrandLogo"))
+	v.version = named(label("", "app-version"), "AppVersion")
 	v.version.SetVAlign(gtk.AlignCenter)
 	header.Append(v.version)
 	spacer := box(false, 0)
@@ -90,11 +97,11 @@ func newMainView(s *Shell) *mainView {
 	s.wireClick(v.loginBtn, "loginBtn")
 	tools.Append(v.loginBtn)
 	v.themeGlyph = gtk.NewLabel("")
-	v.themeToggle = button(v.themeGlyph, "btn-icon", "theme-toggle")
+	v.themeToggle = named(button(v.themeGlyph, "btn-icon", "theme-toggle"), "ThemeToggleBtn")
 	s.wireClick(v.themeToggle, "themeToggleBtn")
 	tools.Append(v.themeToggle)
 	v.menuIcon = newIcon(17, 17)
-	v.menu = button(v.menuIcon, "btn-icon")
+	v.menu = named(button(v.menuIcon, "btn-icon"), "MenuBtn")
 	s.wireClick(v.menu, "menuBtn")
 	menuWrap := gtk.NewOverlay()
 	menuWrap.SetChild(v.menu)
@@ -113,23 +120,41 @@ func newMainView(s *Shell) *mainView {
 	// The stage: the map column, then the hero.
 	stage := box(false, 0)
 	stage.SetVExpand(true)
+	v.stage = stage
 	mapCol := box(false, 0)
 	mapCol.SetSizeRequest(268, -1)
 	mapCol.SetCanTarget(false)
 	stage.Append(mapCol)
-	v.hero = box(true, 0, "hero-card")
+	v.hero = named(box(true, 0, "hero-card"), "HeroCard")
 	v.hero.SetHExpand(true)
 	stage.Append(v.hero)
 	v.root.Append(stage)
 
+	v.outer = gtk.NewScrolledWindow()
+	v.outer.SetPolicy(gtk.PolicyNever, gtk.PolicyExternal)
+	v.outer.SetHExpand(true)
+	v.outer.SetVExpand(true)
+	v.outer.SetChild(v.root)
+	adj := v.outer.VAdjustment()
+	adj.ConnectChanged(func() {
+		// The stage is the viewport's height less the shell's padding
+		// and the header, whatever follows it.
+		h := max(int(adj.PageSize())-2*shellPadding-headerHeight, 0)
+		if _, cur := stage.SizeRequest(); cur != h {
+			coreglib.IdleAdd(func() { stage.SetSizeRequest(-1, h) })
+		}
+	})
+	// The map is painted behind the shell: it moves with the scroll.
+	adj.ConnectValueChanged(func() { s.bg.QueueDraw() })
+
 	top := box(true, 5)
+	// As tall as its tallest item: 12 for the label, 18 with a chip.
 	kicker := box(false, 0, "hero-kicker")
-	kicker.SetSizeRequest(-1, 14)
-	v.dot = box(false, 0, "hero-dot")
+	v.dot = named(box(false, 0, "hero-dot"), "HeroDot")
 	v.dot.SetVAlign(gtk.AlignCenter)
 	v.dot.SetMarginEnd(4)
 	kicker.Append(v.dot)
-	v.kicker = label("", "hero-kicker-label")
+	v.kicker = named(label("", "hero-kicker-label"), "StateText")
 	v.kicker.SetMarginStart(3)
 	v.kicker.SetVAlign(gtk.AlignCenter)
 	kicker.Append(v.kicker)
@@ -138,26 +163,26 @@ func newMainView(s *Shell) *mainView {
 	v.split, v.splitIcon, v.splitLbl = chip("hero-split", "hero-split-label")
 	kicker.Append(v.split)
 	top.Append(kicker)
-	v.headline = label("", "hero-headline")
+	v.headline = named(label("", "hero-headline"), "HeroHeadline")
 	v.headline.SetWrap(true)
 	top.Append(v.headline)
-	v.detail = ellipsize(label("", "hero-detail"))
+	v.detail = named(ellipsize(label("", "hero-detail")), "HeroDetail")
 	top.Append(v.detail)
 	v.hero.Append(top)
 
-	v.facts = box(false, 0, "hero-facts")
+	v.facts = named(box(false, 0, "hero-facts"), "FactsBox")
 	v.hero.Append(v.facts)
 
 	v.server = box(true, 0, "hero-server")
-	v.regionLabel = label("", "hero-server-label")
+	v.regionLabel = named(label("", "hero-server-label"), "HeroServerLabel")
 	v.server.Append(v.regionLabel)
-	v.regions = gtk.NewGrid()
+	v.regions = named(gtk.NewGrid(), "RegionSlots")
 	v.regions.AddCSSClass("region-slots")
 	v.regions.SetColumnHomogeneous(true)
 	v.regions.SetColumnSpacing(8)
 	v.regions.SetRowSpacing(8)
 	v.server.Append(v.regions)
-	actions := box(false, 7, "hero-server-actions")
+	actions := named(box(false, 7, "hero-server-actions"), "ServerActions")
 	pick := box(false, 10)
 	v.pickerIcon = newIcon(16, 16)
 	v.pickerIcon.SetSizeRequest(25, -1)
@@ -168,7 +193,7 @@ func newMainView(s *Shell) *mainView {
 	v.moreCount.SetHExpand(true)
 	v.moreCount.SetXAlign(1)
 	pick.Append(v.moreCount)
-	v.picker = button(pick, "region-more")
+	v.picker = named(button(pick, "region-more"), "ServerPickerBtn")
 	v.picker.SetHExpand(true)
 	s.wireClick(v.picker, "serverPickerBtn")
 	actions.Append(v.picker)
@@ -178,12 +203,12 @@ func newMainView(s *Shell) *mainView {
 	v.multiLabel = label("")
 	v.multiLabel.SetVAlign(gtk.AlignCenter)
 	mh.Append(v.multiLabel)
-	v.multihop = button(mh, "btn-icon", "multihop-btn")
+	v.multihop = named(button(mh, "btn-icon", "multihop-btn"), "MultihopBtn")
 	v.multihop.SetVAlign(gtk.AlignCenter)
 	s.wireClick(v.multihop, "multihopBtn")
 	actions.Append(v.multihop)
 	v.rotateIcon = newIcon(17, 17)
-	v.rotate = button(v.rotateIcon, "btn-icon")
+	v.rotate = named(button(v.rotateIcon, "btn-icon"), "ServerRotateBtn")
 	v.rotate.SetVAlign(gtk.AlignCenter)
 	s.wireClick(v.rotate, "serverRotateBtn")
 	actions.Append(v.rotate)
@@ -192,11 +217,11 @@ func newMainView(s *Shell) *mainView {
 
 	acts := box(true, 8, "hero-actions")
 	v.connectLabel = gtk.NewLabel("")
-	v.connect = button(v.connectLabel, "btn-lg", "btn-primary")
+	v.connect = named(button(v.connectLabel, "btn-lg", "btn-primary"), "ServerConnectBtn")
 	s.wireClick(v.connect, "serverConnectBtn")
 	acts.Append(v.connect)
 	v.disconnectLabel = gtk.NewLabel("")
-	v.disconnect = button(v.disconnectLabel, "btn-lg", "btn-quiet")
+	v.disconnect = named(button(v.disconnectLabel, "btn-lg", "btn-quiet"), "ServerDisconnectBtn")
 	s.wireClick(v.disconnect, "serverDisconnectBtn")
 	acts.Append(v.disconnect)
 	v.hero.Append(acts)
@@ -284,7 +309,7 @@ func (v *mainView) update(d *uitree.Document) {
 
 func (v *mainView) updateFacts(facts []views.Fact) {
 	for len(v.factBoxes) < len(facts) {
-		f := factWidgets{box: box(true, 0, "fact"), key: ellipsize(label("", "fact-key")), value: ellipsize(label("", "fact-value"))}
+		f := factWidgets{box: named(box(true, 0, "fact"), "fact"), key: named(ellipsize(label("", "fact-key")), "fact-key"), value: ellipsize(label("", "fact-value"))}
 		f.box.SetHExpand(true)
 		f.box.Append(f.key)
 		f.box.Append(f.value)
@@ -301,6 +326,9 @@ func (v *mainView) updateFacts(facts []views.Fact) {
 		setClass(f.box, "last-fact", i == len(facts)-1)
 		setText(f.key, facts[i].Key)
 		setText(f.value, facts[i].Value)
+		if facts[i].ID != "" && f.value.Name() != facts[i].ID {
+			f.value.SetName(facts[i].ID)
+		}
 	}
 	v.facts.SetVisible(len(facts) > 0)
 }
@@ -321,37 +349,42 @@ func (v *mainView) newTile() *tile {
 	t := &tile{}
 	body := box(true, 10)
 	body.SetVAlign(gtk.AlignEnd)
-	t.flag = newFlag(38, 27, 5)
+	// Named like the picker's flags, so the parity dump counts .region-flag
+	// in document order across both.
+	t.flag = named(newFlag(38, 27, 5), "region-flag")
 	body.Append(t.flag)
-	text := box(true, 0, "region-text")
-	t.name = ellipsize(label("", "region-name"))
-	t.sub = ellipsize(label("", "region-sub"))
+	text := named(box(true, 0, "region-text"), "region-text")
+	t.name = named(ellipsize(label("", "region-name")), "region-name")
+	t.sub = named(ellipsize(label("", "region-sub")), "region-sub")
 	text.Append(t.name)
 	text.Append(t.sub)
 	body.Append(text)
 
 	over := gtk.NewOverlay()
 	over.SetChild(body)
+	// buildLoadIndicator appends the bar, then the label; the tiles stack
+	// them (flex-direction: column, align-items: flex-end, gap 4).
 	t.load = box(true, 4, "server-picker-overlay-item-load")
 	t.load.SetHAlign(gtk.AlignEnd)
 	t.load.SetVAlign(gtk.AlignStart)
-	t.pct = label("", "load-pct")
-	t.pct.SetXAlign(1)
-	t.load.Append(t.pct)
-	t.bar = box(false, 0, "load-bar")
+	t.bar = named(box(false, 0, "load-bar"), "load-bar")
 	t.bar.SetHAlign(gtk.AlignEnd)
 	t.bar.SetSizeRequest(34, 4)
 	t.fill = box(false, 0, "load-fill")
 	t.fill.SetHAlign(gtk.AlignStart)
 	t.bar.Append(t.fill)
 	t.load.Append(t.bar)
+	t.pct = named(label("", "load-pct"), "load-pct")
+	t.pct.SetXAlign(1)
+	t.pct.SetHAlign(gtk.AlignEnd)
+	t.load.Append(t.pct)
 	over.AddOverlay(t.load)
 	t.badge = label("", "region-entry-badge")
 	t.badge.SetHAlign(gtk.AlignEnd)
 	t.badge.SetVAlign(gtk.AlignStart)
 	over.AddOverlay(t.badge)
 
-	t.btn = button(over, "region-row")
+	t.btn = named(button(over, "region-row"), "region-row")
 	t.btn.SetHExpand(true)
 	t.btn.ConnectClicked(func() { v.s.sess.Click(v.s.sess.Document().ByNID(t.nid)) })
 	return t

@@ -8,16 +8,37 @@
 package stylesheet
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"sort"
 	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/views"
 )
 
-//go:embed style.css
-var rules string
+// style.css is the base (tokens' users, the shell, the main and sign-in
+// screens); each screen the flow view draws has its own sheet after it,
+// in name order.
+//
+//go:embed *.css
+var sheets embed.FS
+
+var rules = func() string {
+	names, _ := fs.Glob(sheets, "*.css")
+	sort.Slice(names, func(i, j int) bool {
+		if (names[i] == "style.css") != (names[j] == "style.css") {
+			return names[i] == "style.css"
+		}
+		return names[i] < names[j]
+	})
+	var b strings.Builder
+	for _, n := range names {
+		data, _ := sheets.ReadFile(n)
+		fmt.Fprintf(&b, "/* %s */\n%s\n", n, data)
+	}
+	return b.String()
+}()
 
 // RGBA is a colour with alpha, components in 0..1.
 type RGBA struct{ R, G, B, A float64 }
@@ -96,7 +117,16 @@ func Tokens(t views.Theme) map[string]RGBA {
 			tk[k] = v
 		}
 	}
+	// The current tile's gradient starts at accent / 0.22 over the page;
+	// composited here so GTK interpolates between opaque stops.
+	tk["tile_current"] = Over(accent.WithAlpha(0.22), tk["bg_base"])
 	return tk
+}
+
+// Over is c composited over an opaque background.
+func Over(c, bg RGBA) RGBA {
+	mix := func(f, b float64) float64 { return f*c.A + b*(1-c.A) }
+	return RGBA{mix(c.R, bg.R), mix(c.G, bg.G), mix(c.B, bg.B), 1}
 }
 
 // CSS is the whole stylesheet for a theme.

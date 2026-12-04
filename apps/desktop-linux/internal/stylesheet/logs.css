@@ -1,0 +1,70 @@
+/*
+ * styles.css "Logs": #logsSection, a .panel.collapsible below the stage.
+ * flow/rules_logs.go carries the layout.
+ */
+
+/* .panel: the surface at 45% and the border at 30%; .collapsible's
+   padding; margin 12px 0 4px. */
+window.pangea .logs-panel {
+  margin: 12px 0 4px;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background-color: alpha(@bg_surface, 0.45);
+  border: 1px solid alpha(@border, 0.3);
+}
+
+/* 0.85rem 600, padding 2px 0: normal is 16px. */
+window.pangea button.collapse-toggle {
+  padding: 2px 0;
+  background: none;
+  border: none;
+  color: @text_primary;
+  font-size: 13.6px;
+  font-weight: 600;
+}
+
+window.pangea button.collapse-toggle label {
+  line-height: 16px;
+}
+
+/* 1rem: normal is 19px. */
+window.pangea button.collapse-toggle label.collapse-arrow {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 19px;
+  color: @text_muted;
+}
+
+window.pangea .logs-panel.is-open .collapse-content {
+  padding-top: 12px;
+}
+
+window.pangea .logs-actions {
+  margin-bottom: 8px;
+}
+
+/* .btn-ghost at 0.78rem, padding 6px 10px: normal is 15px. */
+window.pangea .logs-actions > button.btn-ghost,
+window.pangea .logs-actions > flowboxchild > button.btn-ghost {
+  padding: 6px 10px;
+  font-size: 12.48px;
+}
+
+window.pangea .logs-actions button.btn-ghost label {
+  line-height: 15px;
+}
+
+/* "Consolas", "Menlo", monospace: DejaVu Sans Mono, 0.78rem at 1.45. */
+window.pangea label.logs {
+  padding: 10px;
+  border-radius: 14px;
+  background-color: @logs_bg;
+  color: @logs_text;
+  font-family: Consolas, Menlo, monospace;
+  font-size: 12.48px;
+  line-height: 18.1px;
+}
+
+window.pangea scrolledwindow.logs {
+  border-radius: 14px;
+}

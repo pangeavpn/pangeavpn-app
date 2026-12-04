@@ -47,6 +47,8 @@ type Shell struct {
 	menu    *menuView
 	login   *loginView
 	loading *loadingView
+	flow    *flowView
+	screens []*screen
 
 	mapData   *mapdraw.Map
 	painter   *mapdraw.Painter
@@ -75,15 +77,21 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	s.bg.SetDrawFunc(s.drawBackground)
 	s.root.SetChild(s.bg)
 
+	s.flow = newFlowView(s)
 	s.main = newMainView(s)
-	s.root.AddOverlay(s.main.root)
-	s.root.AddOverlay(s.main.message)
 	s.menu = newMenuView(s)
-	s.root.AddOverlay(s.menu.root)
 	s.login = newLoginView(s)
-	s.root.AddOverlay(s.login.root)
 	s.loading = newLoadingView()
-	s.root.AddOverlay(s.loading.root)
+	// styles.css's z-indexes: the shell (1) with its message (5) and menu
+	// (100), the sign-in screen (900), loading (1000); the flow screens
+	// slot in between by theirs.
+	s.addLayers(
+		layer{1, s.main.outer},
+		layer{5, s.main.message},
+		layer{100, s.menu.root},
+		layer{900, s.login.root},
+		layer{1000, s.loading.root},
+	)
 	win.SetChild(s.root)
 
 	if m != nil {
@@ -148,6 +156,7 @@ func (s *Shell) changed(c uitree.Change) {
 	s.main.update(d)
 	s.menu.update(d)
 	s.login.update(d)
+	s.updateScreens(d)
 	if s.painter != nil {
 		m := views.MainOf(d)
 		now := time.Now()
@@ -223,13 +232,14 @@ func (s *Shell) drawBackground(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) 
 	if s.painter == nil || !s.main.root.Visible() {
 		return
 	}
-	const size, headerBottom = 336.0, 14 + 46.0
-	stageH := float64(h) - headerBottom - 14
+	const size, headerBottom = 336.0, shellPadding + headerHeight
+	stageH := float64(h) - headerBottom - shellPadding
 	x := -44.0
 	if s.theme.RTL {
 		x = float64(w) - 336 + 44
 	}
-	s.painter.Draw(canvas{cr}, x, headerBottom+(stageH-size)/2, size, time.Now())
+	scroll := s.main.outer.VAdjustment().Value()
+	s.painter.Draw(canvas{cr}, x, headerBottom+(stageH-size)/2-scroll, size, time.Now())
 }
 
 // request carries out a shell request (focus, select, caret, clipboard).
@@ -242,11 +252,15 @@ func (s *Shell) request(r dom.Request) {
 	case "focus":
 		if f != nil {
 			f.e.GrabFocus()
+		} else {
+			s.flow.focusNID(r.NID, false)
 		}
 	case "select":
 		if f != nil {
 			f.e.GrabFocus()
 			f.e.SelectRegion(0, -1)
+		} else {
+			s.flow.focusNID(r.NID, true)
 		}
 	case "setSelectionRange":
 		if f != nil {
@@ -258,8 +272,14 @@ func (s *Shell) request(r dom.Request) {
 		if text, ok := r.Data["text"].(string); ok {
 			s.win.Clipboard().SetText(text)
 		}
-	case "scrollTop", "scrollIntoView":
-		// Nothing the main and sign-in screens scroll.
+	case "scrollTop":
+		// The main and sign-in screens do not scroll; the flow view's
+		// scrollers do.
+		top, _ := r.Data["top"].(float64)
+		s.flow.scrollTop(r.NID, top)
+	case "scrollIntoView":
+		block, _ := r.Data["block"].(string)
+		s.flow.scrollIntoView(r.NID, block)
 	}
 }
 

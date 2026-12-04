@@ -1,0 +1,305 @@
+/*
+ * styles.css "Full-screen server picker overlay" with the classic region
+ * rows ("Region list", "Region disclosure") it keeps in the tiles style,
+ * and the multihop entry popover. flow/rules_picker.go carries their
+ * layout. The hero's tiles share the classes (style.css); the picker's
+ * rules are scoped under .server-picker-overlay-list so they outrank them.
+ *
+ * Text is the body's system-ui (DejaVu Sans) unless a rule names the mono
+ * stack (DejaVu Sans Mono, the same metrics): line-height: normal is
+ * round(0.928 * size) + round(0.236 * size).
+ */
+
+window.pangea .server-picker-overlay {
+  background-color: @bg_base;
+}
+
+/* padding 20px 24px; a hairline under it. */
+window.pangea .server-picker-overlay-header {
+  padding: 20px 24px;
+  border-bottom: 1px solid @border;
+}
+
+/* 1.1rem 600: normal is 20px. */
+window.pangea label.server-picker-overlay-title {
+  font-size: 17.6px;
+  font-weight: 600;
+  line-height: 20px;
+  color: @text_primary;
+}
+
+window.pangea button.server-picker-overlay-close {
+  border-radius: 999px;
+  background-color: @accent;
+  color: @accent_text;
+  transition: background-color 150ms ease;
+}
+
+window.pangea button.server-picker-overlay-close:hover {
+  background-color: @accent_hover;
+}
+
+/* The list scrolls in a scrolled window that carries the classes too: the
+   padding is the box's. */
+window.pangea box.server-picker-overlay-list {
+  padding: 14px 6px 22px 18px;
+}
+
+/* ::-webkit-scrollbar: 16px, a 1px hairline down its middle, the thumb
+   an accent pill inset 4px (styles.css caps the accent at a 60px band
+   and adds two chevron buttons; GTK draws neither). */
+window.pangea scrolledwindow.server-picker-overlay-list > scrollbar {
+  min-width: 16px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background-color: transparent;
+  background-image: linear-gradient(to right, transparent 7.5px, @border 7.5px, @border 8.5px, transparent 8.5px);
+}
+
+window.pangea scrolledwindow.server-picker-overlay-list > scrollbar trough {
+  min-width: 16px;
+  background: none;
+  border: none;
+}
+
+window.pangea scrolledwindow.server-picker-overlay-list > scrollbar slider {
+  min-width: 8px;
+  min-height: 24px;
+  margin: 0;
+  border: 4px solid transparent;
+  border-radius: 99px;
+  background-color: @accent;
+  background-clip: padding-box;
+}
+
+window.pangea scrolledwindow.server-picker-overlay-list > scrollbar slider:hover {
+  background-color: @accent_hover;
+}
+
+/* 0.53rem 700, letter-spacing 0.15em: normal is 10px. */
+window.pangea label.region-group-heading {
+  margin-bottom: 8px;
+  font-size: 8.48px;
+  font-weight: 700;
+  line-height: 10px;
+  letter-spacing: 1.27px;
+  color: @text_muted;
+}
+
+window.pangea box.region-group + label.region-group-heading {
+  margin-top: 16px;
+}
+
+/* The classic row, roomier in the picker: padding 13px 12px. */
+window.pangea .server-picker-overlay-list button.region-row {
+  padding: 13px 12px;
+  border-radius: 11px;
+  background-color: @bg_surface;
+  background-image: none;
+  border: 1px solid @border_subtle;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+window.pangea .server-picker-overlay-list button.region-row:hover {
+  border-color: @text_muted;
+}
+
+window.pangea .server-picker-overlay-list button.region-row.aria-current {
+  border-color: @accent;
+  background-color: @accent_glow;
+}
+
+/* 30x21 (style.css sizes the tiles' 38x27). */
+window.pangea .server-picker-overlay-list .region-flag {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 0.9rem 600: normal is 16px. */
+window.pangea .server-picker-overlay-list label.region-name {
+  font-size: 14.4px;
+  font-weight: 600;
+  line-height: 16px;
+  color: @text_primary;
+}
+
+/* 0.62rem in the mono stack, margin-top 3px: normal is 11px. */
+window.pangea .server-picker-overlay-list label.region-sub {
+  margin-top: 3px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 9.92px;
+  line-height: 11px;
+  color: @text_secondary;
+  opacity: 1;
+}
+
+/* 42x5, radius 3; the fill's colour by the load's level (style.css). */
+window.pangea .server-picker-overlay-list .load-bar,
+window.pangea .server-picker-overlay-list .load-fill {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 3px;
+}
+
+/* 0.72rem, tabular figures: normal is 14px. */
+window.pangea .server-picker-overlay-list label.load-pct {
+  font-size: 11.52px;
+  line-height: 14px;
+  font-feature-settings: "tnum";
+  color: @text_muted;
+}
+
+/* A region with several servers: the wrap is the card, the row inside it
+   flat. */
+window.pangea .server-picker-overlay-list .region-wrap {
+  border: 1px solid @border_subtle;
+  border-radius: 12px;
+  background-color: @bg_surface;
+  transition: border-color 140ms ease;
+}
+
+window.pangea .server-picker-overlay-list .region-wrap:hover {
+  border-color: @text_muted;
+}
+
+window.pangea .server-picker-overlay-list .region-wrap.data-current-true {
+  border-color: @accent;
+  background-color: @accent_glow;
+}
+
+window.pangea .server-picker-overlay-list .region-head button.region-row,
+window.pangea .server-picker-overlay-list .region-head button.region-row:hover,
+window.pangea .server-picker-overlay-list .region-head button.region-row.aria-current {
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+window.pangea .server-picker-overlay-list button.region-expand {
+  border-left: 1px solid @border_subtle;
+  border-radius: 0 11px 11px 0;
+  color: @text_muted;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+window.pangea .server-picker-overlay-list button.region-expand:hover {
+  background-color: @bg_elevated;
+  color: @accent;
+}
+
+window.pangea .server-picker-overlay-list .region-nodes {
+  padding: 4px 12px 10px;
+  border-top: 1px solid @border_subtle;
+}
+
+window.pangea .server-picker-overlay-list button.region-node {
+  padding: 8px;
+  border-radius: 8px;
+  color: @text_secondary;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+window.pangea .server-picker-overlay-list button.region-node:hover {
+  background-color: @bg_elevated;
+  color: @text_primary;
+}
+
+/* 0.7rem mono: normal is 13px. */
+window.pangea label.region-node-id {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 11.2px;
+  line-height: 13px;
+}
+
+/* 0.5rem 700, letter-spacing 0.11em: normal is 9px; a 1px accent box. */
+window.pangea label.region-node-badge,
+window.pangea .server-picker-overlay-list label.region-entry-badge {
+  padding: 1px 5px;
+  border: 1px solid @accent;
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 9px;
+  letter-spacing: 0.88px;
+  color: @accent;
+}
+
+/* A region serving as the entry cannot be the exit. */
+window.pangea .server-picker-overlay-list label.region-entry-badge {
+  margin-left: 8px;
+}
+
+window.pangea .server-picker-overlay-list button.region-row.is-entry {
+  opacity: 0.55;
+}
+
+/* ── Multihop entry popover ─────────────────────────────────
+   Like the modals' cards, the scroller draws the shadow and the box the
+   card. */
+
+window.pangea scrolledwindow.multihop-pop {
+  border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+
+window.pangea box.multihop-pop {
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background-color: @bg_elevated;
+  border: 1px solid @border;
+}
+
+/* 0.53rem 700, letter-spacing 0.15em: normal is 10px. */
+window.pangea label.multihop-entry-label {
+  margin-bottom: 8px;
+  font-size: 8.48px;
+  font-weight: 700;
+  line-height: 10px;
+  letter-spacing: 1.27px;
+  color: @text_muted;
+}
+
+/* 0.74rem 600: normal is 14px; a pill, padding 6px 11px 6px 8px. */
+window.pangea button.multihop-chip {
+  padding: 6px 11px 6px 8px;
+  border-radius: 999px;
+  border: 1px solid @border;
+  background-color: @bg_elevated;
+  color: @text_secondary;
+  font-size: 11.84px;
+  font-weight: 600;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+window.pangea button.multihop-chip label {
+  line-height: 14px;
+}
+
+window.pangea button.multihop-chip:hover:not(:disabled) {
+  border-color: @text_muted;
+  color: @text_primary;
+}
+
+window.pangea button.multihop-chip.aria-checked {
+  border-color: @accent;
+  background-color: @accent_glow;
+  color: @text_primary;
+}
+
+window.pangea button.multihop-chip:disabled {
+  opacity: 0.4;
+}
+
+window.pangea .multihop-chip-auto {
+  color: @accent;
+}
+
+/* 0.66rem mono, margin-top 8px: normal is 12px. */
+window.pangea label.multihop-entry-hint {
+  margin-top: 8px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  line-height: 12px;
+  color: @text_secondary;
+}

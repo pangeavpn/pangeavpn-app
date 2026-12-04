@@ -1,0 +1,128 @@
+/*
+ * styles.css "Daemon recovery": #daemonRecoveryScreen. flow/rules_recovery.go
+ * carries the layout.
+ */
+
+window.pangea .daemon-recovery-screen {
+  color: @text_primary;
+  background-color: @bg_base;
+}
+
+/* The visual's ::before and ::after are 270px and 350px rings (1px
+   border, opacity 0.55 and 0.3) centred on it: drawn here as one radial
+   gradient with hard stops. */
+window.pangea .daemon-recovery-visual {
+  color: @accent;
+  background-color: @bg_surface;
+  background-image: radial-gradient(circle 176px at center,
+    transparent 134px, alpha(@border, 0.55) 134px, alpha(@border, 0.55) 135px, transparent 135px,
+    transparent 174px, alpha(@border, 0.3) 174px, alpha(@border, 0.3) 175px, transparent 175px);
+  border-right: 1px solid @border;
+}
+
+window.pangea.rtl .daemon-recovery-visual {
+  border-right: none;
+  border-left: 1px solid @border;
+}
+
+window.pangea .daemon-recovery-signal {
+  border-radius: 999px;
+  background-color: @bg_base;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24);
+}
+
+window.pangea .daemon-recovery-screen.data-state-working .daemon-recovery-signal {
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24), 0 0 0 9px @accent_glow;
+}
+
+/* 0.58rem in the mono stack (DejaVu Sans Mono): normal is 11px; 0.14em. */
+window.pangea label.daemon-recovery-code {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 9.28px;
+  line-height: 11px;
+  letter-spacing: 1.3px;
+  color: @text_muted;
+}
+
+window.pangea box.daemon-recovery-content {
+  padding: 40px 48px;
+}
+
+/* 0.6rem 700, 0.15em, upper case: normal is 11px; margin-block-end 10. */
+window.pangea label.daemon-recovery-kicker {
+  margin-bottom: 10px;
+  font-size: 9.6px;
+  font-weight: 700;
+  line-height: 11px;
+  letter-spacing: 1.44px;
+  color: @danger;
+}
+
+/* "Sora", "Space Grotesk", sans-serif is Arial: clamp(1.75rem, 5vw,
+   2.35rem) is 32px at 640px; 600 at 1.05, -0.03em. */
+window.pangea .daemon-recovery-content label#DaemonRecoveryTitle {
+  font-family: "Sora", "Space Grotesk", Arial, sans-serif;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 33.6px;
+  letter-spacing: -0.96px;
+}
+
+/* 0.9rem at 1.55; margin-top 16. */
+window.pangea label.daemon-recovery-description {
+  margin-top: 16px;
+  font-size: 14.4px;
+  line-height: 22.32px;
+  color: @text_secondary;
+}
+
+/* 0.74rem at 1.45; margin-block-start 20. */
+window.pangea .daemon-recovery-permission {
+  margin-top: 20px;
+  color: @text_muted;
+  font-size: 11.84px;
+}
+
+window.pangea .daemon-recovery-permission > label {
+  line-height: 17.17px;
+}
+
+window.pangea .daemon-recovery-permission > image,
+window.pangea .daemon-recovery-permission > drawingarea {
+  color: @accent;
+}
+
+/* 44px: padding 11px 20px round a 0.88rem 700 line (normal is 16px, so
+   min-height wins); radius 12; margin-block-start 24. */
+window.pangea button.daemon-recovery-button {
+  margin-top: 24px;
+  padding: 11px 20px;
+  border: none;
+  border-radius: 12px;
+  color: @accent_text;
+  background-color: @accent;
+  font-size: 14.08px;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+
+window.pangea button.daemon-recovery-button label {
+  line-height: 16px;
+}
+
+window.pangea button.daemon-recovery-button:hover:not(:disabled) {
+  background-color: @accent_hover;
+}
+
+window.pangea button.daemon-recovery-button:disabled {
+  opacity: 0.75;
+}
+
+/* 0.74rem at 1.4; min-height 2.8em; margin-top 12. */
+window.pangea label.daemon-recovery-message {
+  margin-top: 12px;
+  min-height: 33.15px;
+  font-size: 11.84px;
+  line-height: 16.58px;
+  color: @danger;
+}

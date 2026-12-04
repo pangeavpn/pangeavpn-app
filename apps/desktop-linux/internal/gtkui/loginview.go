@@ -12,6 +12,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/mapdraw"
+	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/stylesheet"
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/views"
 )
@@ -62,32 +63,36 @@ func newLoginView(s *Shell) *loginView {
 	v := &loginView{s: s}
 	v.root = gtk.NewOverlay()
 	v.root.AddCSSClass("login-screen")
+	v.root.SetName("LoginScreen")
 	v.root.SetVisible(false)
 
 	cols := box(false, 0)
 	// .login-aside: the glow, the dot grid, the map and the fade.
-	asideWrap := gtk.NewOverlay()
+	asideWrap := named(gtk.NewOverlay(), "LoginAside")
 	asideWrap.SetHExpand(true)
 	v.aside = gtk.NewDrawingArea()
 	v.aside.SetHExpand(true)
 	v.aside.SetVExpand(true)
 	v.aside.SetDrawFunc(v.drawAside)
 	asideWrap.SetChild(v.aside)
-	word := box(false, 10, "login-wordmark")
+	word := named(box(false, 10, "login-wordmark"), "LoginWordmark")
 	word.SetHAlign(gtk.AlignStart)
 	word.SetVAlign(gtk.AlignEnd)
 	word.SetMarginStart(28)
 	word.SetMarginBottom(26)
-	word.Append(brandLogo(26))
-	v.brand = label("", "login-wordmark-title")
+	word.Append(named(brandLogo(26), "LoginBrand"))
+	v.brand = named(label("", "login-wordmark-title"), "LoginWordmarkTitle")
 	v.brand.SetVAlign(gtk.AlignCenter)
 	word.Append(v.brand)
 	asideWrap.AddOverlay(word)
 	cols.Append(asideWrap)
 
 	// .login-content: padding 40 32 20, a centred column, gap 10.
-	content := box(true, 0, "login-content")
+	content := named(box(true, 0, "login-content"), "LoginContent")
 	content.SetSizeRequest(352, -1)
+	// grid-template-columns: 1fr 352px. Its wrapping paragraphs expand,
+	// and GTK would pass that up and split the width with the aside.
+	content.SetHExpand(false)
 	inner := box(true, 10)
 	inner.SetVExpand(true)
 	inner.SetVAlign(gtk.AlignCenter)
@@ -95,17 +100,17 @@ func newLoginView(s *Shell) *loginView {
 	cols.Append(content)
 	v.root.SetChild(cols)
 
-	v.chooser = box(true, 12, "login-chooser")
+	v.chooser = named(box(true, 12, "login-chooser"), "LoginChooser")
 	v.browserLbl = gtk.NewLabel("")
-	v.browser = button(v.browserLbl, "login-button")
+	v.browser = named(button(v.browserLbl, "login-button"), "BrowserSignInBtn")
 	s.wireClick(v.browser, "browserSignInBtn")
 	v.chooser.Append(v.browser)
-	v.note = centred(label("", "login-note"))
+	v.note = named(centred(label("", "login-note")), "LoginNote")
 	v.chooser.Append(v.note)
-	orRow := box(false, 12, "login-or")
+	orRow := named(box(false, 12, "login-or"), "LoginOr")
 	for i := 0; i < 3; i++ {
 		if i == 1 {
-			v.or = gtk.NewLabel("")
+			v.or = named(gtk.NewLabel(""), "LoginOrText")
 			v.or.AddCSSClass("login-or-text")
 			orRow.Append(v.or)
 			continue
@@ -116,7 +121,7 @@ func newLoginView(s *Shell) *loginView {
 		orRow.Append(line)
 	}
 	v.chooser.Append(orRow)
-	v.subtitle = centred(label("", "login-subtitle"))
+	v.subtitle = named(centred(label("", "login-subtitle")), "LoginSubtitle")
 	// The dashboard link: a click goes to the presenter, which opens it.
 	v.subtitle.ConnectActivateLink(func(uri string) bool {
 		s.sess.ClickID("loginDashboardLink")
@@ -124,6 +129,8 @@ func newLoginView(s *Shell) *loginView {
 	})
 	v.chooser.Append(v.subtitle)
 	v.token = s.newField("loginTokenInput", "login-token-input")
+	v.token.e.SetAlignment(0.5)
+	v.token.e.SetName("LoginTokenInput")
 	v.chooser.Append(v.token.e)
 	v.cachedLbl = gtk.NewLabel("")
 	v.cached = button(v.cachedLbl, "cached-token-btn")
@@ -131,23 +138,24 @@ func newLoginView(s *Shell) *loginView {
 	s.wireClick(v.cached, "cachedTokenBtn")
 	v.chooser.Append(v.cached)
 	v.signInLabel = gtk.NewLabel("")
-	v.signIn = button(v.signInLabel, "login-button", "btn-ghost")
+	v.signIn = named(button(v.signInLabel, "login-button", "btn-ghost"), "LoginScreenBtn")
 	s.wireClick(v.signIn, "loginScreenBtn")
 	v.chooser.Append(v.signIn)
 	inner.Append(v.chooser)
 
-	v.panel = box(true, 12, "browser-signin")
+	v.panel = named(box(true, 12, "browser-signin"), "BrowserSignInPanel")
 	v.panel.SetVisible(false)
-	v.status = centred(label("", "login-subtitle"))
+	v.status = named(centred(label("", "login-subtitle", "browser-signin-status")), "BrowserSignInStatus")
 	v.panel.Append(v.status)
-	v.panelNote = centred(label("", "login-note"))
+	v.panelNote = named(centred(label("", "login-note")), "BrowserSignInPairLabel")
 	v.panel.Append(v.panelNote)
-	v.pair = label("", "browser-signin-pair")
+	v.pair = named(label("", "browser-signin-pair"), "BrowserSignInPairBox")
 	v.pair.SetHAlign(gtk.AlignCenter)
 	v.pair.SetSelectable(true)
 	v.panel.Append(v.pair)
 	v.codeForm = box(true, 10, "browser-signin-code")
 	v.code = s.newField("browserSignInCodeInput", "login-token-input")
+	v.code.e.SetAlignment(0.5)
 	v.codeForm.Append(v.code.e)
 	v.codeLbl = gtk.NewLabel("")
 	v.codeBtn = button(v.codeLbl, "login-button")
@@ -157,17 +165,17 @@ func newLoginView(s *Shell) *loginView {
 	acts := box(false, 8, "browser-signin-actions")
 	acts.SetHAlign(gtk.AlignCenter)
 	v.enterLbl = gtk.NewLabel("")
-	v.enterCode = button(v.enterLbl, "btn-ghost", "browser-signin-action")
+	v.enterCode = named(button(v.enterLbl, "btn-ghost", "browser-signin-action"), "BrowserSignInEnterCodeBtn")
 	s.wireClick(v.enterCode, "browserSignInEnterCodeBtn")
 	acts.Append(v.enterCode)
 	v.cancelLbl = gtk.NewLabel("")
-	v.cancel = button(v.cancelLbl, "btn-ghost", "browser-signin-action")
+	v.cancel = named(button(v.cancelLbl, "btn-ghost", "browser-signin-action"), "BrowserSignInCancelBtn")
 	s.wireClick(v.cancel, "browserSignInCancelBtn")
 	acts.Append(v.cancel)
 	v.panel.Append(acts)
 	inner.Append(v.panel)
 
-	v.message = centred(label("", "login-message"))
+	v.message = named(centred(label("", "login-message")), "LoginScreenMessage")
 	inner.Append(v.message)
 
 	// .login-tools: top 12, end 12, gap 4.
@@ -177,11 +185,11 @@ func newLoginView(s *Shell) *loginView {
 	tools.SetMarginTop(12)
 	tools.SetMarginEnd(12)
 	v.themeGlyph = gtk.NewLabel("")
-	v.themeToggle = button(v.themeGlyph, "btn-icon", "theme-toggle")
+	v.themeToggle = named(button(v.themeGlyph, "btn-icon", "theme-toggle"), "LoginThemeToggleBtn")
 	s.wireClick(v.themeToggle, "loginThemeToggleBtn")
 	tools.Append(v.themeToggle)
 	v.settingsIco = newIcon(17, 17)
-	v.settings = button(v.settingsIco, "btn-icon")
+	v.settings = named(button(v.settingsIco, "btn-icon"), "LoginSettingsBtn")
 	s.wireClick(v.settings, "loginSettingsBtn")
 	tools.Append(v.settings)
 	v.root.AddOverlay(tools)
@@ -277,14 +285,41 @@ func (v *loginView) drawAside(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 
 	if v.painter != nil {
 		// translate(-50%, -60%) from the centre; mirrored in RTL, the same box.
-		v.painter.Draw(canvas{cr}, fw/2-150, fh/2-180, 300, time.Now())
+		x, y := fw/2-150, fh/2-180
+		if v.s.theme.Light {
+			v.painter.Draw(canvas{cr}, x, y, 300, time.Now())
+		} else {
+			v.drawGlowingMap(cr, x, y, accent)
+		}
 	}
 
-	// ::after: linear-gradient(to top, bg 4%, transparent 42%).
+	// ::after: linear-gradient(to top, bg 4%, transparent 42%). Same
+	// colour at both stops, so GTK's and CSS's interpolation agree.
 	if p, err := cairo.NewPatternLinear(0, fh, 0, 0); err == nil {
 		p.AddColorStopRGBA(0.04, bg.R, bg.G, bg.B, 1)
 		p.AddColorStopRGBA(0.42, bg.R, bg.G, bg.B, 0)
 		cr.SetSource(p)
 		cr.Paint()
 	}
+}
+
+// drawGlowingMap is the dark theme's .drift-map with filter:
+// drop-shadow(0 0 18px accent / 0.35): the map drawn offscreen with room
+// for the blur, its alpha blurred and tinted under it.
+func (v *loginView) drawGlowingMap(cr *cairo.Context, x, y float64, accent stylesheet.RGBA) {
+	sigma := mapdraw.BlurSigma(18)
+	pad := int(math.Ceil(3 * sigma))
+	size := 300 + 2*pad
+	img := cairo.CreateImageSurface(cairo.FormatARGB32, size, size)
+	v.painter.Draw(canvas{cairo.Create(img)}, float64(pad), float64(pad), 300, time.Now())
+	img.Flush()
+	glow := cairo.CreateImageSurface(cairo.FormatARGB32, size, size)
+	glow.Flush()
+	mapdraw.DropShadow(glow.Data(), img.Data(), size, size, img.Stride(), sigma,
+		mapdraw.RGBA{R: accent.R, G: accent.G, B: accent.B, A: 0.35})
+	glow.MarkDirty()
+	cr.SetSourceSurface(glow, x-float64(pad), y-float64(pad))
+	cr.Paint()
+	cr.SetSourceSurface(img, x-float64(pad), y-float64(pad))
+	cr.Paint()
 }
