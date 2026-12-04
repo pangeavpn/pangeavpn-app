@@ -57,6 +57,23 @@ internal static class Ui
 
     private static string Lang => Strings.Locale.Split('-')[0];
 
+    /// <summary>The locale's script is cursive (Arabic, Persian): Chromium draws it without letter-spacing.</summary>
+    public static bool Cursive => Lang is "ar" or "fa";
+
+    /// <summary>Takes the letter-spacing (and the trailing space it adds) off text in a cursive locale.</summary>
+    public static void Untrack(params TextBlock[] blocks)
+    {
+        if (!Cursive)
+        {
+            return;
+        }
+        foreach (var tb in blocks)
+        {
+            tb.CharacterSpacing = 0;
+            tb.Margin = new Thickness(tb.Margin.Left, tb.Margin.Top, 0, tb.Margin.Bottom);
+        }
+    }
+
     /// <summary>CSS's ch: the advance of "0" in the text block's own font.</summary>
     public static double Ch(TextBlock like)
     {
@@ -138,7 +155,7 @@ internal static class Ui
     public static TextBlock Tracked(this TextBlock tb, double em)
     {
         // Chromium drops letter-spacing on cursive (Arabic) script.
-        if (string.IsNullOrEmpty(tb.Text) ? Lang is "ar" or "fa" : tb.Text.Any(c => c is >= '؀' and <= 'ۿ'))
+        if (string.IsNullOrEmpty(tb.Text) ? Cursive : tb.Text.Any(c => c is >= '؀' and <= 'ۿ'))
         {
             return tb;
         }
