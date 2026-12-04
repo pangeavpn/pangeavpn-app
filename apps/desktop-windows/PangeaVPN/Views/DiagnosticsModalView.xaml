@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #diagnosticsModal: a 380px .update-modal with start-aligned
+  text. #diagnosticsConfirm (the explanation, the optional note, Cancel and
+  Send) gives way to #diagnosticsResult (the outcome, the report code, Copy
+  Code and Close). Both are columns with a 14px gap; the action rows end-align
+  with an 8px gap, and the primary button's 12px top margin makes the row
+  56px tall, which the ghost button stretches to.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.DiagnosticsModalView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    Visibility="Collapsed">
+
+    <Grid x:Name="DiagnosticsModal">
+        <c:ModalBackdrop x:Name="Backdrop" Tapped="OnBackdropTapped" />
+        <Grid HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="False">
+            <c:BoxShadow x:Name="ShadowNear" />
+            <c:BoxShadow x:Name="ShadowFar" />
+            <Border x:Name="DiagnosticsModalCard" Tag="update-modal" Style="{StaticResource ModalCard}" Width="380">
+                <StackPanel Spacing="14" UseLayoutRounding="False">
+                    <TextBlock x:Name="DiagnosticsTitle" TextWrapping="Wrap"
+                               FontFamily="{StaticResource DisplayFont}" FontSize="17.6" FontWeight="Bold"
+                               LineHeight="21" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+
+                    <StackPanel x:Name="DiagnosticsConfirm" Spacing="14">
+                        <TextBlock x:Name="DiagnosticsBody" Tag="diagnostics-text" TextWrapping="Wrap"
+                                   FontFamily="{StaticResource BodyFont}" FontSize="13" LineHeight="19.5"
+                                   LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+                        <TextBlock x:Name="DiagnosticsAnonymous" Tag="diagnostics-text" TextWrapping="Wrap"
+                                   FontFamily="{StaticResource BodyFont}" FontSize="13" LineHeight="19.5"
+                                   LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+                        <!-- .diagnostics-field: column, gap 6px -->
+                        <StackPanel x:Name="DiagnosticsField" Spacing="6">
+                            <TextBlock x:Name="DiagnosticsNoteLabel" FontFamily="{StaticResource BodyFont}" FontSize="12"
+                                       FontWeight="SemiBold" LineHeight="16" LineStackingStrategy="BlockLineHeight"
+                                       Foreground="{ThemeResource TextPrimary}" />
+                            <TextBox x:Name="DiagnosticsNote" Style="{StaticResource DiagnosticsNoteInput}" MaxLength="500" />
+                        </StackPanel>
+                        <!-- .diagnostics-actions: the full row, buttons at the end -->
+                        <Grid x:Name="DiagnosticsConfirmActions" Tag="diagnostics-actions" Margin="0,4,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button x:Name="DiagnosticsCancelBtn" Style="{StaticResource GhostButton}" FontWeight="SemiBold"
+                                    VerticalAlignment="Stretch" CornerRadius="28" Click="OnClose" />
+                            <Button x:Name="DiagnosticsSendBtn" Style="{StaticResource ModalPrimaryButton}" Margin="0,12,0,0"
+                                    Height="44" CornerRadius="22" Click="OnSend" />
+                        </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel x:Name="DiagnosticsResult" Spacing="14" Visibility="Collapsed">
+                        <TextBlock x:Name="DiagnosticsResultTitle" TextWrapping="Wrap"
+                                   FontFamily="{StaticResource BodyFont}" FontSize="15" FontWeight="SemiBold"
+                                   LineHeight="20" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+                        <!-- .diagnostics-code: padding 12px, a 1px border, radius 12px, 20px bold mono, 0.12em tracking -->
+                        <Border x:Name="DiagnosticsCodeBox" Padding="12" BorderThickness="1" CornerRadius="12"
+                                BorderBrush="{ThemeResource Border}">
+                            <TextBlock x:Name="DiagnosticsCode" TextAlignment="Center" IsTextSelectionEnabled="True"
+                                       FontFamily="Consolas" FontSize="20" FontWeight="Bold" CharacterSpacing="120"
+                                       LineHeight="23" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+                        </Border>
+                        <TextBlock x:Name="DiagnosticsResultBody" Tag="diagnostics-text" TextWrapping="Wrap"
+                                   FontFamily="{StaticResource BodyFont}" FontSize="13" LineHeight="19.5"
+                                   LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+                        <!-- .diagnostics-actions: the full row, buttons at the end -->
+                        <Grid x:Name="DiagnosticsResultActions" Tag="diagnostics-actions" Margin="0,4,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button x:Name="DiagnosticsCopyCodeBtn" Style="{StaticResource GhostButton}" FontWeight="SemiBold"
+                                    VerticalAlignment="Stretch" CornerRadius="28" Click="OnCopyCode" />
+                            <Button x:Name="DiagnosticsDoneBtn" Style="{StaticResource ModalPrimaryButton}" Margin="0,12,0,0"
+                                    Height="44" CornerRadius="22" Click="OnClose" />
+                        </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Button x:Name="DiagnosticsCloseBtn" Style="{StaticResource OverlayCloseButton}" Width="32" Height="32" CornerRadius="16"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,9,0" Click="OnClose" />
+        </Grid>
+    </Grid>
+</UserControl>

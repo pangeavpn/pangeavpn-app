@@ -182,6 +182,7 @@ public sealed class BoxShadow : UserControl
     public static readonly DependencyProperty SpreadProperty = Register(nameof(Spread), 0.0);
     public static readonly DependencyProperty ShadowOpacityProperty = Register(nameof(ShadowOpacity), 1.0);
     public static readonly DependencyProperty UseAccentProperty = Register(nameof(UseAccent), true);
+    public static readonly DependencyProperty AccentGlowProperty = Register(nameof(AccentGlow), false);
 
     public double OffsetY { get => (double)GetValue(OffsetYProperty); set => SetValue(OffsetYProperty, value); }
     public double Blur { get => (double)GetValue(BlurProperty); set => SetValue(BlurProperty, value); }
@@ -189,6 +190,31 @@ public sealed class BoxShadow : UserControl
     public double ShadowOpacity { get => (double)GetValue(ShadowOpacityProperty); set => SetValue(ShadowOpacityProperty, value); }
     /// <summary>The accent (rgb(var(--accent-rgb) / a)); otherwise black.</summary>
     public bool UseAccent { get => (bool)GetValue(UseAccentProperty); set => SetValue(UseAccentProperty, value); }
+    /// <summary>var(--accent-glow): the accent at 0.15, or 0.10 in the light theme, times ShadowOpacity.</summary>
+    public bool AccentGlow { get => (bool)GetValue(AccentGlowProperty); set => SetValue(AccentGlowProperty, value); }
+
+    public static readonly DependencyProperty TintProperty = Register(nameof(Tint), Color.FromArgb(0, 0, 0, 0));
+
+    /// <summary>A fixed shadow colour (a toast's red or green); when opaque it replaces the accent or black.</summary>
+    public Color Tint { get => (Color)GetValue(TintProperty); set => SetValue(TintProperty, value); }
+
+    public static readonly DependencyProperty ShapeRadiusProperty = Register(nameof(ShapeRadius), 0.0);
+
+    /// <summary>
+    /// The box's border-radius. 0 blurs the exact rectangle; above that the
+    /// coverage is the Gaussian of the distance to the rounded shape, which
+    /// is exact along the edges and close at the corners.
+    /// </summary>
+    public double ShapeRadius { get => (double)GetValue(ShapeRadiusProperty); set => SetValue(ShapeRadiusProperty, value); }
+
+    public static readonly DependencyProperty KnockoutRadiusProperty = Register(nameof(KnockoutRadius), -1.0);
+
+    /// <summary>
+    /// CSS paints an outer shadow only outside the border box. Behind an opaque
+    /// box that doesn't show; behind a see-through one (a toast) it does, so
+    /// with a radius of 0 or more the box's own rounded area is left clear.
+    /// </summary>
+    public double KnockoutRadius { get => (double)GetValue(KnockoutRadiusProperty); set => SetValue(KnockoutRadiusProperty, value); }
 
     private static DependencyProperty Register(string name, object value) =>
         DependencyProperty.Register(name, value.GetType(), typeof(BoxShadow),
@@ -198,9 +224,44 @@ public sealed class BoxShadow : UserControl
     {
         var e = Extent;
         double x0 = e - Spread, y0 = e + OffsetY - Spread, x1 = w - e + Spread, y1 = h - e + OffsetY + Spread;
-        double blur = Blur, opacity = ShadowOpacity;
-        var color = UseAccent ? ThemeManager.AccentColor : Colors.Black;
-        return (x, y) => PaintLayer.Px.Of(color, opacity * PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur));
+        double blur = Blur, opacity = ShadowOpacity * (AccentGlow ? (ThemeManager.IsLight ? 0.10 : 0.15) : 1);
+        var color = Tint.A > 0 ? Tint : UseAccent ? ThemeManager.AccentColor : Colors.Black;
+        Func<double, double, double> cover = (x, y) => PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur);
+        if (ShapeRadius > 0)
+        {
+            var sr = Math.Min(ShapeRadius + Spread, Math.Min(x1 - x0, y1 - y0) / 2);
+            var s = Math.Max(blur / 2, 0.01);
+            cover = (x, y) => PaintLayer.Phi(-RoundedDistance(x, y, x0, y0, x1, y1, sr) / s);
+        }
+        var r = KnockoutRadius;
+        if (r < 0)
+        {
+            return (x, y) => PaintLayer.Px.Of(color, opacity * cover(x, y));
+        }
+        // The box itself: e..w-e by e..h-e, rounded by r; outside() is 0 inside, 1 a pixel out.
+        double bx0 = e, by0 = e, bx1 = w - e, by1 = h - e;
+        r = Math.Min(r, Math.Min(bx1 - bx0, by1 - by0) / 2);
+        double Outside(double x, double y)
+        {
+            var dx = Math.Max(Math.Max(bx0 + r - x, x - (bx1 - r)), 0);
+            var dy = Math.Max(Math.Max(by0 + r - y, y - (by1 - r)), 0);
+            var d = Math.Sqrt(dx * dx + dy * dy) - r;
+            if (dx == 0 && dy == 0)
+            {
+                d = Math.Max(Math.Max(bx0 - x, x - bx1), Math.Max(by0 - y, y - by1));
+            }
+            return Math.Clamp(d + 0.5, 0, 1);
+        }
+        return (x, y) => PaintLayer.Px.Of(color, opacity * Outside(x, y) * cover(x, y));
+    }
+
+    /// <summary>Signed distance from (x, y) to a rounded rectangle: negative inside.</summary>
+    private static double RoundedDistance(double x, double y, double x0, double y0, double x1, double y1, double r)
+    {
+        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        double qx = Math.Abs(x - cx) - ((x1 - x0) / 2 - r), qy = Math.Abs(y - cy) - ((y1 - y0) / 2 - r);
+        var outside = Math.Sqrt(Math.Pow(Math.Max(qx, 0), 2) + Math.Pow(Math.Max(qy, 0), 2));
+        return outside + Math.Min(Math.Max(qx, qy), 0) - r;
     }
 
     private static class Colors

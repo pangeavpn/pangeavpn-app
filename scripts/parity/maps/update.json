@@ -1,0 +1,14 @@
+{
+  "UpdateOverlay": "#updateOverlay",
+  "UpdateModal": ".update-modal",
+  "UpdateCloseBtn": "#updateCloseBtn",
+  "UpdateTitle": "#updateTitle",
+  "UpdateVersions": ".update-versions",
+  "UpdateCurrentLabel": ".update-version-label[0]",
+  "UpdateCurrentVersion": "#updateCurrentVersion",
+  "UpdateArrow": ".update-arrow",
+  "UpdateLatestLabel": ".update-version-label[1]",
+  "UpdateLatestVersion": "#updateLatestVersion",
+  "UpdateDownloadBtn": "#updateDownloadBtn",
+  "UpdateMessage": "#updateMessage"
+}
