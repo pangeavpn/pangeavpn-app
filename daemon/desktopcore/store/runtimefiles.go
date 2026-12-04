@@ -43,6 +43,10 @@ func TokenPermissionMessage() string {
 	return tokenPermissionMessageFor(runtime.GOOS)
 }
 
+// TokenPermissionMessageFor is TokenPermissionMessage for the given
+// process.platform (GOOS spelling), for callers that take the OS injected.
+func TokenPermissionMessageFor(goos string) string { return tokenPermissionMessageFor(goos) }
+
 func tokenPermissionMessageFor(goos string) string {
 	if goos == "linux" {
 		return "PangeaVPN cannot read the background service's access token. If you just installed or " +
