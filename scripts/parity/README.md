@@ -13,9 +13,15 @@ measure that instead of eyeballing it.
    `--eval="document.getElementById('menuBtn').click()"` interacts first
    (it runs as an async function body; `--wait=` ms to settle, default 1200).
 3. Record the native screen. The WinUI app takes
-   `--preview=state=connected --dump-layout=out/win.json` and writes the box
+   `--preview=state=CONNECTED --dump-layout=out/win.json` and writes the box
    of every named element (x:Name, or a Tag string for repeated elements),
-   in DIPs from the client origin.
+   in DIPs from the client origin. `--preview` runs the Go presenter on the
+   mock bridge with the query the preview server takes. Where the oracle
+   used `--eval` clicks, add `click=` to the query: ids (`menuBtn`), a class
+   (`.collapse-toggle`), a class under an id (`logsSection .collapse-toggle`,
+   URL-encoded), `id=text` to type into an input, `scroll:<XamlName>` to
+   scroll to the end, or `_` to wait; one every 700 ms. The dump waits for
+   them (`--dump-delay=<ms>` overrides).
 4. Compare: `node scripts/parity/compare.mjs out/ref.json out/win.json scripts/parity/maps/main.json`
    prints each element off by more than half a pixel. A map pairs a native
    name with a renderer selector (`#id`, `.class`, `.class[n]`, or

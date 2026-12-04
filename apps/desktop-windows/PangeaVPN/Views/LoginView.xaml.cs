@@ -69,8 +69,6 @@ public sealed partial class LoginView : UserControl
         }
     }
 
-    private void OnThemeToggle(object sender, RoutedEventArgs e) => ThemeManager.SetTheme(!ThemeManager.IsLight);
-
     /// <summary>
     /// filter: drop-shadow on the map: a blurred, accent-tinted copy of the
     /// map's own strokes behind it.

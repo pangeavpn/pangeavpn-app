@@ -28,38 +28,26 @@ public partial class App : Application
             core = new CoreClient(version);
             UiLog.Write("app: core loaded, opening window");
             var argv = Environment.GetCommandLineArgs();
-            var preview = Preview.FromArgs(argv);
-            // --ui-preview=<query>: the presenter on the Go mock bridge, the
-            // same query the renderer's preview server takes.
-            var uiPreview = argv.FirstOrDefault(a => a.StartsWith("--ui-preview=", StringComparison.Ordinal))?["--ui-preview=".Length..];
-            if (uiPreview is null && preview.State is null && !argv.Any(a => a.StartsWith("--host-selftest=", StringComparison.Ordinal)))
+            // --preview=<query> (or --ui-preview=<query>): the presenter on the
+            // Go mock bridge, the query the renderer's preview server takes.
+            // The host self-test runs over a preview window too.
+            var preview = PreviewQuery(argv)
+                ?? (argv.Any(a => a.StartsWith("--host-selftest=", StringComparison.Ordinal)) ? "" : null);
+            if (preview is null)
             {
                 StartMain(argv);
                 return;
             }
-            if (uiPreview is not null)
-            {
-                // The window is built in the language, theme and accent the
-                // presenter's first tree has.
-                presenter = new Shell.PresenterShell(core, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), uiPreview);
-                ThemeManager.Initialize(presenter.Light, presenter.Accent);
-                Strings.Load(core, presenter.Lang);
-            }
-            else
-            {
-                ThemeManager.Initialize(preview.Light, preview.Accent);
-                Strings.Load(core, preview.Locale);
-            }
-            Vectors.Load(core);
-            Controls.DriftMapView.Load(core);
-            window = new MainWindow(core, uiPreview is null ? preview.State : new MainViewState());
-            window.Closed += (_, _) =>
+            // The window is built in the language, theme and accent the
+            // presenter's first tree has.
+            presenter = new Shell.PresenterShell(core, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), preview);
+            BuildWindow();
+            window!.Closed += (_, _) =>
             {
                 presenter?.Dispose();
-                host?.Dispose();
                 core.Dispose();
             };
-            presenter?.Attach(window);
+            presenter.Attach(window);
             window.Activate();
             LayoutDump.Schedule(window, Environment.GetCommandLineArgs());
             Shell.HostSelfTest.Schedule(window, core, Environment.GetCommandLineArgs());
@@ -70,6 +58,28 @@ public partial class App : Application
             UiLog.Write($"app: launch failed {ex}");
             throw;
         }
+    }
+
+    private static string? PreviewQuery(string[] argv)
+    {
+        foreach (var flag in new[] { "--preview", "--ui-preview" })
+        {
+            if (argv.FirstOrDefault(a => a == flag || a.StartsWith(flag + "=", StringComparison.Ordinal)) is { } arg)
+            {
+                return arg.Length > flag.Length ? arg[(flag.Length + 1)..] : "";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The window, in the theme, accent and language of the presenter's first tree.</summary>
+    private void BuildWindow()
+    {
+        ThemeManager.Initialize(presenter!.Light, presenter.Accent);
+        Strings.Load(core!, presenter.Lang);
+        Vectors.Load(core!);
+        Controls.DriftMapView.Load(core!);
+        window = new MainWindow();
     }
 
     // requestSingleInstanceLock's lock: held for the life of the process.
@@ -137,14 +147,10 @@ public partial class App : Application
             return;
         }
         presenter = new Shell.PresenterShell(core!, ui, null);
-        ThemeManager.Initialize(presenter.Light, presenter.Accent);
-        Strings.Load(core!, presenter.Lang);
-        Vectors.Load(core!);
-        Controls.DriftMapView.Load(core!);
-        window = new MainWindow(core!, new MainViewState());
+        BuildWindow();
         presenter.LinkRequested += url => host?.RequestOpen(url);
-        presenter.Attach(window);
-        host!.Attach(window);
+        presenter.Attach(window!);
+        host!.Attach(window!);
         UiLog.Write("app: window created");
     }
 }
