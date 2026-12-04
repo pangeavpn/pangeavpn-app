@@ -153,5 +153,7 @@
                    IsHitTestVisible="False" />
         <!-- #loginScreen covers the shell until the user is signed in. -->
         <v:LoginView x:Name="Login" Visibility="Collapsed" />
+        <!-- Overlays, in the renderer's z-order. -->
+        <v:ServerPickerView x:Name="ServerPicker" />
     </Grid>
 </Window>
