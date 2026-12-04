@@ -32,7 +32,8 @@ struct CSSText: View {
     private var natural: CGFloat { font.ascender - font.descender + font.leading }
 
     var body: some View {
-        let extra = max(0, (lineHeight ?? natural) - natural)
+        let target = lineHeight ?? natural
+        let extra = max(0, target - natural)
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
             .tracking(tracking)
@@ -43,6 +44,11 @@ struct CSSText: View {
             .lineSpacing(extra)
             .padding(.vertical, extra / 2)
             .fixedSize(horizontal: false, vertical: true)
+            // A line box tighter than the font's natural height: CSS
+            // centres the glyphs in it (negative half-leading); SwiftUI
+            // has no negative line spacing, so one line takes the box's
+            // height and the glyphs stay centred in it.
+            .frame(height: lines == 1 && target < natural ? target : nil)
     }
 }
 
