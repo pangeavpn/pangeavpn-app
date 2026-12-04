@@ -59,7 +59,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git tar xz-utils gcc libc6-dev \
-            libgtk-4-dev libadwaita-1-dev pkg-config \
+            libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config \
             xvfb xauth xdotool x11-utils imagemagick dbus dbus-x11 \
             fonts-dejavu-core fonts-liberation fontconfig python3 python3-pil
           curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
@@ -75,7 +75,7 @@ jobs:
       - name: Toolkit and fonts
         run: |
           . /etc/os-release && echo "$PRETTY_NAME"
-          pkg-config --modversion gtk4 gtk4-x11 libadwaita-1
+          pkg-config --modversion gtk4 gtk4-x11 libadwaita-1 gobject-introspection-1.0
           # The renderer's stacks fall back to these; Chrome and GTK both ask fontconfig.
           for f in system-ui sans-serif monospace "Space Grotesk" "Sora" "SF Mono" "Segoe UI"; do
             printf '%-14s -> ' "$f"; fc-match "$f"
