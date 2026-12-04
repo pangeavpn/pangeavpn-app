@@ -317,29 +317,38 @@ struct LoginOr: View {
     }
 }
 
-/// .login-subtitle: the prompt, then the dashboard link in the accent.
+/// .login-subtitle: the prompt, then the dashboard link in the accent, in
+/// one paragraph: the link wraps along with the prompt's words, as inline
+/// text does, rather than taking a line of its own.
 struct LoginSubtitle: View {
     let node: UiNode
     @Environment(\.look) private var look
+    @Environment(UiSession.self) private var session
+
+    /// The link's run points here; opening it clicks the <a>.
+    private static let linkURL = URL(string: "pangea-dom://login-link")!
 
     var body: some View {
         let p = look.p
         let font = Font(Fonts.bodyNS(13.12) as CTFont)
         let link = node.findTag("a")
-        VStack(spacing: 0) {
-            Text(node.findTag("span")?.textContent ?? "")
-                .font(font)
-                .foregroundStyle(p.textSecondary.color)
-            if let link {
-                NodeButton(link) { hover in
-                    Text(link.textContent)
-                        .font(font)
-                        .underline(hover)
-                        .foregroundStyle(look.accent.color)
-                }
-            }
+        var text = AttributedString(node.findTag("span")?.textContent ?? "")
+        text.foregroundColor = p.textSecondary.color
+        if let link {
+            var run = AttributedString(link.textContent)
+            run.link = Self.linkURL
+            run.foregroundColor = look.accent.color
+            text += AttributedString(" ") + run
         }
-        .multilineTextAlignment(.center)
-        .lineSpacing(13.12 * 0.45 - 2)
+        return Text(text)
+            .font(font)
+            .multilineTextAlignment(.center)
+            .lineSpacing(13.12 * 0.45 - 2)
+            .environment(\.openURL, OpenURLAction { url in
+                if url == Self.linkURL, let link {
+                    session.click(link)
+                }
+                return .handled
+            })
     }
 }
