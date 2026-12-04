@@ -67,7 +67,8 @@ type Item struct {
 	Special string
 	// Classes are the element's classes, then state classes the
 	// stylesheet keys on: aria-current, aria-pressed, aria-expanded,
-	// aria-selected, checked, and data-<name>-<value>.
+	// aria-selected, aria-checked, checked, has-checked (a checked
+	// <input> child), and data-<name>-<value>.
 	Classes []string
 	Layout  Layout
 
@@ -444,6 +445,13 @@ func stateClasses(n *uitree.Node) []string {
 	}
 	if n.IsChecked() {
 		out = append(out, "checked")
+	}
+	// :has(> input:checked), for a row whose switch carries its state.
+	for _, c := range n.Elements() {
+		if c.Tag == "input" && c.IsChecked() {
+			out = append(out, "has-checked")
+			break
+		}
 	}
 	var data []string
 	for k, v := range n.Attrs {

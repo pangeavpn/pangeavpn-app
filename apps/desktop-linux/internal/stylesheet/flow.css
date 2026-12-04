@@ -15,3 +15,33 @@ window.pangea scrolledwindow > undershoot.bottom {
   background: none;
   box-shadow: none;
 }
+
+/* A <select>'s options (gtkui/flowselect.go). Chromium draws its own
+   picker there; this one takes the app's surface. */
+window.pangea popover.select-popover > contents {
+  padding: 4px;
+  background-color: @bg_elevated;
+  border: 1px solid @border;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+window.pangea popover.select-popover button.select-option {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13.6px;
+  color: @text_primary;
+}
+
+window.pangea popover.select-popover button.select-option label {
+  line-height: 16px;
+}
+
+window.pangea popover.select-popover button.select-option:hover {
+  background-color: @btn_ghost_hover;
+}
+
+window.pangea popover.select-popover button.select-option.selected {
+  color: @accent;
+  font-weight: 600;
+}

@@ -1,0 +1,699 @@
+/*
+ * styles.css's settings: "Full-screen settings", "Account header",
+ * "Account actions", "Settings", "Full-pane option picker", "Language
+ * picker" and the split tunnelling block, for #settingsOverlay.
+ * flow/rules_settings.go carries the layout.
+ *
+ * The form rule (select, button, input: a 1px border, 10px 14px, 0.85rem)
+ * sits under every control here; each class below restates what it keeps
+ * of it. Line heights follow style.css's header: DejaVu Sans's normal is
+ * round(0.928 size) + round(0.236 size), and a number line-height is that
+ * many times the size, written in px. A box that scrolls is a box in a
+ * scrolled window carrying the same classes, so the box rules below name
+ * box.
+ */
+
+window.pangea .settings-overlay {
+  background-color: @bg_base;
+  font-size: 14px;
+  color: @text_primary;
+}
+
+window.pangea .settings-overlay button:disabled {
+  opacity: 0.4;
+}
+
+/* ── Rail ─────────────────────────────────────────────────── */
+
+window.pangea box.settings-rail {
+  padding: 12px 10px;
+  background-color: @bg_surface;
+  border-right: 1px solid @border_subtle;
+}
+
+window.pangea.rtl box.settings-rail {
+  border-right: none;
+  border-left: 1px solid @border_subtle;
+}
+
+window.pangea .settings-rail-head {
+  padding: 0 4px;
+}
+
+/* 1.05rem 600, -0.01em; normal is 20px. */
+window.pangea label.settings-rail-title {
+  font-size: 16.8px;
+  font-weight: 600;
+  letter-spacing: -0.168px;
+  line-height: 20px;
+  color: @text_primary;
+}
+
+window.pangea button.settings-overlay-close {
+  border-radius: 999px;
+  background-color: @accent;
+  color: @accent_text;
+  transition: background-color 150ms ease;
+}
+
+window.pangea button.settings-overlay-close:hover {
+  background-color: @accent_hover;
+}
+
+window.pangea button.settings-nav-item {
+  padding: 7px 10px;
+  border-radius: 9px;
+  transition: background-color 140ms ease;
+}
+
+window.pangea button.settings-nav-item:hover {
+  background-color: @bg_elevated;
+}
+
+window.pangea button.settings-nav-item.is-active {
+  background-color: @accent_glow;
+}
+
+window.pangea .set-icon {
+  color: @text_muted;
+  transition: color 140ms ease;
+}
+
+window.pangea .settings-nav-item.is-active .set-icon {
+  color: @accent;
+}
+
+/* 0.8rem 600 at 1.25: 16px. */
+window.pangea label.set-title {
+  font-size: 12.8px;
+  font-weight: 600;
+  line-height: 16px;
+  color: @text_primary;
+}
+
+/* 0.68rem monospace (DejaVu Sans Mono): normal is 13px. */
+window.pangea label.set-value {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.88px;
+  line-height: 13px;
+  color: @text_secondary;
+  transition: color 140ms ease;
+}
+
+window.pangea .settings-nav-item.is-active label.set-value {
+  color: @accent;
+}
+
+window.pangea box.settings-actions {
+  padding-top: 8px;
+  border-top: 1px solid @border_subtle;
+}
+
+/* 0.78rem 600: normal is 15px. */
+window.pangea .settings-action {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.48px;
+  font-weight: 600;
+  line-height: 15px;
+  color: @text_primary;
+  transition: background-color 140ms ease;
+}
+
+window.pangea .settings-action:hover {
+  background-color: @bg_elevated;
+}
+
+window.pangea .settings-action.settings-action-danger {
+  color: @danger;
+}
+
+/* 0.6rem monospace: normal is 11px. */
+window.pangea label.settings-action-value {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 9.6px;
+  font-weight: 400;
+  line-height: 11px;
+  color: @text_secondary;
+}
+
+window.pangea label.settings-action-value.account-subscription-warn {
+  color: @warning;
+}
+
+/* ── Account header ───────────────────────────────────────── */
+
+window.pangea box.settings-account-bar {
+  margin-bottom: 10px;
+  padding: 4px;
+  border: 1px solid @border_subtle;
+  border-radius: 14px;
+  background-color: @bg_surface;
+}
+
+window.pangea .settings-account-sub-icon {
+  color: @text_muted;
+}
+
+/* Both .settings-field rules: 6px 10px, 0.78rem 600, and the later one's
+   margin-top: 12px. Everything inside inherits the weight. */
+window.pangea box.settings-field {
+  margin-top: 12px;
+  padding: 6px 10px;
+  font-size: 12.48px;
+  font-weight: 600;
+  color: @text_primary;
+}
+
+/* 0.85rem 600: 16px. */
+window.pangea label.settings-field-label {
+  font-size: 13.6px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+window.pangea label.settings-field-value {
+  letter-spacing: 0.384px;
+}
+
+window.pangea label.settings-field-value.revealed {
+  color: @text_primary;
+}
+
+/* 0.62rem at 1.6 is 15.87px; one line takes 16. */
+window.pangea button.settings-inline-btn {
+  padding: 1px 9px;
+  border: 1px solid @border;
+  border-radius: 999px;
+  background-color: @bg_elevated;
+  font-size: 9.92px;
+  font-weight: 600;
+  line-height: 16px;
+  color: @text_secondary;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+window.pangea button.settings-inline-btn:hover {
+  color: @text_primary;
+  border-color: @text_muted;
+}
+
+window.pangea button.settings-inline-btn.settings-icon-btn {
+  padding: 0 6px;
+}
+
+window.pangea .settings-icon-btn.copied {
+  color: @accent;
+}
+
+/* 0.78rem at 1.4: 17.472px. */
+window.pangea label.settings-field-hint {
+  font-size: 12.48px;
+  line-height: 17.472px;
+  color: @text_muted;
+}
+
+/* ── Pane and sections ────────────────────────────────────── */
+
+window.pangea box.settings-pane {
+  padding: 14px 18px 24px;
+}
+
+window.pangea box.settings-section {
+  padding: 12px 14px;
+  border: 1px solid @border_subtle;
+  border-radius: 14px;
+  background-color: @bg_surface;
+}
+
+window.pangea box.settings-section + box.settings-section {
+  margin-top: 10px;
+}
+
+/* 0.92rem 600, -0.01em; normal is 17px; margin 0 0 6px. */
+window.pangea label.settings-section-title {
+  margin-bottom: 6px;
+  font-size: 14.72px;
+  font-weight: 600;
+  letter-spacing: -0.1472px;
+  line-height: 17px;
+  color: @text_primary;
+}
+
+/* 0.8rem at 1.4: 17.92px; margin 0 0 10px. */
+window.pangea label.settings-description {
+  margin-bottom: 10px;
+  font-size: 12.8px;
+  line-height: 17.92px;
+  color: @text_muted;
+}
+
+window.pangea label.settings-description.language-restart-hint {
+  margin-bottom: 0;
+  color: @accent;
+}
+
+/* The row that opens a sub-pane: 9px 12px, 0.85rem (16px). */
+window.pangea button.settings-picker {
+  padding: 9px 12px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-color: @bg_base;
+  font-size: 13.6px;
+  line-height: 16px;
+  color: @text_primary;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+window.pangea button.settings-picker:hover {
+  border-color: @accent;
+}
+
+window.pangea .settings-picker-chevron {
+  color: @text_muted;
+}
+
+window.pangea button.settings-picker + .settings-toggles {
+  margin-top: 10px;
+}
+
+/* ── Switch rows ──────────────────────────────────────────── */
+
+window.pangea box.toggle-label {
+  padding: 7px 0;
+  font-size: 13.6px;
+}
+
+window.pangea box.toggle-label.is-disabled {
+  opacity: 0.5;
+}
+
+window.pangea label.toggle-title {
+  font-size: 13.6px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+window.pangea label.toggle-hint {
+  margin-top: 3px;
+  font-size: 12.48px;
+  line-height: 17.472px;
+  color: @text_muted;
+}
+
+/* The pill drawn on the checkbox: 38x22 with its border; the 15px knob
+   sits 2px inside the border and slides 17px when checked. */
+window.pangea button.toggle-switch {
+  padding: 0 2px;
+  border-radius: 999px;
+  background-color: @pill_bg;
+  border: 1px solid @border;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+window.pangea button.toggle-switch.checked {
+  background-color: @accent;
+  border-color: @accent;
+}
+
+window.pangea button.toggle-switch:disabled {
+  opacity: 0.5;
+}
+
+window.pangea button.toggle-switch .switch-knob {
+  min-width: 15px;
+  min-height: 15px;
+  border-radius: 50%;
+  background-color: @text_muted;
+  transition: background-color 180ms ease;
+}
+
+window.pangea button.toggle-switch.checked .switch-knob {
+  background-color: @accent_text;
+}
+
+/* ── Fields ───────────────────────────────────────────────── */
+
+/* .language-select: 10px 14px with 34px at the end for the chevron, 0.9rem
+   (16px), on the surface. */
+window.pangea button.language-select {
+  padding: 10px 34px 10px 14px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-color: @bg_surface;
+  font-size: 14.4px;
+  line-height: 16px;
+  color: @text_primary;
+}
+
+window.pangea.rtl button.language-select {
+  padding: 10px 14px 10px 34px;
+}
+
+window.pangea .select-chevron {
+  color: @text_muted;
+}
+
+/* 10px 14px, 0.9rem: 39px with the border. */
+window.pangea entry.settings-field-input {
+  min-height: 37px;
+  padding: 0 14px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-color: @bg_surface;
+  font-size: 14.4px;
+  color: @text_primary;
+}
+
+window.pangea entry.settings-field-input:focus-within {
+  outline: 2px solid @accent;
+  outline-offset: 2px;
+}
+
+window.pangea entry.settings-field-input text placeholder,
+window.pangea entry.split-search text placeholder {
+  color: #757575;
+}
+
+/* ── Appearance ───────────────────────────────────────────── */
+
+window.pangea button.accent-swatch {
+  border: 1px solid @border;
+  border-radius: 50%;
+  transition: box-shadow 120ms ease;
+}
+
+window.pangea button.accent-swatch.data-accent-terra { background-color: rgb(195, 86, 43); }
+window.pangea button.accent-swatch.data-accent-purple { background-color: rgb(132, 81, 201); }
+window.pangea button.accent-swatch.data-accent-ocean { background-color: rgb(43, 123, 195); }
+window.pangea button.accent-swatch.data-accent-emerald { background-color: rgb(38, 128, 79); }
+window.pangea button.accent-swatch.data-accent-rose { background-color: rgb(195, 43, 94); }
+
+/* The ring sits outside the dot: 2px of the surface, then 2px of it. */
+window.pangea button.accent-swatch.aria-pressed.data-accent-terra { box-shadow: 0 0 0 2px @bg_surface, 0 0 0 4px rgb(195, 86, 43); }
+window.pangea button.accent-swatch.aria-pressed.data-accent-purple { box-shadow: 0 0 0 2px @bg_surface, 0 0 0 4px rgb(132, 81, 201); }
+window.pangea button.accent-swatch.aria-pressed.data-accent-ocean { box-shadow: 0 0 0 2px @bg_surface, 0 0 0 4px rgb(43, 123, 195); }
+window.pangea button.accent-swatch.aria-pressed.data-accent-emerald { box-shadow: 0 0 0 2px @bg_surface, 0 0 0 4px rgb(38, 128, 79); }
+window.pangea button.accent-swatch.aria-pressed.data-accent-rose { box-shadow: 0 0 0 2px @bg_surface, 0 0 0 4px rgb(195, 43, 94); }
+
+window.pangea label.region-style-label {
+  margin-top: 14px;
+}
+
+window.pangea .region-style-options {
+  margin-top: 8px;
+}
+
+window.pangea button.region-style-option {
+  padding: 10px 6px 8px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-color: @bg_base;
+  color: @text_secondary;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+window.pangea button.region-style-option:hover {
+  border-color: @text_muted;
+  color: @text_primary;
+}
+
+window.pangea button.region-style-option.aria-checked {
+  border-color: @accent;
+  background-color: @accent_glow;
+  color: @accent;
+}
+
+/* 0.7rem 600: 13px. */
+window.pangea label.region-style-name {
+  font-size: 11.2px;
+  font-weight: 600;
+  line-height: 13px;
+  color: @text_primary;
+}
+
+/* ── Sub-panes ────────────────────────────────────────────── */
+
+window.pangea .subpane-head {
+  margin-bottom: 4px;
+}
+
+window.pangea button.subpane-back {
+  border-radius: 999px;
+  color: @text_muted;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+window.pangea button.subpane-back:hover {
+  background-color: @bg_elevated;
+  color: @text_primary;
+}
+
+/* 0.98rem 600, -0.01em; normal is 19px. */
+window.pangea label.subpane-title {
+  font-size: 15.68px;
+  font-weight: 600;
+  letter-spacing: -0.1568px;
+  line-height: 19px;
+  color: @text_primary;
+}
+
+window.pangea .option-row {
+  padding: 10px 12px;
+  border: 1px solid @border_subtle;
+  border-radius: 12px;
+  background-color: @bg_surface;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+window.pangea .option-row:hover {
+  background-color: @bg_elevated;
+}
+
+window.pangea .option-row.aria-checked {
+  border-color: @accent;
+  background-color: @accent_glow;
+}
+
+/* :has(.toggle-switch:checked). */
+window.pangea .option-row.option-row-toggle.has-checked {
+  border-color: @accent;
+}
+
+window.pangea label.option-title {
+  font-size: 13.6px;
+  font-weight: 600;
+  line-height: 16px;
+  color: @text_primary;
+}
+
+window.pangea label.option-desc {
+  margin-top: 3px;
+  font-size: 12.48px;
+  line-height: 17.472px;
+  color: @text_muted;
+}
+
+window.pangea .hub-active {
+  margin-bottom: 8px;
+  font-size: 12.48px;
+  line-height: 15px;
+  color: @text_secondary;
+}
+
+window.pangea .hub-active-dot {
+  border-radius: 50%;
+  background-color: @text_muted;
+}
+
+window.pangea .hub-active-dot.data-state-live {
+  background-color: @accent;
+}
+
+/* 0.66rem 600, 0.02em, uppercase: 12px, 1px 6px. */
+window.pangea label.hub-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: @accent_glow;
+  color: @accent;
+  font-size: 10.56px;
+  font-weight: 600;
+  letter-spacing: 0.2112px;
+  line-height: 12px;
+}
+
+/* 0.75rem: 14px. */
+window.pangea label.hub-test-result {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 14px;
+  color: @text_muted;
+}
+
+window.pangea label.hub-test-result.data-state-ok { color: @accent; }
+window.pangea label.hub-test-result.data-state-fail { color: @danger; }
+window.pangea label.hub-test-result.data-state-unavailable { color: @text_secondary; }
+
+window.pangea button.hub-test-btn {
+  padding: 4px 11px;
+  border: 1px solid @border;
+  border-radius: 999px;
+  color: @text_secondary;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 14px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+window.pangea button.hub-test-btn:hover:not(:disabled) {
+  border-color: @accent;
+  color: @accent;
+}
+
+window.pangea button.hub-test-btn:disabled {
+  opacity: 0.5;
+}
+
+/* Reserves its width; shows on the chosen row. */
+window.pangea .option-check {
+  margin-top: 1px;
+  color: @accent;
+  opacity: 0;
+}
+
+window.pangea .option-row.aria-checked .option-check {
+  opacity: 1;
+}
+
+/* ── Split tunnelling ─────────────────────────────────────── */
+
+window.pangea .split-state {
+  margin-bottom: 8px;
+  font-size: 12.8px;
+  line-height: 17.92px;
+  color: @text_secondary;
+}
+
+window.pangea .split-state.data-state-unreachable label.split-state-text {
+  color: @warning;
+}
+
+window.pangea label.split-note.data-tone-warn { color: @warning; }
+window.pangea label.split-note.data-tone-error { color: @danger; }
+window.pangea label.split-pending { color: @accent; }
+
+/* 0.75rem at 1.4: 16.8px; each item 12px in, after a 4px dot centred
+   0.62em + 2px down (::before, drawn here as the label's background). */
+window.pangea .split-hints {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 16.8px;
+  color: @text_muted;
+}
+
+window.pangea .split-hints > label {
+  padding-left: 12px;
+  background-image: radial-gradient(circle at 4px 9.44px, currentColor 2px, transparent 2px);
+  background-size: 8px 20px;
+  background-repeat: no-repeat;
+  background-position: left top;
+}
+
+window.pangea.rtl .split-hints > label {
+  padding-left: 0;
+  padding-right: 12px;
+  background-position: right top;
+}
+
+/* The pane scrolls under its own head; padding-top 0, and the head's
+   0 -18px margin and 18px padding cancel out. */
+window.pangea box.settings-pane.split-pane {
+  padding-top: 0;
+}
+
+window.pangea .split-pane-top {
+  margin-bottom: 6px;
+  padding: 14px 0 8px;
+  background-color: @bg_base;
+}
+
+/* 8px 12px, 0.85rem: 34px with the border. */
+window.pangea entry.split-search {
+  margin-top: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-color: @bg_surface;
+  font-size: 13.6px;
+  color: @text_primary;
+}
+
+window.pangea .split-pane-note {
+  margin-bottom: 8px;
+  font-size: 12.48px;
+  line-height: 17.472px;
+}
+
+/* 0.68rem 600, 0.06em, uppercase: 13px. */
+window.pangea label.split-group-title {
+  margin: 6px 2px 0;
+  font-size: 10.88px;
+  font-weight: 600;
+  letter-spacing: 0.6528px;
+  line-height: 13px;
+  color: @text_muted;
+}
+
+window.pangea .split-empty {
+  margin: 0 2px 2px;
+  font-size: 12.48px;
+  line-height: 17.472px;
+  color: @text_muted;
+}
+
+window.pangea .option-row.split-app-row {
+  padding: 8px 12px;
+}
+
+window.pangea .split-app-icon {
+  color: @text_muted;
+}
+
+/* 0.62rem 600: 11px. */
+window.pangea label.split-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: @bg_elevated;
+  color: @text_secondary;
+  font-size: 9.92px;
+  font-weight: 600;
+  line-height: 11px;
+}
+
+/* 0.66rem monospace: 12px. */
+window.pangea label.split-app-path {
+  margin-top: 2px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  line-height: 12px;
+}
+
+/* 0.74rem at 1.35: 15.984px. */
+window.pangea label.split-app-note {
+  margin-top: 3px;
+  font-size: 11.84px;
+  line-height: 15.984px;
+  color: @text_muted;
+}
+
+window.pangea label.split-app-note.data-tone-warn { color: @warning; }
+window.pangea label.split-app-note.data-tone-error { color: @danger; }
+
+/* 7px 14px, 0.8rem: 15px. */
+window.pangea button.btn-ghost.split-browse {
+  margin-top: 10px;
+  padding: 7px 14px;
+  font-size: 12.8px;
+  line-height: 15px;
+}

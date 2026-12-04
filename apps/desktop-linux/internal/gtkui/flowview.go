@@ -17,6 +17,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/flow"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui"
 )
 
 // flowView builds GTK widgets from flow plans and keeps them in step with
@@ -29,6 +30,9 @@ type flowView struct {
 	s     *Shell
 	nodes map[int64]*flowWidget
 	gen   uint64
+	// sent is the layout last reported to the presenter, by nid.
+	sent       map[int64]ui.Geometry
+	geomQueued bool
 }
 
 // container is a box or grid a flow widget is packed in.
@@ -45,8 +49,7 @@ type flowWidget struct {
 	outer gtk.Widgetter // what the parent packs: main, or its clamp/scroller
 	main  *gtk.Widget   // carries the classes, name, tooltip
 	frame *gtk.Widget   // the scroller of an overflow box, classes too (nil)
-	sw    *gtk.ScrolledWindow
-	inner container // children go here (Box, Button with children)
+	inner container     // children go here (Box, Button with children)
 	grid  *gtk.Grid
 	lbl   *gtk.Label
 	btn   *gtk.Button
@@ -65,10 +68,15 @@ type flowWidget struct {
 	markup  string
 
 	applying, pending bool
+
+	// sw is the scroller of an overflow box (nil otherwise); wantTop is a
+	// scrollTop its content was not yet tall enough for (-1: none).
+	sw      *gtk.ScrolledWindow
+	wantTop float64
 }
 
 func newFlowView(s *Shell) *flowView {
-	return &flowView{s: s, nodes: map[int64]*flowWidget{}}
+	return &flowView{s: s, nodes: map[int64]*flowWidget{}, sent: map[int64]ui.Geometry{}}
 }
 
 // begin starts a pass; end drops the widgets of elements no longer drawn.
@@ -81,6 +89,7 @@ func (f *flowView) end() {
 			delete(f.nodes, nid)
 		}
 	}
+	f.queueGeometry()
 }
 
 func (f *flowView) detach(w *flowWidget) {
@@ -189,7 +198,7 @@ func (c flowBoxContainer) Remove(child gtk.Widgetter) {
 func (c flowBoxContainer) Append(child gtk.Widgetter) { c.FlowBox.Append(child) }
 
 func (f *flowView) build(it flow.Item) *flowWidget {
-	w := &flowWidget{sig: it.Sig(), nid: it.NID}
+	w := &flowWidget{sig: it.Sig(), nid: it.NID, wantTop: -1}
 	nid := it.NID
 	click := func() { f.s.sess.Click(f.s.sess.Document().ByNID(nid)) }
 	var main gtk.Widgetter
@@ -235,12 +244,20 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 		w.btn = button(nil, "select")
 		w.lbl = gtk.NewLabel("")
 		w.lbl.SetXAlign(0)
+		w.lbl.SetEllipsize(pango.EllipsizeEnd)
 		w.btn.SetChild(w.lbl)
-		w.btn.ConnectClicked(click)
+		w.btn.ConnectClicked(func() {
+			click()
+			f.openSelect(w)
+		})
 		main = w.btn
 	case flow.Icon:
-		n := iconSize(it)
-		w.ic = newIcon(n, n)
+		iw, ih := iconSize(it), iconSize(it)
+		if it.Layout.Width > 0 && it.Layout.Height > 0 {
+			// A box that is not square (a 40x28 preview).
+			iw, ih = it.Layout.Width, it.Layout.Height
+		}
+		w.ic = newIcon(iw, ih)
 		main = w.ic
 	case flow.Special:
 		main = f.buildSpecial(w, it)
@@ -296,6 +313,7 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 		// on the box (box.x).
 		w.frame = gtk.BaseWidget(sw)
 		w.sw = sw
+		f.wireScroller(w)
 	}
 	if mw := max(l.Width, l.MaxWidth); mw > 0 {
 		c := adw.NewClamp()
@@ -304,6 +322,10 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 		c.SetTighteningThreshold(mw)
 		c.SetChild(w.outer)
 		w.outer = c
+	}
+	if l.NoPointer {
+		// pointer-events: none: the press reaches what lies beneath.
+		gtk.BaseWidget(w.outer).SetCanTarget(false)
 	}
 	return w
 }
@@ -453,14 +475,15 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 		}
 		if cw.lbl != nil && c.Kind == flow.Text && !c.Layout.NoWrap && !c.Layout.Ellipsis {
 			// In a row a paragraph asks for its unwrapped width (flex items
-			// start at max-content); in a column it takes the column's, or
-			// shrinks to fit when the column aligns it (align-items: center).
+			// start at max-content), and in a shrink-to-fit box; in a
+			// column it takes the column's, or shrinks to fit when the
+			// column aligns it (align-items: center).
 			cross := l.Align
 			if c.Layout.AlignSelf != 0 {
 				cross = c.Layout.AlignSelf
 			}
 			want := 1
-			if row || (cross != flow.Stretch && cross != flow.Fill) {
+			if row || l.FitWidth || (cross != flow.Stretch && cross != flow.Fill) {
 				want = -1
 			}
 			if cross == flow.Stretch && l.Align == flow.Stretch && c.Layout.AlignSelf == 0 && (c.Layout.Width > 0 || c.Layout.MaxWidth > 0) {
@@ -512,6 +535,8 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 			return gtk.AlignCenter
 		case flow.End:
 			return gtk.AlignEnd
+		case flow.Baseline:
+			return gtk.AlignBaseline
 		}
 		return gtk.AlignFill
 	}
@@ -577,6 +602,9 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 			if set[1] {
 				c.SetHAlign(gtk.AlignFill)
 			}
+		}
+		if it.Layout.MidY {
+			c.SetVAlign(gtk.AlignCenter)
 		}
 		return
 	}

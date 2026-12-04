@@ -157,6 +157,8 @@ jobs:
             connected-light=state=CONNECTED&theme=light
             menu=state=CONNECTED&click=menuBtn
             settings=state=CONNECTED&click=menuBtn,menuSettingsBtn
+            settings-transport=state=CONNECTED&click=menuBtn,menuSettingsBtn,transportPickerBtn
+            settings-provisioning=state=CONNECTED&click=menuBtn,menuSettingsBtn,provisioningPickerBtn
             picker=state=CONNECTED&click=serverPickerBtn
             picker-many=state=DISCONNECTED&servers=many&click=serverPickerBtn
             picker-multihop=state=DISCONNECTED&click=multihopBtn,serverPickerBtn
