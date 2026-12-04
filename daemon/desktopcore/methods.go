@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/driftmap"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/i18n"
 )
 
 func (c *Core) methods() map[string]method {
@@ -21,6 +22,39 @@ func (c *Core) methods() map[string]method {
 		// same coastline the Electron renderer drew.
 		"view.driftMap": func(context.Context, json.RawMessage) (any, error) {
 			return driftmap.Build(), nil
+		},
+		"i18n.locales": func(context.Context, json.RawMessage) (any, error) {
+			return i18n.Locales, nil
+		},
+		// The shells resolve static labels from the catalogue; anything with a
+		// plural form or a parameter goes through i18n.t, so the CLDR rules
+		// live in one place.
+		"i18n.catalog": func(_ context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				Stored string `json:"stored"`
+				OS     string `json:"os"`
+			}
+			if err := decodeArgs(args, &a); err != nil {
+				return nil, err
+			}
+			locale := i18n.ResolveLocale(a.Stored, a.OS)
+			return map[string]any{
+				"locale":   locale,
+				"dir":      i18n.Meta(locale).Dir,
+				"messages": i18n.Catalog(locale),
+				"main":     i18n.MainCatalog(locale),
+			}, nil
+		},
+		"i18n.t": func(_ context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				Locale i18n.Locale    `json:"locale"`
+				Key    string         `json:"key"`
+				Params map[string]any `json:"params"`
+			}
+			if err := decodeArgs(args, &a); err != nil {
+				return nil, err
+			}
+			return i18n.T(a.Locale, a.Key, a.Params), nil
 		},
 		"daemon.ping": func(ctx context.Context, _ json.RawMessage) (any, error) {
 			return map[string]bool{"reachable": c.daemon.Ping(ctx)}, nil
