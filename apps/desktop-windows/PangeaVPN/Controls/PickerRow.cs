@@ -24,7 +24,7 @@ internal static class PickerRow
         /// <summary>A row (node null) or one of its nodes was clicked.</summary>
         public Action<RegionRow, PickerNode?>? Activated { get; set; }
 
-        /// <summary>The chevron was clicked. Null: the row opens and closes itself.</summary>
+        /// <summary>The chevron was clicked: #serverPickerOverlay's .expanded decides.</summary>
         public Action<PickerRegion>? Expand { get; set; }
 
         /// <summary>Turns a region's disclosure, by its expand key.</summary>
@@ -307,14 +307,7 @@ internal static class PickerRow
         }
         expand.Click += (_, _) =>
         {
-            if (hooks.Expand is { } send)
-            {
-                send(region);
-            }
-            else
-            {
-                Turn(nodes.Visibility != Visibility.Visible);
-            }
+            hooks.Expand?.Invoke(region);
         };
 
         var stack = new StackPanel();

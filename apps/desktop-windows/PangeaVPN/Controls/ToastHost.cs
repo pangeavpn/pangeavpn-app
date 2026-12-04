@@ -17,8 +17,6 @@ namespace PangeaVPN.Controls;
 /// </summary>
 public sealed class ToastHost : UserControl
 {
-    private const double HoverDismissMs = 200;
-
     private readonly StackPanel stack = new()
     {
         Spacing = 6,
@@ -44,18 +42,15 @@ public sealed class ToastHost : UserControl
         Unloaded += (_, _) => pointerSource?.RemoveHandler(PointerMovedEvent, new PointerEventHandler(OnPointerMoved));
     }
 
-    /// <summary>
-    /// Shown, dismissed and removed by the presenter (#toastContainer's .toast
-    /// children, .toast-out on the way out): the host only animates, and
-    /// reports where each toast is and where the pointer moves, which
-    /// index.ts hit-tests to dismiss a toast the pointer rests on.
-    /// </summary>
-    public bool Driven { get; set; }
+    // Shown, dismissed and removed by the presenter (#toastContainer's .toast
+    // children, .toast-out on the way out): the host only animates, and
+    // reports where each toast is and where the pointer moves, which
+    // index.ts hit-tests to dismiss a toast the pointer rests on.
 
-    /// <summary>The pointer moved while toasts show (driven only), in the window's content coordinates.</summary>
+    /// <summary>The pointer moved while toasts show, in the window's content coordinates.</summary>
     public event Action<Windows.Foundation.Point>? PointerMovedOver;
 
-    /// <summary>A toast was laid out (driven only): its element's nid and its box.</summary>
+    /// <summary>A toast was laid out: its element's nid and its box.</summary>
     public event Action<long, Windows.Foundation.Rect>? Placed;
 
     /// <summary>The toasts of #toastContainer: new ones drop in, .toast-out ones rise out, removed ones go.</summary>
@@ -73,7 +68,7 @@ public sealed class ToastHost : UserControl
                 stack.Children.Add(toast.Element);
                 var nid = n.Nid;
                 toast.Element.SizeChanged += (_, _) => Report(nid, toast);
-                toast.Enter(null);
+                toast.Enter();
             }
             if (n.Has("toast-out"))
             {
@@ -99,15 +94,6 @@ public sealed class ToastHost : UserControl
         }
     }
 
-    /// <summary>showToast(message, durationMs, success).</summary>
-    public void Show(string message, int durationMs = 5000, bool success = false)
-    {
-        var toast = new Toast(this, message, success);
-        toasts.Add(toast);
-        stack.Children.Add(toast.Element);
-        toast.Enter(durationMs);
-    }
-
     private void Remove(Toast toast)
     {
         toasts.Remove(toast);
@@ -120,16 +106,7 @@ public sealed class ToastHost : UserControl
         {
             return;
         }
-        var at = e.GetCurrentPoint(root).Position;
-        if (Driven)
-        {
-            PointerMovedOver?.Invoke(at);
-            return;
-        }
-        foreach (var toast in toasts.ToArray())
-        {
-            toast.Track(at, root);
-        }
+        PointerMovedOver?.Invoke(e.GetCurrentPoint(root).Position);
     }
 
     private sealed class Toast
@@ -140,8 +117,6 @@ public sealed class ToastHost : UserControl
         private readonly ToastHost host;
         private readonly Border pill;
         private readonly TranslateTransform drop = new() { Y = -20 };
-        private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer autoTimer;
-        private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer hoverTimer;
         private bool dismissed;
 
         public Toast(ToastHost host, string message, bool success)
@@ -178,49 +153,16 @@ public sealed class ToastHost : UserControl
                 Children = { shadow, pill },
             };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(text, "toast");
-            autoTimer = host.DispatcherQueue.CreateTimer();
-            autoTimer.IsRepeating = false;
-            autoTimer.Tick += (_, _) => Dismiss();
-            hoverTimer = host.DispatcherQueue.CreateTimer();
-            hoverTimer.IsRepeating = false;
-            hoverTimer.Interval = TimeSpan.FromMilliseconds(HoverDismissMs);
-            hoverTimer.Tick += (_, _) => Dismiss();
         }
 
         public Grid Element { get; }
 
         public Border Pill => pill;
 
-        /// <summary>toast-in: opacity 0 → 1 and translateY(-20px) → 0, 0.35s ease. Null: no timer of its own.</summary>
-        public void Enter(int? durationMs)
-        {
-            Motion.Play(null,
-                Motion.Tween(Element, "Opacity", 1, 350, Motion.Ease, from: 0),
-                Motion.Tween(drop, "Y", 0, 350, Motion.Ease, from: -20));
-            if (durationMs is { } ms)
-            {
-                autoTimer.Interval = TimeSpan.FromMilliseconds(ms);
-                autoTimer.Start();
-            }
-        }
-
-        public void Track(Windows.Foundation.Point at, UIElement root)
-        {
-            if (dismissed || pill.ActualWidth <= 0)
-            {
-                return;
-            }
-            var box = pill.TransformToVisual(root).TransformBounds(new Windows.Foundation.Rect(0, 0, pill.ActualWidth, pill.ActualHeight));
-            if (box.Contains(at))
-            {
-                if (!hoverTimer.IsRunning)
-                {
-                    hoverTimer.Start();
-                }
-                return;
-            }
-            hoverTimer.Stop();
-        }
+        /// <summary>toast-in: opacity 0 → 1 and translateY(-20px) → 0, 0.35s ease.</summary>
+        public void Enter() => Motion.Play(null,
+            Motion.Tween(Element, "Opacity", 1, 350, Motion.Ease, from: 0),
+            Motion.Tween(drop, "Y", 0, 350, Motion.Ease, from: -20));
 
         /// <summary>toast-out: back up and out over 0.3s, then gone.</summary>
         public void Dismiss()
@@ -230,8 +172,6 @@ public sealed class ToastHost : UserControl
                 return;
             }
             dismissed = true;
-            autoTimer.Stop();
-            hoverTimer.Stop();
             Motion.Play(() => host.Remove(this),
                 Motion.Tween(Element, "Opacity", 0, 300, Motion.Ease, from: 1),
                 Motion.Tween(drop, "Y", -20, 300, Motion.Ease, from: 0));

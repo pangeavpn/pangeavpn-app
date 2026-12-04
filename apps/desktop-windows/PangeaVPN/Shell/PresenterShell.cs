@@ -89,12 +89,10 @@ internal sealed partial class PresenterShell : IDisposable
             menu = root.FindName("HeaderMenu") as Views.HeaderMenu;
             if (settings is not null)
             {
-                settings.Driven = true;
                 settings.Changed += OnSettingChanged;
             }
             if (menu is not null)
             {
-                menu.Driven = true;
                 // index.ts closes the menu on a document click outside it.
                 menu.OutsidePressed += () =>
                 {

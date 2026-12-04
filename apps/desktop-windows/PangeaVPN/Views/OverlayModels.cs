@@ -22,9 +22,6 @@ public sealed record PickerGroup(string Heading, IReadOnlyList<PickerRegion> Reg
 /// <summary>What #serverPickerOverlayList shows: groups, or the empty notice.</summary>
 public sealed record ServerPickerState(IReadOnlyList<PickerGroup> Groups, string? Empty = null);
 
-/// <summary>A row of the device list (.device-item).</summary>
-public sealed record DeviceRow(string Id, string Name, string Added, bool IsCurrent);
-
 /// <summary>A multihop entry chip (.multihop-chip): null Country is the Automatic chip.</summary>
 public sealed record EntryChip(string Key, string? Country, string Name, bool Selected, bool Blocked, string? Title = null)
 {

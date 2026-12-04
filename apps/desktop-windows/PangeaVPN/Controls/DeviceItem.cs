@@ -19,67 +19,9 @@ namespace PangeaVPN.Controls;
 public sealed class DeviceItem : UserControl
 {
     private readonly Border box = new();
-    private readonly DeviceRow device;
+    private readonly string id;
     private readonly StackPanel info = new() { Spacing = 2, Tag = "device-info", VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel actions = new() { Orientation = Orientation.Horizontal, Spacing = 6, Tag = "device-actions", VerticalAlignment = VerticalAlignment.Center };
-    private readonly FrameworkElement nameLine;
-    private readonly TextBlock nameText;
-    private TextBox? renameInput;
-
-    public DeviceItem(DeviceRow device, bool inModal)
-    {
-        this.device = device;
-        Tag = "device-item";
-        box.Padding = new Thickness(14, 10, 14, 10);
-        box.BorderThickness = new Thickness(1);
-        box.CornerRadius = new CornerRadius(10);
-        box.ThemeBrush(Border.BackgroundProperty, "BgSurface").ThemeBrush(Border.BorderBrushProperty, "Border");
-        Content = box;
-
-        nameText = Ui.Text(device.Name, 14.08, 19, "TextPrimary", weight: Microsoft.UI.Text.FontWeights.SemiBold);
-        nameText.TextTrimming = TextTrimming.CharacterEllipsis;
-        if (inModal && device.IsCurrent)
-        {
-            nameLine = new NameWithBadge(nameText, Strings.T("devices.thisDevice")) { Tag = "device-name" };
-        }
-        else
-        {
-            nameText.Tag = "device-name";
-            nameLine = nameText;
-        }
-        var date = Ui.Text(device.Added, 12, 16, "TextMuted", tag: "device-date");
-        date.TextWrapping = TextWrapping.Wrap;
-        info.Children.Add(nameLine);
-        info.Children.Add(date);
-
-        var grid = new Grid { ColumnSpacing = 12, UseLayoutRounding = false };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.Children.Add(info);
-        FrameworkElement end;
-        if (inModal)
-        {
-            actions.Children.Add(Pill(Strings.T("devices.rename"), "device-rename-btn", (_, _) => StartRename()));
-            var remove = Pill(Strings.T(device.IsCurrent ? "devices.current" : "devices.remove"), "device-remove-btn",
-                (_, _) => RemoveRequested?.Invoke(device.Id));
-            if (device.IsCurrent)
-            {
-                remove.IsEnabled = false;
-                ToolTipService.SetToolTip(remove, Strings.T("devices.currentTitle"));
-            }
-            actions.Children.Add(remove);
-            end = actions;
-        }
-        else
-        {
-            var remove = Pill(Strings.T("devices.remove"), "device-remove-btn", (_, _) => RemoveRequested?.Invoke(device.Id));
-            remove.VerticalAlignment = VerticalAlignment.Center;
-            end = remove;
-        }
-        Grid.SetColumn(end, 1);
-        grid.Children.Add(end);
-        box.Child = grid;
-    }
 
     /// <summary>
     /// The row as index.ts built it (buildDevicesModalItem or renderDeviceList),
@@ -89,7 +31,7 @@ public sealed class DeviceItem : UserControl
     /// </summary>
     public DeviceItem(UiNode node, UiActions ui)
     {
-        device = new DeviceRow(node.Attr("data-device-id") ?? "", "", "", false);
+        id = node.Attr("data-device-id") ?? "";
         Tag = "device-item";
         box.Padding = new Thickness(14, 10, 14, 10);
         box.BorderThickness = new Thickness(1);
@@ -102,8 +44,9 @@ public sealed class DeviceItem : UserControl
         var name = badgeNode is null
             ? nameNode?.TextContent ?? ""
             : nameNode!.Elements.FirstOrDefault(n => !n.Has("device-current-badge"))?.TextContent ?? "";
-        nameText = Ui.Text(name, 14.08, 19, "TextPrimary", weight: Microsoft.UI.Text.FontWeights.SemiBold);
+        var nameText = Ui.Text(name, 14.08, 19, "TextPrimary", weight: Microsoft.UI.Text.FontWeights.SemiBold);
         nameText.TextTrimming = TextTrimming.CharacterEllipsis;
+        FrameworkElement nameLine;
         if (badgeNode is not null)
         {
             nameLine = new NameWithBadge(nameText, badgeNode.TextContent) { Tag = "device-name" };
@@ -116,8 +59,8 @@ public sealed class DeviceItem : UserControl
         nameLine.Visibility = nameNode is { Hidden: true } ? Visibility.Collapsed : Visibility.Visible;
         if (node.FindClass("device-rename-input") is { } input)
         {
-            renameInput = RenameField();
-            AutomationProperties.SetAutomationId(renameInput, "device-rename-input-" + device.Id);
+            var renameInput = RenameField();
+            AutomationProperties.SetAutomationId(renameInput, "device-rename-input-" + id);
             ui.BindField(input, renameInput);
             info.Children.Add(renameInput);
         }
@@ -134,8 +77,8 @@ public sealed class DeviceItem : UserControl
         Button PillFor(UiNode b)
         {
             var cls = b.Classes.FirstOrDefault(c => c.StartsWith("device-", StringComparison.Ordinal)) ?? "";
-            var pill = Pill(b.TextContent, cls, (_, _) => { });
-            AutomationProperties.SetAutomationId(pill, $"{cls}-{device.Id}-{b.TextContent}");
+            var pill = Pill(b.TextContent, cls);
+            AutomationProperties.SetAutomationId(pill, $"{cls}-{id}-{b.TextContent}");
             ui.BindButton(b, pill);
             return pill;
         }
@@ -177,124 +120,16 @@ public sealed class DeviceItem : UserControl
         return input;
     }
 
-    /// <summary>Remove was pressed for this device.</summary>
-    public event Action<string>? RemoveRequested;
-
-    /// <summary>Save was pressed with a new name.</summary>
-    public event Action<string, string>? RenameRequested;
-
-    public string DeviceId => device.Id;
-
-    private static Button Pill(string text, string tag, RoutedEventHandler click)
+    private static Button Pill(string text, string tag) => new()
     {
-        var b = new Button
-        {
-            Style = (Style)Application.Current.Resources["AccentPillButton"],
-            Content = text,
-            Tag = tag,
-            Height = 28,
-            CornerRadius = new CornerRadius(14),
-            FontSize = 12.48,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-        };
-        b.Click += click;
-        return b;
-    }
-
-    /// <summary>Remove's busy and failed states.</summary>
-    public void SetRemoving(bool removing)
-    {
-        foreach (var child in actions.Children.OfType<Button>().Where(b => (string)b.Tag == "device-remove-btn"))
-        {
-            child.IsEnabled = !removing;
-            child.Content = Strings.T(removing ? "devices.removing" : "devices.remove");
-        }
-    }
-
-    /// <summary>startDeviceRename: the name becomes a field, the buttons Save and Cancel.</summary>
-    public void StartRename()
-    {
-        if (renameInput is not null)
-        {
-            return;
-        }
-        // .device-rename-input: padding 4px 8px, radius 6px, field colours, 0.88rem/600.
-        renameInput = new TextBox
-        {
-            Text = nameText.Text,
-            MaxLength = 40,
-            Tag = "device-rename-input",
-            Style = (Style)Application.Current.Resources["DiagnosticsNoteInput"],
-            Padding = new Thickness(8, 0, 8, 0),
-            Height = 29,
-            CornerRadius = new CornerRadius(6),
-            FontSize = 14.08,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-        };
-        renameInput.ThemeBrush(Control.BackgroundProperty, "FieldBg").ThemeBrush(Control.BorderBrushProperty, "FieldBorder");
-        AutomationProperties.SetName(renameInput, Strings.T("devices.renameLabel"));
-        nameLine.Visibility = Visibility.Collapsed;
-        info.Children.Insert(0, renameInput);
-        foreach (var b in actions.Children)
-        {
-            b.Visibility = Visibility.Collapsed;
-        }
-        var save = Pill(Strings.T("devices.renameSave"), "device-rename-save-btn", (_, _) => Save());
-        var cancel = Pill(Strings.T("devices.renameCancel"), "device-rename-btn", (_, _) => FinishRename(null));
-        actions.Children.Add(save);
-        actions.Children.Add(cancel);
-        renameInput.KeyDown += (_, e) =>
-        {
-            if (e.Key == Windows.System.VirtualKey.Enter)
-            {
-                e.Handled = true;
-                Save();
-            }
-            else if (e.Key == Windows.System.VirtualKey.Escape)
-            {
-                // Keep the modal open: back out of the edit only.
-                e.Handled = true;
-                FinishRename(null);
-            }
-        };
-        renameInput.Focus(FocusState.Programmatic);
-        renameInput.SelectAll();
-    }
-
-    private void Save()
-    {
-        var name = renameInput?.Text.Trim() ?? "";
-        if (name.Length == 0)
-        {
-            renameInput?.Focus(FocusState.Programmatic);
-            return;
-        }
-        RenameRequested?.Invoke(device.Id, name);
-    }
-
-    /// <summary>Ends the edit; a name means it was saved.</summary>
-    public void FinishRename(string? newName)
-    {
-        if (newName is not null)
-        {
-            nameText.Text = newName;
-        }
-        if (renameInput is null)
-        {
-            return;
-        }
-        info.Children.Remove(renameInput);
-        renameInput = null;
-        nameLine.Visibility = Visibility.Visible;
-        while (actions.Children.Count > 2)
-        {
-            actions.Children.RemoveAt(actions.Children.Count - 1);
-        }
-        foreach (var b in actions.Children)
-        {
-            b.Visibility = Visibility.Visible;
-        }
-    }
+        Style = (Style)Application.Current.Resources["AccentPillButton"],
+        Content = text,
+        Tag = tag,
+        Height = 28,
+        CornerRadius = new CornerRadius(14),
+        FontSize = 12.48,
+        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+    };
 }
 
 /// <summary>

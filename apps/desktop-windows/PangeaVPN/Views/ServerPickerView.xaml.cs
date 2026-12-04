@@ -23,25 +23,14 @@ public sealed partial class ServerPickerView : UserControl
         // padding: 14px 6px 22px 18px, physical sides.
         ServerPickerOverlayGroups.Margin = Ui.Phys(18, 14, 6, 22);
         hooks.Activated = (row, node) => RegionActivated?.Invoke(row, node);
-    }
-
-    /// <summary>
-    /// Opened, closed and redrawn by the presenter (#serverPickerOverlay.visible):
-    /// the close button and the chevrons only report.
-    /// </summary>
-    public bool Driven
-    {
-        get => hooks.Expand is not null;
-        set => hooks.Expand = value ? r => ExpandRequested?.Invoke(r) : null;
+        hooks.Expand = r => ExpandRequested?.Invoke(r);
     }
 
     /// <summary>A region (and a node, when picked from its disclosure) was chosen.</summary>
     public event Action<RegionRow, PickerNode?>? RegionActivated;
 
-    /// <summary>A region's chevron was clicked (driven only).</summary>
+    /// <summary>A region's chevron was clicked.</summary>
     public event Action<PickerRegion>? ExpandRequested;
-
-    public event Action? Closed;
 
     public bool IsOpen { get; private set; }
 
@@ -140,13 +129,4 @@ public sealed partial class ServerPickerView : UserControl
             Motion.Tween(ServerPickerOverlay, "Opacity", 0, 250, Motion.Ease));
     }
 
-    private void OnClose(object sender, RoutedEventArgs e)
-    {
-        if (Driven)
-        {
-            return;
-        }
-        Close();
-        Closed?.Invoke();
-    }
 }

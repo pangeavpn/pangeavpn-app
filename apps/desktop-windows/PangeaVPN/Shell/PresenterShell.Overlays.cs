@@ -43,7 +43,6 @@ internal sealed partial class PresenterShell
         regionSlots = root.FindName("RegionSlots") as Panel;
         if (picker is not null)
         {
-            picker.Driven = true;
             picker.RegionActivated += (row, node) => ClickKey("serverPickerOverlayList", node?.DomKey ?? row.DomKey);
             picker.ExpandRequested += region => ClickKey("serverPickerOverlayList", region.ExpandKey);
         }
@@ -53,17 +52,14 @@ internal sealed partial class PresenterShell
         devicesView = root.FindName("DevicesView") as DevicesModalView;
         if (updateView is not null)
         {
-            updateView.Driven = true;
             updateView.BackdropClicked += () => session.Click("updateOverlay");
         }
         if (diagnosticsView is not null)
         {
-            diagnosticsView.Driven = true;
             diagnosticsView.BackdropClicked += () => session.Click("diagnosticsModal");
         }
         if (devicesView is not null)
         {
-            devicesView.Driven = true;
             devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
         deviceLimit = root.FindName("DeviceLimitView") as DeviceLimitView;
@@ -84,7 +80,6 @@ internal sealed partial class PresenterShell
         toasts = root.FindName("ToastContainer") as ToastHost;
         if (toasts is not null)
         {
-            toasts.Driven = true;
             toasts.Placed += (nid, box) => session.Geometry(new Dictionary<long, UiGeometry>
             {
                 [nid] = new(box.Top, box.Bottom, box.Left, box.Right),
@@ -93,7 +88,6 @@ internal sealed partial class PresenterShell
         }
         if (entryPop is not null)
         {
-            entryPop.Driven = true;
             entryPop.ChipClicked += chip => ClickKey("multihopEntryChips", chip.DomKey);
             // index.ts closes it on a pointerdown anywhere but the popover and the entry tile.
             entryPop.OutsidePressed += () =>

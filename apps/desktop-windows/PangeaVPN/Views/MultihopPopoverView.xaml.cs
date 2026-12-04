@@ -28,22 +28,14 @@ public sealed partial class MultihopPopoverView : UserControl
         AutomationProperties.SetName(MultihopEntryChips, Strings.T("multihop.entry"));
     }
 
-    /// <summary>
-    /// Opened and closed by the presenter (#multihopEntryPop[hidden]): chips,
-    /// presses outside and Escape only report.
-    /// </summary>
-    public bool Driven { get; set; }
+    // Opened and closed by the presenter (#multihopEntryPop[hidden]): chips
+    // and presses outside report; the window sends Escape on.
 
-    /// <summary>A chip was chosen: the entry region's key, or null for Auto.</summary>
-    public event Action<string?>? EntryChosen;
-
-    /// <summary>A chip was clicked (driven only).</summary>
+    /// <summary>A chip was clicked.</summary>
     public event Action<EntryChip>? ChipClicked;
 
-    /// <summary>The pointer went down outside the popover and its anchor (driven only).</summary>
+    /// <summary>The pointer went down outside the popover and its anchor.</summary>
     public event Action? OutsidePressed;
-
-    public event Action? Closed;
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
@@ -122,15 +114,7 @@ public sealed partial class MultihopPopoverView : UserControl
         }
         AutomationProperties.SetName(button, chip.Name);
         AutomationProperties.SetAutomationId(button, "multihop-chip-" + (chip.Country is null ? "auto" : chip.Name));
-        button.Click += (_, _) =>
-        {
-            if (Driven)
-            {
-                ChipClicked?.Invoke(chip);
-                return;
-            }
-            EntryChosen?.Invoke(chip.Country is null ? null : chip.Key);
-        };
+        button.Click += (_, _) => ChipClicked?.Invoke(chip);
         return button;
     }
 
@@ -157,7 +141,6 @@ public sealed partial class MultihopPopoverView : UserControl
         PopScroll.ChangeView(null, 0, null, true);
         pointerSource = XamlRoot?.Content;
         pointerSource?.AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
-        pointerSource?.AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), true);
     }
 
     public void Close()
@@ -168,8 +151,6 @@ public sealed partial class MultihopPopoverView : UserControl
         }
         Visibility = Visibility.Collapsed;
         pointerSource?.RemoveHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed));
-        pointerSource?.RemoveHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown));
-        Closed?.Invoke();
     }
 
     private static bool Hits(FrameworkElement? el, PointerRoutedEventArgs e)
@@ -186,23 +167,7 @@ public sealed partial class MultihopPopoverView : UserControl
     {
         if (!Hits(MultihopEntryPop, e) && !Hits(anchor, e))
         {
-            if (Driven)
-            {
-                OutsidePressed?.Invoke();
-                return;
-            }
-            Close();
-        }
-    }
-
-    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        // Driven: the window sends Escape to the presenter, which closes it.
-        if (!Driven && e.Key == Windows.System.VirtualKey.Escape)
-        {
-            e.Handled = true;
-            Close();
-            anchor?.Focus(FocusState.Keyboard);
+            OutsidePressed?.Invoke();
         }
     }
 }
