@@ -38,13 +38,34 @@ func isDrivePath(name string) bool {
 
 func (r *rootFS) real(name string) string {
 	if isDrivePath(name) {
-		rest := strings.ReplaceAll(name[3:], `\`, "/")
-		return filepath.Join(r.root, strings.ToUpper(name[:1]), filepath.FromSlash(rest))
+		// Windows paths ignore case, as NTFS does: each part matches an
+		// existing entry whatever its case, so the fixture behaves the same
+		// on a case-sensitive host (Linux CI) as on Windows and macOS.
+		p := filepath.Join(r.root, strings.ToUpper(name[:1]))
+		for _, part := range strings.Split(strings.ReplaceAll(name[3:], `\`, "/"), "/") {
+			if part != "" {
+				p = matchCase(p, part)
+			}
+		}
+		return p
 	}
 	if strings.HasPrefix(name, "/") {
 		return filepath.Join(r.root, "posix", filepath.FromSlash(name))
 	}
 	return filepath.Join(r.root, "relative", filepath.FromSlash(name))
+}
+
+// matchCase is dir/name, using an existing entry's spelling when one
+// matches name ignoring case.
+func matchCase(dir, name string) string {
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if strings.EqualFold(e.Name(), name) {
+				return filepath.Join(dir, e.Name())
+			}
+		}
+	}
+	return filepath.Join(dir, name)
 }
 
 type execInfo struct{ fs.FileInfo }
