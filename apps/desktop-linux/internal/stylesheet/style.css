@@ -1,0 +1,652 @@
+/*
+ * apps/desktop/src/renderer/styles.css, translated to GTK CSS for the
+ * widgets the Linux shell builds. Colours are the renderer's tokens
+ * (stylesheet.go defines them per theme as named colours, and the accent from
+ * <html>'s --accent-rgb); sizes are the renderer's at 640x440, where 1rem
+ * is 16px. Class names follow the renderer's. GTK CSS has no layout: boxes
+ * in the Go code carry flex direction and gaps; this sheet carries the
+ * box model, type and colour.
+ *
+ * Every rule is scoped under window.pangea so it outranks libadwaita.
+ */
+
+window.pangea {
+  background-color: @bg_base;
+  color: @text_primary;
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  font-size: 14px;
+}
+
+window.pangea * {
+  outline-style: none;
+}
+
+/* Reset libadwaita's buttons and entries: the renderer draws its own. */
+window.pangea button {
+  background: none;
+  border: none;
+  box-shadow: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  color: inherit;
+  font-weight: inherit;
+  -gtk-icon-shadow: none;
+  text-shadow: none;
+}
+
+window.pangea entry {
+  background: none;
+  border: none;
+  box-shadow: none;
+  min-height: 0;
+  outline: none;
+}
+
+window.pangea label selection,
+window.pangea entry selection {
+  background-color: @accent_selection;
+  color: @text_primary;
+}
+
+/* ── Shell ────────────────────────────────────────────────── */
+
+.shell {
+  padding: 14px;
+}
+
+.header {
+  min-height: 46px;
+  padding: 0 18px;
+}
+
+.app-version {
+  font-size: 10.4px;
+  color: @text_muted;
+  margin-left: 6px;
+}
+
+window.pangea.rtl .app-version {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
+/* .btn-icon: a 30px circle, muted until hovered. */
+window.pangea button.btn-icon {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 999px;
+  color: @text_muted;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+window.pangea button.btn-icon:hover {
+  color: @text_primary;
+  background-color: @bg_elevated;
+}
+
+window.pangea button.btn-icon:disabled {
+  opacity: 0.4;
+}
+
+window.pangea button.theme-toggle {
+  font-size: 13.33px;
+}
+
+window.pangea button.btn-icon.multihop-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  font-size: 11.52px;
+  font-weight: 600;
+  color: @text_secondary;
+}
+
+window.pangea button.btn-icon.multihop-btn.pressed {
+  color: @accent;
+  border-color: @accent;
+  background-color: @accent_glow;
+}
+
+.menu-badge {
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 999px;
+  background-color: #eab308;
+  color: #000;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* ── Hero ─────────────────────────────────────────────────── */
+
+.hero-card {
+  padding: 4px 20px 16px 0;
+}
+
+window.pangea.rtl .hero-card {
+  padding: 4px 0 16px 20px;
+}
+
+.hero-dot {
+  min-width: 6px;
+  min-height: 6px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background-color: @pill_dot_off;
+  transition: background-color 400ms ease, box-shadow 400ms ease;
+}
+
+.hero-kicker-label {
+  font-size: 10.56px;
+  font-weight: 700;
+  letter-spacing: 1.69px;
+  color: @text_secondary;
+  transition: color 400ms ease;
+}
+
+.hero-card.state-CONNECTED .hero-dot {
+  background-color: @success;
+  box-shadow: 0 0 0 4px @success_glow;
+}
+.hero-card.state-CONNECTED .hero-kicker-label { color: @success; }
+
+.hero-card.state-CONNECTING .hero-dot,
+.hero-card.state-DISCONNECTING .hero-dot {
+  background-color: @warning;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.hero-card.state-CONNECTING .hero-kicker-label,
+.hero-card.state-DISCONNECTING .hero-kicker-label { color: @warning; }
+
+.hero-card.state-ERROR .hero-dot { background-color: @danger; }
+.hero-card.state-ERROR .hero-kicker-label { color: @danger; }
+
+.hero-card.state-KILL_SWITCH .hero-dot {
+  background-color: @warning;
+  box-shadow: 0 0 0 4px @warning_glow;
+}
+.hero-card.state-KILL_SWITCH .hero-kicker-label { color: @warning; }
+
+.hero-card.offline .hero-dot {
+  background-color: @warning;
+  box-shadow: 0 0 0 4px @warning_glow;
+  animation: none;
+}
+.hero-card.offline .hero-kicker-label { color: @warning; }
+
+@keyframes pulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.35; }
+  100% { opacity: 1; }
+}
+
+.hero-pq {
+  min-height: 16px;
+  padding: 0 7px 0 5px;
+  border-radius: 999px;
+  color: @success;
+  background-image: linear-gradient(135deg, alpha(@success, 0.16), alpha(@success, 0.04));
+  border: 1px solid alpha(@success, 0.38);
+}
+
+.hero-pq-label {
+  font-size: 9.92px;
+  font-weight: 700;
+  letter-spacing: 0.99px;
+}
+
+.hero-split {
+  min-height: 16px;
+  padding: 0 7px 0 5px;
+  border-radius: 999px;
+  color: @accent;
+  background-color: @accent_glow;
+  border: 1px solid alpha(@accent, 0.38);
+}
+
+.hero-split-label {
+  font-size: 9.92px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.hero-headline {
+  font-family: "Sora", "Space Grotesk", sans-serif;
+  font-size: 22.4px;
+  font-weight: 300;
+  letter-spacing: -0.672px;
+  line-height: 1.1;
+  color: @text_primary;
+}
+
+.hero-detail {
+  font-size: 11.52px;
+  color: @text_muted;
+}
+
+.hero-facts {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid @border_subtle;
+}
+
+.fact {
+  padding-right: 7px;
+  border-right: 1px solid @border_subtle;
+}
+.fact.first-fact { padding-left: 0; }
+.fact + .fact { padding-left: 7px; }
+.fact.last-fact {
+  padding-right: 0;
+  border-right: none;
+}
+
+.fact-key {
+  font-size: 9.28px;
+  font-weight: 700;
+  letter-spacing: 0.928px;
+  color: @text_secondary;
+}
+
+.fact-value {
+  margin-top: 3px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 12.8px;
+  letter-spacing: -0.256px;
+  font-feature-settings: "tnum";
+  color: @text_primary;
+}
+
+.hero-server {
+  margin-top: 10px;
+}
+
+.hero-server-label {
+  font-size: 8.48px;
+  font-weight: 700;
+  letter-spacing: 1.272px;
+  color: @text_muted;
+  margin-bottom: 7px;
+}
+
+.hero-server-actions {
+  margin-top: 7px;
+  min-height: 30px;
+}
+
+/* ── Region tiles (styles.css, 1 · ATLAS TILES) ───────────── */
+
+window.pangea button.region-row {
+  padding: 12px;
+  border-radius: 14px;
+  background-color: @bg_surface;
+  border: 1px solid @border_subtle;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+window.pangea button.region-row:hover {
+  border-color: @text_muted;
+}
+
+window.pangea button.region-row.current {
+  border-color: @accent;
+  background-image: linear-gradient(160deg, alpha(@accent, 0.22), @bg_surface 70%);
+}
+
+window.pangea button.region-row:disabled {
+  opacity: 0.55;
+}
+
+.region-flag {
+  min-width: 38px;
+  min-height: 27px;
+}
+
+.region-name {
+  font-size: 14.72px;
+  font-weight: 700;
+  color: @text_primary;
+}
+
+.region-sub {
+  margin-top: 1px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 9.92px;
+  color: @text_secondary;
+  opacity: 0.8;
+}
+
+.load-bar {
+  min-width: 34px;
+  min-height: 4px;
+  border-radius: 3px;
+  background-color: @border;
+}
+
+.load-fill {
+  min-height: 4px;
+  border-radius: 3px;
+  background-color: @success;
+}
+.load-mid .load-fill { background-color: @warning; }
+.load-high .load-fill { background-color: @danger; }
+
+.load-pct {
+  font-size: 10.56px;
+  font-feature-settings: "tnum";
+  color: @text_muted;
+}
+
+.region-entry-badge {
+  font-size: 9.92px;
+  font-weight: 700;
+  color: @text_secondary;
+}
+
+window.pangea button.region-more {
+  padding: 6px 4px;
+  border-radius: 11px;
+  color: @text_secondary;
+  transition: color 140ms ease;
+}
+
+window.pangea button.region-more:hover {
+  color: @accent;
+}
+
+window.pangea button.region-more:disabled {
+  opacity: 0.5;
+}
+
+.region-more-label {
+  font-size: 12.48px;
+  font-weight: 600;
+  text-decoration-line: underline;
+}
+
+.region-more-count {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  color: @text_secondary;
+}
+
+/* ── Buttons ──────────────────────────────────────────────── */
+
+.hero-actions {
+  margin-top: 10px;
+}
+
+window.pangea button.btn-lg {
+  min-height: 22px;
+  padding: 10px 24px;
+  border-radius: 999px;
+  font-size: 14.4px;
+  font-weight: 600;
+}
+
+window.pangea button.btn-primary {
+  background-color: @accent;
+  color: @accent_text;
+  transition: background-color 150ms ease;
+}
+
+window.pangea button.btn-primary:hover {
+  background-color: @accent_hover;
+}
+
+window.pangea button.btn-quiet {
+  color: @text_secondary;
+  border: 1px solid @border;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+window.pangea button.btn-quiet:hover {
+  border-color: @danger;
+  color: @danger;
+  background-color: alpha(@danger, 0.07);
+}
+
+window.pangea button.btn-primary:disabled,
+window.pangea button.btn-quiet:disabled {
+  opacity: 0.4;
+}
+
+window.pangea button.btn-ghost {
+  background-color: @btn_ghost_bg;
+  color: @btn_ghost_text;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12.8px;
+}
+
+window.pangea button.btn-ghost:hover {
+  background-color: @btn_ghost_hover;
+}
+
+.hero-message {
+  margin: 0 0 12px 14px;
+  font-size: 10.88px;
+  color: @text_muted;
+}
+
+window.pangea.rtl .hero-message {
+  margin: 0 14px 12px 0;
+}
+
+/* ── Menu dropdown ────────────────────────────────────────── */
+
+.menu-dropdown {
+  min-width: 180px;
+  background-color: alpha(@bg_surface, 0.5);
+  border: 1px solid alpha(@border, 0.3);
+  border-radius: 16px;
+  padding: 4px;
+  box-shadow: 0 1px 3px @shadow_a, 0 8px 32px @shadow_b;
+}
+
+window.pangea button.menu-item {
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: @text_primary;
+  font-size: 13.6px;
+  transition: background-color 100ms ease;
+}
+
+window.pangea button.menu-item:hover {
+  background-color: @btn_ghost_bg;
+}
+
+window.pangea button.menu-item.menu-update-item {
+  background-color: @accent;
+  color: @accent_text;
+  font-weight: 700;
+  border-radius: 8px;
+  margin: 2px 0;
+}
+
+/* ── Sign-in screen ───────────────────────────────────────── */
+
+.login-screen {
+  background-color: @bg_base;
+}
+
+.login-content {
+  padding: 40px 32px 20px 32px;
+  background-color: @bg_surface;
+  border-left: 1px solid @border;
+}
+
+window.pangea.rtl .login-content {
+  border-left: none;
+  border-right: 1px solid @border;
+}
+
+.login-wordmark-title {
+  font-family: "Sora", "Space Grotesk", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  font-size: 23.2px;
+  font-weight: 700;
+  letter-spacing: -0.696px;
+  color: @text_primary;
+}
+
+window.pangea button.login-button {
+  min-height: 20px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15.2px;
+  font-weight: 600;
+  color: @accent_text;
+  background-color: @accent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 60%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 20px -6px alpha(@accent, 0.7);
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+window.pangea button.login-button:hover {
+  background-color: @accent_hover;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 26px -6px alpha(@accent, 0.85);
+}
+
+window.pangea button.login-button.btn-ghost {
+  background-color: @btn_ghost_bg;
+  background-image: none;
+  color: @btn_ghost_text;
+  border: 1px solid @border;
+  box-shadow: none;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 15.2px;
+}
+
+window.pangea button.login-button.btn-ghost:hover {
+  background-color: @btn_ghost_hover;
+}
+
+window.pangea button.login-button:disabled {
+  opacity: 0.5;
+}
+
+.login-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: @text_muted;
+}
+
+.login-or {
+  margin: 4px 0;
+}
+
+.login-or-text {
+  font-size: 11.2px;
+  letter-spacing: 1.568px;
+  color: @text_muted;
+}
+
+.login-or-line {
+  min-height: 1px;
+  background-color: @border;
+}
+
+.login-subtitle {
+  font-size: 13.12px;
+  line-height: 1.45;
+  color: @text_secondary;
+}
+
+.login-subtitle link,
+.login-link {
+  color: @accent;
+}
+
+window.pangea entry.login-token-input {
+  margin-top: 2px;
+  min-height: 18px;
+  padding: 12px 10px;
+  font-family: "SF Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+  font-size: 13.76px;
+  letter-spacing: 0.275px;
+  border: 1px solid @field_border;
+  border-radius: 12px;
+  background-color: @field_bg;
+  color: @text_primary;
+  caret-color: @text_primary;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+window.pangea entry.login-token-input:focus-within {
+  border-color: @accent;
+  box-shadow: 0 0 0 3px @accent_glow;
+}
+
+window.pangea entry.login-token-input:disabled {
+  opacity: 0.5;
+}
+
+window.pangea entry.login-token-input text placeholder {
+  color: #757575;
+}
+
+window.pangea button.cached-token-btn {
+  margin-top: 8px;
+  padding: 8px 12px;
+  font-size: 12.8px;
+  font-family: monospace;
+  border: 1px solid @border;
+  border-radius: 8px;
+  color: @text_secondary;
+  background-color: @bg_surface;
+}
+
+.login-message {
+  min-height: 20px;
+  font-size: 13.6px;
+  color: @text_muted;
+}
+
+.browser-signin-status {
+  color: @text_primary;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.browser-signin-pair {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: @text_primary;
+}
+
+/* ── Loading ──────────────────────────────────────────────── */
+
+.loading-screen {
+  background-color: @bg_base;
+}
+
+.loading-title {
+  font-family: "Sora", "Space Grotesk", sans-serif;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.48px;
+}
+
+.loading-message {
+  font-size: 13.6px;
+  color: @text_muted;
+}
+
+/* ── Toasts ───────────────────────────────────────────────── */
+
+.toast {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background-color: @bg_elevated;
+  border: 1px solid @border;
+  color: @text_primary;
+  font-size: 12.8px;
+  box-shadow: 0 1px 3px @shadow_a, 0 8px 32px @shadow_b;
+}
