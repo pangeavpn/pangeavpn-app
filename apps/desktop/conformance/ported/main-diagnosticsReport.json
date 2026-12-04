@@ -1,0 +1,15 @@
+{
+  "module": "src/main/diagnosticsReport.ts",
+  "adapter": "adapters/main/diagnosticsReport.ts",
+  "go": "daemon/desktopcore/diag/report.go",
+  "goMethods": [
+    "SECTION_MAX_BYTES",
+    "TOTAL_MAX_BYTES",
+    "formatDaemonRing",
+    "normalizeNote",
+    "collectDiagnostics"
+  ],
+  "tests": [
+    "src/main/diagnosticsReport.test.ts"
+  ]
+}

@@ -4,18 +4,352 @@ package clientkit
 // desktopcore/app) rely on and Go's standard library does not reproduce:
 // RegExp (lookbehind, lookahead, the i flag's canonicalisation, \s as JS
 // whitespace, lastIndex), String() of a value, Number#toString, UTF-16
-// lengths and the case mappings of toUpperCase/toLowerCase.
+// lengths and the case mappings of toUpperCase/toLowerCase, Node's UTF-8
+// decoding of a Buffer, Date#toISOString, and JSON.parse/JSON.stringify with
+// JavaScript's property order and number formatting.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf16"
 )
+
+// ---------------------------------------------------------------------------
+// Bytes, dates and JSON as Node sees them.
+
+// NodeUTF8Decode is buf.toString("utf8"): the WHATWG decoder, which replaces
+// each maximal invalid subsequence with one U+FFFD (Go's range loop would
+// emit one per byte).
+func NodeUTF8Decode(b []byte) string {
+	var out strings.Builder
+	out.Grow(len(b))
+	needed, seen := 0, 0
+	var cp rune
+	lower, upper := byte(0x80), byte(0xBF)
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if needed == 0 {
+			switch {
+			case c <= 0x7F:
+				out.WriteByte(c)
+			case c >= 0xC2 && c <= 0xDF:
+				needed, cp = 1, rune(c&0x1F)
+			case c >= 0xE0 && c <= 0xEF:
+				if c == 0xE0 {
+					lower = 0xA0
+				}
+				if c == 0xED {
+					upper = 0x9F
+				}
+				needed, cp = 2, rune(c&0x0F)
+			case c >= 0xF0 && c <= 0xF4:
+				if c == 0xF0 {
+					lower = 0x90
+				}
+				if c == 0xF4 {
+					upper = 0x8F
+				}
+				needed, cp = 3, rune(c&0x07)
+			default:
+				out.WriteRune(0xFFFD)
+			}
+			continue
+		}
+		if c < lower || c > upper {
+			needed, seen, cp = 0, 0, 0
+			lower, upper = 0x80, 0xBF
+			out.WriteRune(0xFFFD)
+			i-- // the byte starts over
+			continue
+		}
+		lower, upper = 0x80, 0xBF
+		cp = cp<<6 | rune(c&0x3F)
+		seen++
+		if seen == needed {
+			out.WriteRune(cp)
+			needed, seen, cp = 0, 0, 0
+		}
+	}
+	if needed != 0 {
+		out.WriteRune(0xFFFD)
+	}
+	return out.String()
+}
+
+// ErrInvalidTimeValue is the RangeError Date#toISOString throws on an invalid date.
+var ErrInvalidTimeValue = errors.New("Invalid time value")
+
+// JSDateISO is new Date(ms).toISOString().
+func JSDateISO(ms float64) (string, error) {
+	// TimeClip.
+	if math.IsNaN(ms) || math.IsInf(ms, 0) || math.Abs(ms) > 8.64e15 {
+		return "", ErrInvalidTimeValue
+	}
+	t := time.UnixMilli(int64(math.Trunc(ms))).UTC()
+	year := t.Year()
+	var y string
+	switch {
+	case year >= 0 && year <= 9999:
+		y = fmt.Sprintf("%04d", year)
+	case year < 0:
+		y = fmt.Sprintf("-%06d", -year)
+	default:
+		y = fmt.Sprintf("+%06d", year)
+	}
+	return fmt.Sprintf("%s-%02d-%02dT%02d:%02d:%02d.%03dZ", y, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond()/1e6), nil
+}
+
+// jsArrayIndex reports whether key is an array index ("0".."4294967294" in
+// canonical form), which JavaScript orders before every other key.
+func jsArrayIndex(key string) (uint64, bool) {
+	if key == "" || len(key) > 10 || (len(key) > 1 && key[0] == '0') {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(key, 10, 64)
+	if err != nil || n >= 4294967295 {
+		return 0, false
+	}
+	return n, true
+}
+
+// set is CreateDataProperty: a new key goes in JavaScript's order, an
+// existing one keeps its place and takes the new value.
+func (o JSObject) set(key string, value any) JSObject {
+	for i := range o {
+		if o[i].Key == key {
+			o[i].Value = value
+			return o
+		}
+	}
+	return append(o, JSProp{key, value})
+}
+
+// ordered returns o's properties in OrdinaryOwnPropertyKeys order.
+func (o JSObject) ordered() []JSProp {
+	var idx, rest []JSProp
+	for _, p := range o {
+		if _, ok := jsArrayIndex(p.Key); ok {
+			idx = append(idx, p)
+		} else {
+			rest = append(rest, p)
+		}
+	}
+	sort.SliceStable(idx, func(i, j int) bool {
+		a, _ := jsArrayIndex(idx[i].Key)
+		b, _ := jsArrayIndex(idx[j].Key)
+		return a < b
+	})
+	return append(idx, rest...)
+}
+
+// JSONParse is JSON.parse: objects come back as JSObject so their key
+// order survives, numbers as float64.
+func JSONParse(raw []byte) (any, error) {
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	v, err := jsonParseValue(dec)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err == nil {
+		return nil, errors.New("Unexpected non-whitespace character after JSON")
+	}
+	return v, nil
+}
+
+func jsonParseValue(dec *json.Decoder) (any, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch t := tok.(type) {
+	case json.Delim:
+		switch t {
+		case '{':
+			obj := JSObject{}
+			for dec.More() {
+				k, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				v, err := jsonParseValue(dec)
+				if err != nil {
+					return nil, err
+				}
+				obj = obj.set(k.(string), v)
+			}
+			_, err := dec.Token()
+			return obj, err
+		case '[':
+			arr := []any{}
+			for dec.More() {
+				v, err := jsonParseValue(dec)
+				if err != nil {
+					return nil, err
+				}
+				arr = append(arr, v)
+			}
+			_, err := dec.Token()
+			return arr, err
+		}
+		return nil, fmt.Errorf("unexpected %v", t)
+	case json.Number:
+		f, err := strconv.ParseFloat(string(t), 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
+			return nil, err
+		}
+		return f, nil
+	}
+	return tok, nil
+}
+
+// JSONStringify is JSON.stringify(value, null, indent). ok is false where
+// JavaScript returns undefined (value is Undefined). It takes the values
+// JSONParse returns, encoding/json's (map keys then go integer-first, the
+// rest sorted, since a Go map keeps no order), and json.RawMessage, which is
+// parsed first so that it comes out as JSON.parse would have left it.
+func JSONStringify(value any, indent string) (string, bool) {
+	var b strings.Builder
+	ok := jsonStringify(&b, value, indent, "")
+	return b.String(), ok
+}
+
+func jsonQuote(b *strings.Builder, s string) {
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+}
+
+func jsonStringify(b *strings.Builder, value any, indent, cur string) bool {
+	switch v := value.(type) {
+	case nil:
+		b.WriteString("null")
+	case bool:
+		if v {
+			b.WriteString("true")
+		} else {
+			b.WriteString("false")
+		}
+	case string:
+		jsonQuote(b, v)
+	case json.RawMessage:
+		parsed, err := JSONParse(v)
+		if err != nil {
+			return false
+		}
+		return jsonStringify(b, parsed, indent, cur)
+	case []any:
+		if len(v) == 0 {
+			b.WriteString("[]")
+			return true
+		}
+		inner := cur + indent
+		b.WriteByte('[')
+		for i, e := range v {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			if indent != "" {
+				b.WriteString("\n" + inner)
+			}
+			var eb strings.Builder
+			if jsonStringify(&eb, e, indent, inner) {
+				b.WriteString(eb.String())
+			} else {
+				b.WriteString("null")
+			}
+		}
+		if indent != "" {
+			b.WriteString("\n" + cur)
+		}
+		b.WriteByte(']')
+	case map[string]any:
+		obj := JSObject{}
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			obj = append(obj, JSProp{k, v[k]})
+		}
+		return jsonStringify(b, obj, indent, cur)
+	case JSObject:
+		inner := cur + indent
+		var parts []string
+		for _, p := range v.ordered() {
+			var eb strings.Builder
+			if !jsonStringify(&eb, p.Value, indent, inner) {
+				continue
+			}
+			var kb strings.Builder
+			jsonQuote(&kb, p.Key)
+			sep := ":"
+			if indent != "" {
+				sep = ": "
+			}
+			parts = append(parts, kb.String()+sep+eb.String())
+		}
+		if len(parts) == 0 {
+			b.WriteString("{}")
+			return true
+		}
+		if indent == "" {
+			b.WriteString("{" + strings.Join(parts, ",") + "}")
+			return true
+		}
+		b.WriteString("{\n" + inner + strings.Join(parts, ",\n"+inner) + "\n" + cur + "}")
+	default:
+		if value == Undefined {
+			return false
+		}
+		f, isNum := jsNumberValue(value)
+		if !isNum {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				return false
+			}
+			return jsonStringify(b, json.RawMessage(raw), indent, cur)
+		}
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			b.WriteString("null")
+		} else {
+			b.WriteString(JSNumberToString(f))
+		}
+	}
+	return true
+}
 
 // ---------------------------------------------------------------------------
 // Strings as JavaScript sees them: sequences of UTF-16 code units.
@@ -331,6 +665,7 @@ type JSRegExp struct {
 	global, ignoreCase, multiline, unicode, dotAll, sticky bool
 
 	nGroups    int
+	nRuns      int
 	groupNames map[string]int
 	root       jsNode
 	ast        *reNode
@@ -1123,6 +1458,37 @@ type jsCont func(int) bool
 type jsState struct {
 	in   []uint16
 	caps []int
+	runs []jsRun
+}
+
+// jsRun caches one greedy character-class run: from any position in
+// [start, end] the class matches up to end and no further, which depends on
+// the input alone. cands are the positions in it where what follows the run
+// could begin. Without it, a pattern like the email rule rescans the same
+// run from every start, which is what makes it quadratic.
+type jsRun struct {
+	valid      bool
+	start, end int
+	cands      []int
+	candsReady bool
+}
+
+func (re *JSRegExp) newState(in []uint16) *jsState {
+	return &jsState{in: in, caps: make([]int, 2*(re.nGroups+1)), runs: make([]jsRun, re.nRuns)}
+}
+
+// charMatcher is matches(cs, c) with ASCII precomputed.
+func (re *JSRegExp) charMatcher(cs *reCharSet) func(rune) bool {
+	var ascii [128]bool
+	for c := range ascii {
+		ascii[c] = re.matches(cs, rune(c))
+	}
+	return func(c rune) bool {
+		if c >= 0 && c < 128 {
+			return ascii[c]
+		}
+		return re.matches(cs, c)
+	}
 }
 
 type jsNode func(st *jsState, i int, k jsCont) bool
@@ -1271,6 +1637,17 @@ func (re *JSRegExp) compile(n *reNode, back bool) jsNode {
 	case reSeq:
 		nodes := make([]jsNode, len(n.subs))
 		for i, s := range n.subs {
+			if s.kind == reRepeat && !back {
+				// What the rest of this sequence can start with bounds where a
+				// repeat before it is worth stopping.
+				rest := &reNode{kind: reSeq, subs: n.subs[i+1:]}
+				follow, nullable := re.firstSet(rest)
+				if nullable {
+					follow = nil
+				}
+				nodes[i] = re.compileRepeat(s, back, follow)
+				continue
+			}
 			nodes[i] = re.compile(s, back)
 		}
 		if back {
@@ -1300,10 +1677,10 @@ func (re *JSRegExp) compile(n *reNode, back bool) jsNode {
 			return false
 		}
 	case reChar:
-		cs := n.set
+		match := re.charMatcher(n.set)
 		return func(st *jsState, i int, k jsCont) bool {
 			c, w, ok := re.charAt(st.in, i, back)
-			if !ok || !re.matches(cs, c) {
+			if !ok || !match(c) {
 				return false
 			}
 			if back {
@@ -1415,21 +1792,27 @@ func (re *JSRegExp) compile(n *reNode, back bool) jsNode {
 			return false
 		}
 	case reRepeat:
-		return re.compileRepeat(n, back)
+		return re.compileRepeat(n, back, nil)
 	}
 	panic("unknown regexp node")
 }
 
-func (re *JSRegExp) compileRepeat(n *reNode, back bool) jsNode {
+// compileRepeat compiles a quantifier. follow, when known, is the set of
+// characters the rest of the enclosing sequence must start with (forward
+// matching only): positions where it cannot start are not tried.
+func (re *JSRegExp) compileRepeat(n *reNode, back bool, follow func(rune) bool) jsNode {
 	min, max, greedy := n.min, n.max, n.greedy
 	sub := n.subs[0]
+	if sub.kind == reChar && !back && !re.unicode {
+		return re.compileCharRun(n, follow)
+	}
 	if sub.kind == reChar {
 		// One character per iteration: count iteratively instead of
 		// recursing once per character.
-		cs := sub.set
+		match := re.charMatcher(sub.set)
 		step := func(st *jsState, p int) (int, bool) {
 			c, w, ok := re.charAt(st.in, p, back)
-			if !ok || !re.matches(cs, c) {
+			if !ok || !match(c) {
 				return 0, false
 			}
 			if back {
@@ -1519,6 +1902,85 @@ func (re *JSRegExp) compileRepeat(n *reNode, back bool) jsNode {
 		return k(i) || iter()
 	}
 	return func(st *jsState, i int, k jsCont) bool { return rep(st, i, 0, k) }
+}
+
+// compileCharRun is a quantified character class matched forwards outside
+// unicode mode (one code unit per character), with its run cached in the
+// match state so that later starts inside the same run reuse it.
+func (re *JSRegExp) compileCharRun(n *reNode, follow func(rune) bool) jsNode {
+	min, max, greedy := n.min, n.max, n.greedy
+	match := re.charMatcher(n.subs[0].set)
+	var followASCII [128]bool
+	if follow != nil {
+		for c := range followASCII {
+			followASCII[c] = follow(rune(c))
+		}
+	}
+	canFollow := func(in []uint16, q int) bool {
+		if follow == nil {
+			return true
+		}
+		if q >= len(in) {
+			return false
+		}
+		if in[q] < 128 {
+			return followASCII[in[q]]
+		}
+		return follow(rune(in[q]))
+	}
+	id := re.nRuns
+	re.nRuns++
+	return func(st *jsState, i int, k jsCont) bool {
+		in := st.in
+		run := &st.runs[id]
+		if !run.valid || i < run.start || i > run.end {
+			e := i
+			for e < len(in) && match(rune(in[e])) {
+				e++
+			}
+			*run = jsRun{valid: true, start: i, end: e}
+		}
+		end := run.end
+		if max != -1 && end > i+max {
+			end = i + max
+		}
+		lo := i + min
+		if end < lo {
+			return false
+		}
+		if follow != nil && greedy {
+			if !run.candsReady {
+				for q := run.start; q <= run.end; q++ {
+					if canFollow(in, q) {
+						run.cands = append(run.cands, q)
+					}
+				}
+				run.candsReady = true
+			}
+			// The callee may refill this slot for another start; keep our view.
+			cands := run.cands
+			for x := sort.SearchInts(cands, end+1) - 1; x >= 0 && cands[x] >= lo; x-- {
+				if k(cands[x]) {
+					return true
+				}
+			}
+			return false
+		}
+		if greedy {
+			for q := end; q >= lo; q-- {
+				if k(q) {
+					return true
+				}
+			}
+			return false
+		}
+		for q := lo; q <= end; q++ {
+			if canFollow(in, q) && k(q) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // firstSet reports which characters can begin a match of n (nil: any) and
@@ -1626,7 +2088,7 @@ func (re *JSRegExp) advance(in []uint16, i int) int {
 
 func (re *JSRegExp) search(in []uint16, from int, sticky bool) *JSMatch {
 	re.firstOnce.Do(re.computeFirst)
-	st := &jsState{in: in, caps: make([]int, 2*(re.nGroups+1))}
+	st := re.newState(in)
 	for i := from; i <= len(in); i = re.advance(in, i) {
 		if re.first != nil && (i >= len(in) || !re.canStart(in[i])) {
 			if sticky {
@@ -1799,7 +2261,7 @@ func (re *JSRegExp) Split(s string, limit int) []string {
 	if limit == 0 {
 		return []string{}
 	}
-	st := &jsState{in: in, caps: make([]int, 2*(re.nGroups+1))}
+	st := re.newState(in)
 	if len(in) == 0 {
 		if re.matchAt(st, 0) != nil {
 			return []string{}
