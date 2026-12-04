@@ -2,7 +2,7 @@
 // the renderer's (from oracle.mjs) and prints every pair that is off by more
 // than half a pixel.
 //
-//   node scripts/parity/compare.mjs <oracle.json> <native.json> <map.json>
+//   node scripts/parity/compare.mjs <oracle.json> <native.json> <map.json> [--rtl]
 //
 // map.json pairs a native name (x:Name, or a Tag for repeated elements) with
 // a renderer selector: "#id", ".class" (first match), ".class[n]" (n-th) or
@@ -10,10 +10,12 @@
 // Repeated native names take "[n]" the same way.
 import fs from "node:fs";
 
-const [oracleFile, nativeFile, mapFile] = process.argv.slice(2);
+const [oracleFile, nativeFile, mapFile] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const oracle = JSON.parse(fs.readFileSync(oracleFile, "utf8"));
 const native = JSON.parse(fs.readFileSync(nativeFile, "utf8").replace(/^﻿/, ""));
 const map = JSON.parse(fs.readFileSync(mapFile, "utf8"));
+// The renderer's <html dir>: compare.mjs ... --rtl for Arabic and Persian.
+const rtl = process.argv.includes("--rtl");
 
 function pick(list, key, match) {
   const m = key.match(/^(.*?)(?:\[(\d+)\])?$/);
@@ -46,7 +48,9 @@ for (const [name, sel] of Object.entries(map)) {
   const d = { x: n.x - o.x, y: n.y - o.y, w: n.w - o.w, h: n.h - o.h };
   // A block of text in the renderer is as wide as its container, a TextBlock
   // as wide as its text, so a narrower native text box is not a difference.
+  // Right to left, such a TextBlock hugs the right edge: set the edges there.
   const textual = (o.text !== undefined || n.w === 0) && d.w < 0;
+  if (textual && rtl) d.x = n.x + n.w - (o.x + o.w);
   const off = Math.max(...Object.entries(d).filter(([k]) => !(textual && k === "w")).map(([, v]) => Math.abs(v)));
   worst = Math.max(worst, off);
   rows++;
