@@ -228,3 +228,28 @@ func TestSettingsTail(t *testing.T) {
 		}
 	}
 }
+
+// .hub-test-result's display: block beats its [hidden]: with no result it
+// is still an empty 4px block (its margin), not gone.
+func TestHiddenTestResultKeepsItsMargin(t *testing.T) {
+	result := el(4, "span", []string{"hub-test-result"})
+	result.Hidden = true
+	d := doc(t,
+		el(1, "span", []string{"option-copy"}, 2, 4),
+		el(2, "span", []string{"option-desc"}, 3),
+		text(3, "Connects by IP."),
+		result,
+	)
+	copy, _ := Build(d.ByNID(1))
+	if len(copy.Children) != 2 {
+		t.Fatalf("children %+v", copy.Children)
+	}
+	if r := copy.Children[1]; r.Kind != Box || r.Layout.Height != 4 || len(r.Children) != 0 {
+		t.Errorf("hidden result %+v", r)
+	}
+	d.ByNID(4).Hidden = false
+	copy, _ = Build(d.ByNID(1))
+	if r := copy.Children[1]; r.Kind == Box && r.Layout.Height == 4 {
+		t.Errorf("shown result drawn as the hidden box: %+v", r)
+	}
+}

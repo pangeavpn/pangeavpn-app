@@ -179,6 +179,11 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 	}
 	l.Upper = l.Upper || inh.upper
 	inh = inherited{textAlign: l.TextAlign, upper: l.Upper}
+	if n.Hidden && l.HiddenHeight > 0 && n.CSS("display") != "none" && !l.Hidden {
+		// [hidden] loses to the rule's display: the element lays out,
+		// empty.
+		return Item{NID: n.NID, ID: n.ID, Tag: n.Tag, Kind: Box, Layout: Layout{Height: l.HiddenHeight}}, true
+	}
 	if n.Hidden || n.CSS("display") == "none" || l.Hidden {
 		return Item{}, false
 	}
