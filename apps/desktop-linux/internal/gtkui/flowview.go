@@ -168,13 +168,12 @@ func (f *flowView) newBox(l flow.Layout) (gtk.Widgetter, container, *gtk.Grid) {
 		return g, g, g
 	}
 	if l.Wrap {
-		fb := gtk.NewFlowBox()
-		fb.SetSelectionMode(gtk.SelectionNone)
-		fb.SetColumnSpacing(uint(l.Gap))
-		fb.SetRowSpacing(uint(max(l.RowGap, l.Gap)))
-		fb.SetHomogeneous(false)
-		fb.SetMaxChildrenPerLine(64)
-		return fb, flowBoxContainer{fb}, nil
+		rg := l.RowGap
+		if rg == 0 {
+			rg = l.Gap
+		}
+		b := newWrapBox(l.Gap, rg)
+		return b, b, nil
 	}
 	if l.InlineLine {
 		b := newInlineLine()
@@ -188,18 +187,6 @@ func (f *flowView) newBox(l flow.Layout) (gtk.Widgetter, container, *gtk.Grid) {
 type overlayContainer struct{ *gtk.Overlay }
 
 func (c overlayContainer) Remove(child gtk.Widgetter) { c.Overlay.RemoveOverlay(child) }
-
-// flowBoxContainer packs children straight into a FlowBox.
-type flowBoxContainer struct{ *gtk.FlowBox }
-
-func (c flowBoxContainer) Remove(child gtk.Widgetter) {
-	// FlowBox wraps each child in a FlowBoxChild; remove that.
-	if p := gtk.BaseWidget(child).Parent(); p != nil {
-		c.FlowBox.Remove(p)
-	}
-}
-
-func (c flowBoxContainer) Append(child gtk.Widgetter) { c.FlowBox.Append(child) }
 
 func (f *flowView) build(it flow.Item) *flowWidget {
 	w := &flowWidget{sig: it.Sig(), nid: it.NID, wantTop: -1}
