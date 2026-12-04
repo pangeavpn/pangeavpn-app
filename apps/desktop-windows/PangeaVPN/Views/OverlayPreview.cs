@@ -31,5 +31,32 @@ internal static class OverlayPreview
                 picker.Open(animate: false);
             }
         }
+
+        // update=available|progress: the mock announces 0.12.0 on load; macOS installs in place.
+        if (Get("update") is { } update && Find<UpdateModalView>("UpdateView") is { } updateView)
+        {
+            var installs = (Get("platform") ?? "darwin") == "darwin";
+            updateView.Show("0.0.0-preview", "0.12.0", installs ? "update.install" : "update.download");
+            if (update == "progress")
+            {
+                updateView.SetMessage(Core.Strings.T("update.downloadingPercent", "percent", 42));
+            }
+        }
+
+        if (Get("open") is "diagnostics" or "diagnosticsResult" && Find<DiagnosticsModalView>("DiagnosticsView") is { } diag)
+        {
+            diag.Show();
+            if (Get("open") == "diagnosticsResult")
+            {
+                // window.sendDiagnostics in the mock: { ok: true, reportCode: "PREV-IEW0" }.
+                diag.ShowResult(true, "PREV-IEW0");
+            }
+        }
+
+        if (Get("open") == "devices" && Find<DevicesModalView>("DevicesView") is { } devices)
+        {
+            devices.ShowLoading();
+            devices.Render(PreviewFixtures.Devices(int.TryParse(Get("devices"), out var n) ? n : 0));
+        }
     }
 }

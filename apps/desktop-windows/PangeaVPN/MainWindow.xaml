@@ -155,5 +155,8 @@
         <v:LoginView x:Name="Login" Visibility="Collapsed" />
         <!-- Overlays, in the renderer's z-order. -->
         <v:ServerPickerView x:Name="ServerPicker" />
+        <v:DevicesModalView x:Name="DevicesView" />
+        <v:DiagnosticsModalView x:Name="DiagnosticsView" />
+        <v:UpdateModalView x:Name="UpdateView" />
     </Grid>
 </Window>

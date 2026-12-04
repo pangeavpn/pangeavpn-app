@@ -240,7 +240,8 @@
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
         <Setter Property="FontSize" Value="13.6" />
-        <Setter Property="FontWeight" Value="Medium" />
+        <!-- 500: Chromium draws Segoe UI 500 with the Semibold face. -->
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
@@ -295,7 +296,8 @@
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
         <Setter Property="FontSize" Value="13.6" />
-        <Setter Property="FontWeight" Value="Medium" />
+        <!-- 500: Chromium draws Segoe UI 500 with the Semibold face. -->
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
@@ -391,6 +393,71 @@
                                 <VisualState x:Name="Disabled">
                                     <VisualState.Setters>
                                         <Setter Target="Root.Opacity" Value="0.5" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+      The modals' text fields (.diagnostics-note): padding 9px 12px, 13px,
+      a border hairline, radius 10px, the elevated surface. Focus (the
+      generic input:focus) turns the border accent with a 2px accent-glow ring.
+    -->
+    <Style x:Key="DiagnosticsNoteInput" TargetType="TextBox">
+        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{ThemeResource TextPrimary}" />
+        <Setter Property="Background" Value="{ThemeResource BgElevated}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="Height" Value="37" />
+        <Setter Property="SelectionHighlightColor" Value="{StaticResource AccentSelection}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Grid x:Name="Root">
+                        <Border x:Name="FocusRing" Margin="-2" CornerRadius="12" BorderThickness="2"
+                                BorderBrush="{StaticResource AccentGlow}" Opacity="0" />
+                        <Border x:Name="BorderElement"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}" />
+                        <ScrollViewer x:Name="ContentElement"
+                                      Margin="{TemplateBinding BorderThickness}"
+                                      Padding="{TemplateBinding Padding}"
+                                      VerticalAlignment="Center"
+                                      HorizontalScrollMode="Disabled" VerticalScrollMode="Disabled"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                                      IsTabStop="False" ZoomMode="Disabled"
+                                      AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock x:Name="PlaceholderTextContentPresenter"
+                                   Margin="{TemplateBinding BorderThickness}"
+                                   Padding="{TemplateBinding Padding}"
+                                   VerticalAlignment="Center"
+                                   Text="{TemplateBinding PlaceholderText}"
+                                   Foreground="{StaticResource Placeholder}"
+                                   IsHitTestVisible="False" />
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver" />
+                                <VisualState x:Name="Focused">
+                                    <VisualState.Setters>
+                                        <Setter Target="FocusRing.Opacity" Value="1" />
+                                        <Setter Target="BorderElement.BorderBrush" Value="{StaticResource Accent}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Opacity" Value="0.4" />
                                     </VisualState.Setters>
                                 </VisualState>
                             </VisualStateGroup>

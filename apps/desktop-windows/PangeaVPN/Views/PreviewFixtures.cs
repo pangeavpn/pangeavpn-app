@@ -128,9 +128,14 @@ internal static partial class PreviewFixtures
     /// <summary>toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" }).</summary>
     public static string FormatDate(DateTime date)
     {
-        var culture = CultureInfo.GetCultureInfo(Strings.Locale);
-        return Strings.Locale.StartsWith("en", StringComparison.Ordinal)
-            ? date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
-            : date.ToString(culture.DateTimeFormat.LongDatePattern.Replace("MMMM", "MMM").Replace("dddd, ", ""), culture);
+        if (Strings.Locale.StartsWith("en", StringComparison.Ordinal))
+        {
+            return date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+        }
+        // Intl keeps the Gregorian calendar and Latin digits ("10 سبتمبر 2026");
+        // .NET's ar culture would otherwise count in Umm al-Qura.
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo(Strings.Locale).Clone();
+        culture.DateTimeFormat.Calendar = new GregorianCalendar();
+        return date.ToString("d MMM yyyy", culture);
     }
 }

@@ -55,9 +55,54 @@ internal static class Ui
 
     public static Brush Accent => (Brush)Application.Current.Resources["Accent"];
 
+    private static string Lang => Strings.Locale.Split('-')[0];
+
+    /// <summary>
+    /// CSS's generic monospace (the fallback of "SF Mono","Fira Code",monospace
+    /// and ui-monospace stacks) as Chromium on Windows picks it from the
+    /// document's language: Consolas for en/es/fr, NSimSun for zh, Courier New
+    /// for the rest (ar, fa, ru, uk). Switches a Consolas text block to that
+    /// face and its normal line height (ascent and descent each rounded).
+    /// </summary>
+    public static TextBlock GenericMono(this TextBlock tb)
+    {
+        var (face, ascent, descent) = Lang switch
+        {
+            "en" or "es" or "fr" => ("Consolas", 0.0, 0.0),
+            "zh" => ("NSimSun", 0.859, 0.141),
+            _ => ("Courier New", 0.8325, 0.3003),
+        };
+        if (face != "Consolas")
+        {
+            tb.FontFamily = new FontFamily(face);
+            tb.LineHeight = Math.Round(ascent * tb.FontSize) + Math.Round(descent * tb.FontSize);
+        }
+        return tb;
+    }
+
+    /// <summary>
+    /// The display stack ("Sora","Space Grotesk",sans-serif) is Arial, which
+    /// Chromium does not use for Arabic script: ar and fa titles come from
+    /// Segoe UI, whose taller ascent sets the line box.
+    /// </summary>
+    public static TextBlock DisplayScript(this TextBlock tb)
+    {
+        if (Lang is "ar" or "fa")
+        {
+            tb.FontFamily = new FontFamily("Segoe UI");
+            tb.LineHeight = Math.Round(1.0791 * tb.FontSize) + Math.Round(0.251 * tb.FontSize);
+        }
+        return tb;
+    }
+
     /// <summary>The CSS text-transform: uppercase plus letter-spacing in em, with the trailing space CSS adds.</summary>
     public static TextBlock Tracked(this TextBlock tb, double em)
     {
+        // Chromium drops letter-spacing on cursive (Arabic) script.
+        if (string.IsNullOrEmpty(tb.Text) ? Lang is "ar" or "fa" : tb.Text.Any(c => c is >= '؀' and <= 'ۿ'))
+        {
+            return tb;
+        }
         tb.CharacterSpacing = (int)Math.Round(em * 1000);
         // The logical end: XAML mirrors Margin.Right to the left under RTL, as CSS does.
         var m = tb.Margin;
