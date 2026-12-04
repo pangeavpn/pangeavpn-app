@@ -20,7 +20,7 @@ func TestJSLength(t *testing.T) {
 }
 
 // Expected values are what node prints for String(n).
-func TestJSNumberToString(t *testing.T) {
+func TestJSNumberToStringFromProfiles(t *testing.T) {
 	for _, c := range []struct {
 		in   float64
 		want string
