@@ -111,5 +111,7 @@ cd daemon && go test ./desktopcore/
 
 - macOS minimum goes from 12 to 14 so the iOS app's `@Observable` stores
   can be shared.
-- Installers: the NSIS, pkg, AppImage and deb packaging is still driven by
-  electron-builder and has to be rebuilt per platform.
+- Installers: Windows is packaged natively (`node scripts/package-windows.mjs`,
+  apps/desktop-windows/installer/pangeavpn.nsi, checked by
+  scripts/verify-windows-package.mjs). The pkg, AppImage and deb packaging is
+  still driven by electron-builder and has to be rebuilt per platform.
