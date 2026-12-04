@@ -51,6 +51,7 @@ final class PresenterShell {
     let scroll = ScrollBridge()
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
+    private var keyMonitor: Any?
 
     init(session: UiSession) {
         self.session = session
@@ -76,6 +77,16 @@ final class PresenterShell {
             guard let w else { return }
             self?.session.visibility(hidden: !w.occlusionState.contains(.visible))
         })
+        // index.ts closes overlays and menus on a document keydown Escape.
+        // Fields keep their own keys; Escape is the one the page listens for.
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                if event.keyCode == 53, let self, event.window === self.window {
+                    self.session.keyDown(nil, key: "Escape")
+                }
+                return event
+            }
+        }
     }
 
     /// Carries out what index.ts did through a browser API.
@@ -125,5 +136,9 @@ final class PresenterShell {
             NotificationCenter.default.removeObserver(o)
         }
         observers.removeAll()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
     }
 }

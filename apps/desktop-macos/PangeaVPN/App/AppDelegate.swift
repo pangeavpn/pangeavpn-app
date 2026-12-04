@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let core = PangeaCore(version: version)
         self.core = core
+        DriftMapData.load(core)
         let session = UiSession(core: core)
         self.session = session
         let shell = PresenterShell(session: session)
@@ -62,14 +63,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // click=<id>,<id>…: clicked in turn after load, as the parity
+        // oracle's --eval clicks the renderer (the shell's, not sent on).
+        var preview = launch.preview
+        var clicks: [String] = []
+        if let query = preview {
+            var parts = query.split(separator: "&").map(String.init)
+            if let i = parts.firstIndex(where: { $0.hasPrefix("click=") }) {
+                let list = String(parts[i].dropFirst("click=".count))
+                clicks = (list.removingPercentEncoding ?? list).split(separator: ",").map(String.init)
+                parts.remove(at: i)
+                preview = parts.joined(separator: "&")
+            }
+        }
+
         do {
-            try session.start(preview: launch.preview, osLocale: HostService.locale())
+            try session.start(preview: preview, osLocale: HostService.locale())
         } catch {
             ShellLog.write("app: ui.start failed: \(error.localizedDescription)")
         }
 
         if launch.preview != nil {
             showPreviewWindow()
+            for (i, id) in clicks.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(i + 1)) { [weak session] in
+                    ShellLog.write("ui: preview click \(id)")
+                    session?.click(id: id)
+                }
+            }
         } else {
             // main.ts creates the window; until the Go port of it drives the
             // host, nothing will, so show a plain window rather than nothing.
