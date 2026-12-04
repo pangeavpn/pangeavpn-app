@@ -26,7 +26,7 @@
                        LineHeight="23" LineStackingStrategy="BlockLineHeight"
                        Foreground="{ThemeResource TextPrimary}" />
             <Button x:Name="ServerPickerOverlayCloseBtn" Style="{StaticResource OverlayCloseButton}"
-                    HorizontalAlignment="Right" Click="OnClose" />
+                    HorizontalAlignment="Right" />
         </Grid>
 
         <ScrollViewer x:Name="ServerPickerOverlayList" Grid.Row="1" HorizontalScrollMode="Disabled"

@@ -1,0 +1,14 @@
+{
+  "LogsSection": "#logsSection",
+  "LogsToggle": ".collapse-toggle",
+  "LogsArrow": ".collapse-arrow",
+  "LogsSectionContent": "#logsSectionContent",
+  "logs-actions": ".logs-actions",
+  "CopyDiagnosticsBtn": "#copyDiagnosticsBtn",
+  "CopyLogsBtn": "#copyLogsBtn",
+  "OpenLogsFolderBtn": "#openLogsFolderBtn",
+  "SendDiagnosticsBtn": "#sendDiagnosticsBtn",
+  "ClearLogsBtn": "#clearLogsBtn",
+  "logs": "#logs",
+  "ServerConnectBtn": "#serverConnectBtn"
+}

@@ -36,7 +36,7 @@
                 </StackPanel>
             </Border>
             <Button x:Name="DevicesModalCloseBtn" Style="{StaticResource OverlayCloseButton}" Width="32" Height="32" CornerRadius="16"
-                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,9,0" Click="OnClose" />
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,9,0" />
         </Grid>
     </Grid>
 </UserControl>

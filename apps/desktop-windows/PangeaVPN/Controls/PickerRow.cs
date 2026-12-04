@@ -18,16 +18,27 @@ namespace PangeaVPN.Controls;
 /// </summary>
 internal static class PickerRow
 {
-    public static event Action<string, string?>? Activated;
-
-    public static FrameworkElement Build(PickerRegion region)
+    /// <summary>What a list of rows reports, and how a region's disclosure is turned from outside.</summary>
+    public sealed class Hooks
     {
-        var row = Row(region.Row, region.Nodes.Count >= 2);
-        return region.Nodes.Count < 2 ? row : Wrap(region, row);
+        /// <summary>A row (node null) or one of its nodes was clicked.</summary>
+        public Action<RegionRow, PickerNode?>? Activated { get; set; }
+
+        /// <summary>The chevron was clicked: #serverPickerOverlay's .expanded decides.</summary>
+        public Action<PickerRegion>? Expand { get; set; }
+
+        /// <summary>Turns a region's disclosure, by its expand key.</summary>
+        public Dictionary<string, Action<bool>> Expanders { get; } = [];
+    }
+
+    public static FrameworkElement Build(PickerRegion region, Hooks hooks)
+    {
+        var row = Row(region.Row, region.Nodes.Count >= 2, hooks);
+        return region.Nodes.Count < 2 ? row : Wrap(region, row, hooks);
     }
 
     /// <summary>.region-row: padding 13px 12px, gap 12px, radius 11px.</summary>
-    private static Button Row(RegionRow r, bool inWrap)
+    private static Button Row(RegionRow r, bool inWrap, Hooks hooks)
     {
         var button = new Button
         {
@@ -37,6 +48,7 @@ internal static class PickerRow
             IsEnabled = !r.Disabled,
         };
         AutomationProperties.SetName(button, r.Name);
+        AutomationProperties.SetAutomationId(button, "region-row-" + r.Key);
         if (inWrap)
         {
             // .region-head .region-row: no border, no background, square.
@@ -61,7 +73,7 @@ internal static class PickerRow
         var grid = new Grid();
         var cells = new List<(FrameworkElement El, GridLength Width)>
         {
-            (Flag(r.Country, 30, 21, 2.5), GridLength.Auto),
+            (Flag(r.Country, 30, 21, 2.5, svg: r.FlagSvg), GridLength.Auto),
             (TextCell(r, r.Disabled && r.EntryBadge is not null), r.Disabled && r.EntryBadge is not null ? new GridLength(1, GridUnitType.Star) : GridLength.Auto),
         };
         var free = (FrameworkElement)new Border();
@@ -103,7 +115,7 @@ internal static class PickerRow
             grid.Children.Add(cells[i].El);
         }
         button.Content = grid;
-        button.Click += (_, _) => Activated?.Invoke(r.Key, null);
+        button.Click += (_, _) => hooks.Activated?.Invoke(r, null);
         return button;
     }
 
@@ -125,9 +137,11 @@ internal static class PickerRow
     }
 
     /// <summary>.region-flag: the flag clipped to its radius, with the 1px ring of its box-shadow.</summary>
-    public static FrameworkElement Flag(string country, double w, double h, double radius, string tag = "region-flag")
+    public static FrameworkElement Flag(string country, double w, double h, double radius, string tag = "region-flag", string? svg = null)
     {
-        var frame = new Border { Width = w, Height = h, Child = new VectorIcon { Flag = country, Width = w, Height = h }, Tag = tag };
+        // The presenter's own <svg> wins over the country code.
+        var icon = new VectorIcon { Flag = svg is null ? country : null, Markup = svg, Width = w, Height = h };
+        var frame = new Border { Width = w, Height = h, Child = icon, Tag = tag };
         frame.Loaded += (_, _) => ClipRounded(frame, (float)radius);
         var ring = new Border
         {
@@ -202,7 +216,7 @@ internal static class PickerRow
     }
 
     /// <summary>.region-wrap: the row and its chevron in .region-head, the nodes below.</summary>
-    private static FrameworkElement Wrap(PickerRegion region, Button row)
+    private static FrameworkElement Wrap(PickerRegion region, Button row, Hooks hooks)
     {
         var current = region.Row.Current;
         var wrap = new Border
@@ -249,6 +263,7 @@ internal static class PickerRow
             BorderThickness = Ui.Phys(1, 0, 0, 0),
         };
         AutomationProperties.SetName(expand, Strings.T("region.showServers", "region", region.Row.Name));
+        AutomationProperties.SetAutomationId(expand, "region-expand-" + region.Row.Key);
         Grid.SetColumn(expand, 1);
         head.Children.Add(expand);
 
@@ -262,19 +277,22 @@ internal static class PickerRow
         }.ThemeBrush(StackPanel.BorderBrushProperty, "BorderSubtle");
         foreach (var node in region.Nodes)
         {
-            nodes.Children.Add(NodeRow(region.Row.Key, node));
+            nodes.Children.Add(NodeRow(region.Row, node, hooks));
         }
 
-        expand.Click += (_, _) =>
+        void Turn(bool open)
         {
-            var open = nodes.Visibility == Visibility.Visible;
-            nodes.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+            if (open == (nodes.Visibility == Visibility.Visible))
+            {
+                return;
+            }
+            nodes.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             // transform 0.2s cubic-bezier(0.32, 0.72, 0, 1)
             var anim = new DoubleAnimationUsingKeyFrames();
             anim.KeyFrames.Add(new SplineDoubleKeyFrame
             {
                 KeyTime = TimeSpan.FromMilliseconds(200),
-                Value = open ? 0 : 180,
+                Value = open ? 180 : 0,
                 KeySpline = new KeySpline { ControlPoint1 = new Windows.Foundation.Point(0.32, 0.72), ControlPoint2 = new Windows.Foundation.Point(0, 1) },
             });
             Storyboard.SetTarget(anim, rotate);
@@ -282,6 +300,14 @@ internal static class PickerRow
             var sb = new Storyboard();
             sb.Children.Add(anim);
             sb.Begin();
+        }
+        if (region.ExpandKey is { } expandKey)
+        {
+            hooks.Expanders[expandKey] = Turn;
+        }
+        expand.Click += (_, _) =>
+        {
+            hooks.Expand?.Invoke(region);
         };
 
         var stack = new StackPanel();
@@ -293,7 +319,7 @@ internal static class PickerRow
     }
 
     /// <summary>.region-node: the node id, its Best/Pinned badge, the load pushed to the end; gap 9px.</summary>
-    private static Button NodeRow(string regionKey, PickerNode node)
+    private static Button NodeRow(RegionRow region, PickerNode node, Hooks hooks)
     {
         var grid = new Grid { ColumnSpacing = 0 };
         var id = new TextBlock
@@ -339,7 +365,9 @@ internal static class PickerRow
             Content = grid,
             Tag = "region-node",
         };
-        button.Click += (_, _) => Activated?.Invoke(regionKey, node.Id);
+        AutomationProperties.SetName(button, node.Id);
+        AutomationProperties.SetAutomationId(button, "region-node-" + node.Id);
+        button.Click += (_, _) => hooks.Activated?.Invoke(region, node);
         return button;
     }
 

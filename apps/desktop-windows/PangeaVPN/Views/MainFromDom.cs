@@ -20,11 +20,29 @@ internal static class MainFromDom
         var connect = d["serverConnectBtn"];
         var rotate = d["serverRotateBtn"];
         var multihop = d["multihopBtn"];
-        var version = Text("appVersion");
+        var disconnect = d["serverDisconnectBtn"];
         return new MainViewState
         {
             State = body?.Attr("data-state") ?? "DISCONNECTED",
             Offline = body?.Attr("data-offline") == "true",
+            StateLabel = Text("state"),
+            Headline = d["heroHeadline"]?.Children
+                .Select(n => (n.IsText ? n.Text ?? "" : n.TextContent, n.Tag == "strong"))
+                .Where(r => r.Item1.Length > 0)
+                .ToList() ?? [],
+            FactKeys = d["factSession"]?.Parent?.Parent?.Elements
+                .Select(f => f.FindClass("fact-key")?.TextContent ?? "")
+                .ToList() ?? [],
+            PqLabel = d["heroPq"]?.FindClass("hero-pq-label")?.TextContent ?? "",
+            ServerLabel = Text("heroServerLabel"),
+            PickerLabel = Text("serverPickerLabel"),
+            MultihopLabel = multihop?.Elements.FirstOrDefault(n => n.Tag == "span")?.TextContent ?? "",
+            ConnectLabel = connect?.TextContent.Trim() ?? "",
+            DisconnectLabel = disconnect?.TextContent.Trim() ?? "",
+            ThemeTitle = d["themeToggleBtn"]?.Attr("title") ?? "",
+            MenuTitle = d["menuBtn"]?.Attr("title") ?? "",
+            MultihopTitle = multihop?.Attr("title") ?? "",
+            RotateTitle = rotate?.Attr("title") ?? "",
             PostQuantum = Shown("heroPq"),
             Detail = Text("detail"),
             Session = Text("factSession"),
@@ -32,6 +50,7 @@ internal static class MainFromDom
             Up = Text("txBytes"),
             Via = Text("factVia"),
             Regions = Regions(d["regionSlots"]),
+            MultihopSlots = d["regionSlots"]?.Has("is-multihop") == true,
             MoreCount = Text("regionMoreCount"),
             MultihopVisible = multihop is { Hidden: false },
             MultihopOn = multihop?.Attr("aria-pressed") == "true",
@@ -39,7 +58,7 @@ internal static class MainFromDom
             ShowConnect = connect is { Hidden: false },
             ConnectEnabled = connect is { Disabled: false },
             Message = Text("uiMessage"),
-            Version = version.StartsWith('v') ? version[1..] : version,
+            Version = Text("appVersion"),
             ShowLogin = Shown("loginScreen"),
         };
     }
@@ -51,6 +70,8 @@ internal static class MainFromDom
             return [];
         }
         var rows = new List<RegionRow>();
+        // .region-slots.is-multihop .server-picker-overlay-item-load { display: none }
+        var multihop = slots.Has("is-multihop");
         foreach (var row in slots.Elements.Where(n => n.Has("region-row")))
         {
             rows.Add(new RegionRow(
@@ -60,17 +81,20 @@ internal static class MainFromDom
                 row.FindClass("region-sub")?.TextContent ?? "",
                 row.Attr("aria-current") == "true",
                 row.Disabled,
-                Load(row.FindClass("server-picker-overlay-item-load")),
+                multihop ? null : Load(row.FindClass("server-picker-overlay-item-load")),
                 row.FindClass("region-entry-badge")?.TextContent)
             {
                 FlagSvg = row.FindClass("region-flag")?.SvgMarkup,
+                Role = row.FindClass("region-role") is { Hidden: false } role ? role.TextContent : null,
+                EntrySlot = row.Has("region-entry-slot"),
+                Missing = row.Has("is-missing"),
             });
         }
         return rows;
     }
 
     // buildLoadIndicator: div.load-{level}[title] > span.load-bar > span.load-fill[width], span.load-pct.
-    private static LoadInfo? Load(UiNode? el)
+    internal static LoadInfo? Load(UiNode? el)
     {
         if (el is null)
         {
