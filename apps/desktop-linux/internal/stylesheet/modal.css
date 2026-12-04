@@ -13,12 +13,6 @@ window.pangea .update-overlay.visible {
   background-color: rgba(0, 0, 0, 0.55);
 }
 
-/* backdrop-filter: blur(6px): GTK has none, so while a modal shows the
- * layers beneath it blur themselves (gtkui applyBackdropBlur). */
-window.pangea .backdrop-blur-6 {
-  filter: blur(6px);
-}
-
 window.pangea scrolledwindow.update-modal {
   border-radius: 20px;
   box-shadow: 0 1px 3px @shadow_a, 0 8px 32px @shadow_b;

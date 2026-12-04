@@ -50,6 +50,8 @@ type Shell struct {
 	flow    *flowView
 	screens []*screen
 	layers  []layer // the overlay's layers in z order
+	// backdrop is the modals' blurred backdrop (nil with no blurring screen).
+	backdrop *backdrop
 
 	mapData   *mapdraw.Map
 	painter   *mapdraw.Painter
