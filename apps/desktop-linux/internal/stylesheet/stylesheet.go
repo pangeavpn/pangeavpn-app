@@ -96,7 +96,16 @@ func Tokens(t views.Theme) map[string]RGBA {
 			tk[k] = v
 		}
 	}
+	// The current tile's gradient starts at accent / 0.22 over the page;
+	// composited here so GTK interpolates between opaque stops.
+	tk["tile_current"] = Over(accent.WithAlpha(0.22), tk["bg_base"])
 	return tk
+}
+
+// Over is c composited over an opaque background.
+func Over(c, bg RGBA) RGBA {
+	mix := func(f, b float64) float64 { return f*c.A + b*(1-c.A) }
+	return RGBA{mix(c.R, bg.R), mix(c.G, bg.G), mix(c.B, bg.B), 1}
 }
 
 // CSS is the whole stylesheet for a theme.
