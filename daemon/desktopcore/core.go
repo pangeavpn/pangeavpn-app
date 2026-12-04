@@ -61,6 +61,7 @@ type Core struct {
 	stopWatch   context.CancelFunc
 	closed      bool
 	lastStatus  []byte
+	ui          *uiHost // the presenter, once ui.start ran
 	methodTable map[string]method
 
 	// bus carries the Electron IPC channels (bridge.Ch*): the main-process
@@ -98,6 +99,9 @@ func New(opts Options) *Core {
 		bus:     bridge.NewBus(),
 	}
 	c.methodTable = c.methods()
+	for name, m := range c.uiMethods() {
+		c.methodTable[name] = m
+	}
 	c.bus.Tap(func(channel string, payload json.RawMessage) { c.emit(channel, payload) })
 	c.host = host.NewRemote(func(call host.Call) { c.emitReliable("host.call", call) })
 	return c
@@ -122,6 +126,7 @@ func (c *Core) Bus() *bridge.Bus { return c.bus }
 
 // Close stops background work. Pending NextEvent calls return at timeout.
 func (c *Core) Close() {
+	c.stopUI()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
