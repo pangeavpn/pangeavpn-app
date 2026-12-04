@@ -200,7 +200,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         core.callAsync("host.event", ["kind": "app.beforeQuit"]) { _ in finish() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }
+        // MainLoop, not DispatchQueue.main: AppKit does not drain the main
+        // queue while it waits on .terminateLater, so the quit hung.
+        MainLoop.after(3) { finish() }
         return .terminateLater
     }
 

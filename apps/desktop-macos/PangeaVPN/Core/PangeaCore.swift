@@ -75,7 +75,7 @@ final class PangeaCore: @unchecked Sendable {
                 ShellLog.write("core: \(method) failed: \(e.code) \(e.message)")
             }
             if let done {
-                DispatchQueue.main.async { done(result) }
+                MainLoop.async { done(result) }
             }
         }
     }
