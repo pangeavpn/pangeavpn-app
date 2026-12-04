@@ -86,7 +86,7 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	// (100), the sign-in screen (900), loading (1000); the flow screens
 	// slot in between by theirs.
 	s.addLayers(
-		layer{1, s.main.root},
+		layer{1, s.main.outer},
 		layer{5, s.main.message},
 		layer{100, s.menu.root},
 		layer{900, s.login.root},
@@ -232,13 +232,14 @@ func (s *Shell) drawBackground(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) 
 	if s.painter == nil || !s.main.root.Visible() {
 		return
 	}
-	const size, headerBottom = 336.0, 14 + 46.0
-	stageH := float64(h) - headerBottom - 14
+	const size, headerBottom = 336.0, shellPadding + headerHeight
+	stageH := float64(h) - headerBottom - shellPadding
 	x := -44.0
 	if s.theme.RTL {
 		x = float64(w) - 336 + 44
 	}
-	s.painter.Draw(canvas{cr}, x, headerBottom+(stageH-size)/2, size, time.Now())
+	scroll := s.main.outer.VAdjustment().Value()
+	s.painter.Draw(canvas{cr}, x, headerBottom+(stageH-size)/2-scroll, size, time.Now())
 }
 
 // request carries out a shell request (focus, select, caret, clipboard).

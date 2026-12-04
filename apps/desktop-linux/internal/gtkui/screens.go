@@ -31,6 +31,9 @@ type screenSpec struct {
 	// Backdrop: a press on the root itself (not inside a child) clicks the
 	// root element, as a click on a modal's dim reaches index.ts.
 	Backdrop bool
+	// Inline: the slot flows inside another view, where Place packs it,
+	// rather than on the window's overlay.
+	Inline bool
 }
 
 var screenSpecs []screenSpec
@@ -75,7 +78,9 @@ func (s *Shell) addLayers(own ...layer) {
 			s.wireBackdrop(sc)
 		}
 		s.screens = append(s.screens, sc)
-		all = append(all, layer{spec.Z, sc.slot})
+		if !spec.Inline {
+			all = append(all, layer{spec.Z, sc.slot})
+		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].z < all[j].z })
 	for _, l := range all {
@@ -133,7 +138,7 @@ func (s *Shell) updateScreens(d *uitree.Document) {
 				s.flow.detach(r)
 				r.in = sc.slot
 			}
-			gtk.BaseWidget(w).SetVExpand(true)
+			gtk.BaseWidget(w).SetVExpand(!sc.spec.Inline)
 			sc.slot.Append(w)
 			sc.cur = w
 		}

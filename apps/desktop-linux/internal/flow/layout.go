@@ -69,6 +69,7 @@ type Layout struct {
 	// Text.
 	TextAlign Align // text-align (Start, Center, End)
 	NoWrap    bool  // white-space: nowrap; with Ellipsis, text-overflow
+	Pre       bool  // white-space: pre-wrap: the text as written, wrapped
 	Ellipsis  bool
 	Upper     bool // text-transform: uppercase
 	// StrongWeight is <strong>'s weight inside the text ("700").
@@ -168,6 +169,7 @@ func (l *Layout) merge(o Layout) {
 	l.ScrollX = l.ScrollX || o.ScrollX
 	l.Scrollbar = l.Scrollbar || o.Scrollbar
 	l.NoWrap = l.NoWrap || o.NoWrap
+	l.Pre = l.Pre || o.Pre
 	l.Ellipsis = l.Ellipsis || o.Ellipsis
 	l.Upper = l.Upper || o.Upper
 	l.Hidden = l.Hidden || o.Hidden

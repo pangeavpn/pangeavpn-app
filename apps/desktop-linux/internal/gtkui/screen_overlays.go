@@ -11,6 +11,10 @@ func init() {
 	registerScreen(screenSpec{ID: "deviceLimitScreen", Z: 950})
 	// #daemonRecoveryScreen: z-index 5000, over the modals.
 	registerScreen(screenSpec{ID: "daemonRecoveryScreen", Z: 5000})
+	// #logsSection: in the shell, below the stage.
+	registerScreen(screenSpec{ID: "logsSection", Inline: true, Place: func(s *Shell, slot *gtk.Box) {
+		s.main.root.Append(slot)
+	}})
 	// #toastContainer: z-index 9999 at the top, pointer-events: none so
 	// the UI underneath stays clickable.
 	registerScreen(screenSpec{ID: "toastContainer", Z: 9999, Place: func(_ *Shell, slot *gtk.Box) {
@@ -24,5 +28,6 @@ func init() {
 	}})
 }
 
-// headerHeight is styles.css's --header-h.
-const headerHeight = 46
+// headerHeight is styles.css's --header-h; shellPadding is .shell's
+// padding.
+const headerHeight, shellPadding = 46, 14

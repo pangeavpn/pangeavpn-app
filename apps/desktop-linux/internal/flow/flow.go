@@ -246,6 +246,13 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 			it.Kind = Text
 		}
 		it.Runs = runsOf(n)
+		if l.Pre {
+			// white-space: pre-wrap keeps the spaces and line breaks.
+			it.Runs = nil
+			if t := strings.TrimRight(n.TextContent(), "\n"); t != "" {
+				it.Runs = []Run{{Text: t}}
+			}
+		}
 		if it.Kind == Text && len(it.Runs) == 0 && l.HideEmpty {
 			return it, false
 		}
