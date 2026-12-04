@@ -102,8 +102,6 @@ func newMainView(s *Shell) *mainView {
 	v.menuBadge.AddCSSClass("menu-badge")
 	v.menuBadge.SetHAlign(gtk.AlignEnd)
 	v.menuBadge.SetVAlign(gtk.AlignStart)
-	v.menuBadge.SetMarginEnd(-2)
-	v.menuBadge.SetMarginTop(-2)
 	v.menuBadge.SetCanTarget(false)
 	v.menuBadge.SetVisible(false)
 	menuWrap.AddOverlay(v.menuBadge)

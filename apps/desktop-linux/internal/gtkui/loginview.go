@@ -253,19 +253,16 @@ func (v *loginView) drawAside(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 	cr.SetSourceRGBA(bg.R, bg.G, bg.B, 1)
 	cr.Paint()
 
-	// radial-gradient(circle, accent/0.16 1px, transparent 1.4px) 0 0 / 16px 16px
-	for y := 0.0; y < fh; y += 16 {
-		for x := 0.0; x < fw; x += 16 {
-			if p, err := cairo.NewPatternRadial(x+8, y+8, 0, x+8, y+8, 1.4); err == nil {
-				p.AddColorStopRGBA(0, accent.R, accent.G, accent.B, 0.16)
-				p.AddColorStopRGBA(1/1.4, accent.R, accent.G, accent.B, 0.16)
-				p.AddColorStopRGBA(1, accent.R, accent.G, accent.B, 0)
-				cr.SetSource(p)
-				cr.Rectangle(x+6, y+6, 4, 4)
-				cr.Fill()
-			}
+	// radial-gradient(circle, accent/0.16 1px, transparent 1.4px) 0 0 / 16px
+	// 16px: a dot in each tile's centre, about 1.2px across the fade.
+	cr.SetSourceRGBA(accent.R, accent.G, accent.B, 0.16)
+	for y := 8.0; y < fh; y += 16 {
+		for x := 8.0; x < fw; x += 16 {
+			cr.NewSubPath()
+			cr.Arc(x, y, 1.2, 0, 2*math.Pi)
 		}
 	}
+	cr.Fill()
 
 	// radial-gradient(circle at 42% 46%, accent/0.22, transparent 62%):
 	// a circle out to the farthest corner.
