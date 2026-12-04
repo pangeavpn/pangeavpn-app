@@ -75,8 +75,40 @@
                     <Button x:Name="CachedTokenBtn" Visibility="Collapsed" />
                     <Button x:Name="LoginScreenBtn" Style="{StaticResource LoginGhostButton}" />
                 </StackPanel>
+                <!-- #browserSignInPanel (.browser-signin): a centred column, gap 12px. -->
+                <StackPanel x:Name="BrowserSignInPanel" Spacing="12" Visibility="Collapsed">
+                    <!-- #browserSignInStatus: 1rem/600, primary, line-height 1.45 -->
+                    <TextBlock x:Name="BrowserSignInStatus" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                               FontFamily="{StaticResource BodyFont}" FontSize="16" FontWeight="SemiBold"
+                               LineHeight="23.2" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+                    <TextBlock x:Name="BrowserSignInPairLabel" Tag="login-note" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                               FontFamily="{StaticResource BodyFont}" FontSize="12"
+                               LineHeight="17.4" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
+                    <!-- .browser-signin-pair: padding 10px 22px, field colour, a dashed accent/0.6
+                         border, radius 12px, and a 4px accent-glow ring around it. -->
+                    <Grid x:Name="BrowserSignInPairBox" HorizontalAlignment="Center" Visibility="Collapsed">
+                        <Border Margin="-4" CornerRadius="16" BorderThickness="4" BorderBrush="{StaticResource AccentGlow}" />
+                        <Border CornerRadius="12" Background="{ThemeResource FieldBg}" Padding="23,11,23,11">
+                            <TextBlock x:Name="BrowserSignInPairCode" FontFamily="Cascadia Code, Consolas" FontSize="25.6" FontWeight="SemiBold"
+                                       CharacterSpacing="120" Margin="0,0,3.072,0" Foreground="{ThemeResource TextPrimary}" />
+                        </Border>
+                        <Rectangle x:Name="BrowserSignInPairDash" RadiusX="12" RadiusY="12" StrokeThickness="1" StrokeDashArray="3,3" />
+                    </Grid>
+                    <!-- .browser-signin-code: a stretched column, gap 10px -->
+                    <StackPanel x:Name="BrowserSignInCodeForm" Spacing="10" Visibility="Collapsed">
+                        <TextBox x:Name="BrowserSignInCodeInput" Style="{StaticResource LoginTokenInput}" MaxLength="11" />
+                        <Button x:Name="BrowserSignInCodeBtn" Style="{StaticResource LoginPrimaryButton}" />
+                    </StackPanel>
+                    <!-- .browser-signin-actions: a centred row, gap 8px; .btn-ghost pills, padding 8px 16px, 0.85rem, no border -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                        <Button x:Name="BrowserSignInEnterCodeBtn" Style="{StaticResource GhostButton}" Padding="16,0" Height="34"
+                                CornerRadius="17" BorderThickness="0" />
+                        <Button x:Name="BrowserSignInCancelBtn" Style="{StaticResource GhostButton}" Padding="16,0" Height="34"
+                                CornerRadius="17" BorderThickness="0" />
+                    </StackPanel>
+                </StackPanel>
                 <!-- .login-message: min-height 20px, 0.85rem muted -->
-                <TextBlock x:Name="LoginScreenMessage" MinHeight="20" TextAlignment="Center" TextWrapping="Wrap"
+                <TextBlock x:Name="LoginScreenMessage" TextAlignment="Center" TextWrapping="Wrap"
                            FontFamily="{StaticResource BodyFont}" FontSize="13.6"
                            Foreground="{ThemeResource TextMuted}" />
             </StackPanel>
