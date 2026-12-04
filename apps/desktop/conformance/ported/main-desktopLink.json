@@ -1,0 +1,22 @@
+{
+  "module": "src/main/desktopLink.ts",
+  "adapter": "adapters/main/desktopLink.ts",
+  "go": "daemon/desktopcore/app/desktoplink.go",
+  "goMethods": [
+    "DESKTOP_LINK_ORIGIN",
+    "DESKTOP_LINK_PATH",
+    "DESKTOP_LINK_REDEEM_ROUTE",
+    "generateDesktopLinkKeys",
+    "desktopLinkKeysFromRaw",
+    "newDesktopLinkState",
+    "buildDesktopLinkUrl",
+    "desktopLinkPairingCode",
+    "normalizeDesktopLinkCode",
+    "formatDesktopLinkCodeInput",
+    "openDesktopLinkSeal",
+    "openDesktopLinkNamesWrap"
+  ],
+  "tests": [
+    "src/main/desktopLink.test.ts"
+  ]
+}
