@@ -125,8 +125,10 @@ struct RegionRow: View {
             Spacer(minLength: 0)
             trailing(tile: false)
         }
-        .padding(.vertical, picker ? 13 : 7)
-        .padding(.horizontal, picker ? 12 : 11)
+        // The CSS border takes a pixel each side that strokeBorder does not;
+        // the head's border is its wrap's, which pads itself.
+        .padding(.vertical, (picker ? 13 : 7) + (bare ? 0 : 1))
+        .padding(.horizontal, (picker ? 12 : 11) + (bare ? 0 : 1))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 11).fill(bare ? Color.clear : (current ? look.accentGlow.over(p.bgSurface) : p.bgSurface).color))
         .overlay(
@@ -146,7 +148,10 @@ struct RegionRow: View {
             CSSText(row.findClass("region-name")?.textContent ?? "", Fonts.bodyNS(nameSize, nameWeight), nameColor.color)
                 .truncationMode(.tail)
             if let sub = row.findClass("region-sub"), sub.shown, !sub.textContent.isEmpty {
-                CSSText(sub.textContent, Fonts.monoNS(subSize), p.textSecondary.color)
+                // line-height: normal, as Chromium rounds Menlo's metrics:
+                // Text's own line ran a pixel over.
+                CSSText(sub.textContent, Fonts.monoNS(subSize), p.textSecondary.color,
+                        lineHeight: cssNormalLineHeight(Fonts.monoNS(subSize)))
                     .truncationMode(.tail)
                     .opacity(subOpacity)
                     .padding(.top, subTop)

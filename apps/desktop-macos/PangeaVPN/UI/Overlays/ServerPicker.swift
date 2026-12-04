@@ -124,6 +124,8 @@ struct PickerItem: View {
                     }
                 }
             }
+            // The 1px CSS border's room (strokeBorder takes none).
+            .padding(1)
             .background(RoundedRectangle(cornerRadius: 12).fill((current ? look.accentGlow.over(p.bgSurface) : p.bgSurface).color))
             .overlay(RoundedRectangle(cornerRadius: 12)
                 .strokeBorder((current ? look.accent : (hover ? p.textMuted : p.borderSubtle)).color, lineWidth: 1))
