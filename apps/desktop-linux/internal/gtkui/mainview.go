@@ -5,6 +5,7 @@ package gtkui
 import (
 	"fmt"
 
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
@@ -14,9 +15,15 @@ import (
 // mainView is index.html's <main class="shell">: the header, then the
 // stage, a 268px column the drift map shows through and the hero. The
 // map itself is drawn by the window's background layer.
+//
+// The shell scrolls (overflow-y: auto, no scrollbar) so the logs panel
+// can sit below the stage, which keeps a full window's height
+// (min-height: calc(100% - var(--header-h))).
 type mainView struct {
-	s    *Shell
-	root *gtk.Box
+	s     *Shell
+	root  *gtk.Box
+	outer *gtk.ScrolledWindow
+	stage *gtk.Box
 
 	version     *gtk.Label
 	themeToggle *gtk.Button
@@ -113,6 +120,7 @@ func newMainView(s *Shell) *mainView {
 	// The stage: the map column, then the hero.
 	stage := box(false, 0)
 	stage.SetVExpand(true)
+	v.stage = stage
 	mapCol := box(false, 0)
 	mapCol.SetSizeRequest(268, -1)
 	mapCol.SetCanTarget(false)
@@ -121,6 +129,23 @@ func newMainView(s *Shell) *mainView {
 	v.hero.SetHExpand(true)
 	stage.Append(v.hero)
 	v.root.Append(stage)
+
+	v.outer = gtk.NewScrolledWindow()
+	v.outer.SetPolicy(gtk.PolicyNever, gtk.PolicyExternal)
+	v.outer.SetHExpand(true)
+	v.outer.SetVExpand(true)
+	v.outer.SetChild(v.root)
+	adj := v.outer.VAdjustment()
+	adj.ConnectChanged(func() {
+		// The stage is the viewport's height less the shell's padding
+		// and the header, whatever follows it.
+		h := max(int(adj.PageSize())-2*shellPadding-headerHeight, 0)
+		if _, cur := stage.SizeRequest(); cur != h {
+			coreglib.IdleAdd(func() { stage.SetSizeRequest(-1, h) })
+		}
+	})
+	// The map is painted behind the shell: it moves with the scroll.
+	adj.ConnectValueChanged(func() { s.bg.QueueDraw() })
 
 	top := box(true, 5)
 	// As tall as its tallest item: 12 for the label, 18 with a chip.
