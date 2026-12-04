@@ -433,10 +433,8 @@ func flowName(it flow.Item) string {
 }
 
 // maxContentChars is a wrapping label's max-width-chars when it asks for
-// its unwrapped width, as a CSS max-content box does. Not -1: unset, GTK
-// guesses a narrower natural width for a long wrapping label (the device
-// limit subtitle took 321px of the 364 Chrome gave it, and wrapped a word
-// early).
+// its unwrapped width, as a CSS max-content box does (with
+// natural-wrap-mode none, which is what lets it).
 const maxContentChars = 10000
 
 // packChildren renders the children and packs them in order, moving
@@ -493,6 +491,16 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			}
 			if cw.lbl.MaxWidthChars() != want {
 				cw.lbl.SetMaxWidthChars(want)
+			}
+			// The natural width, unwrapped: inheriting the wrap mode,
+			// WORD_CHAR's natural request is its minimum, one character,
+			// whatever max-width-chars says.
+			natural := gtk.NaturalWrapInherit
+			if want == maxContentChars {
+				natural = gtk.NaturalWrapNone
+			}
+			if cw.lbl.NaturalWrapMode() != natural {
+				cw.lbl.SetNaturalWrapMode(natural)
 			}
 		}
 	}
