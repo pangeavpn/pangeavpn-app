@@ -10,15 +10,53 @@ public partial class App : Application
 
     public App()
     {
+        UiLog.Write("app: starting");
+        UnhandledException += (_, e) => UiLog.Write($"app: unhandled {e.Exception}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => UiLog.Write($"app: domain unhandled {e.ExceptionObject}");
         InitializeComponent();
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "0.0.0";
-        core = new CoreClient(version);
-        window = new MainWindow(core);
-        window.Closed += (_, _) => core.Dispose();
-        window.Activate();
+        try
+        {
+            var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "0.0.0";
+            UiLog.Write("app: loading core");
+            core = new CoreClient(version);
+            UiLog.Write("app: core loaded, opening window");
+            window = new MainWindow(core);
+            window.Closed += (_, _) => core.Dispose();
+            window.Activate();
+            UiLog.Write("app: window activated");
+        }
+        catch (Exception ex)
+        {
+            UiLog.Write($"app: launch failed {ex}");
+            throw;
+        }
+    }
+}
+
+/// <summary>Startup and crash lines, kept where a support report can pick them up.</summary>
+internal static class UiLog
+{
+    private static readonly object Gate = new();
+    private static readonly string PathName = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pangeavpn-desktop", "logs", "ui.log");
+
+    public static void Write(string line)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathName)!);
+                File.AppendAllText(PathName, $"{DateTime.UtcNow:O} {line}{Environment.NewLine}");
+            }
+        }
+        catch
+        {
+            // Logging must never take the app down.
+        }
     }
 }

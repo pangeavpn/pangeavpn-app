@@ -14,6 +14,8 @@
          the app ships as a plain exe beside a self-contained Windows App SDK. -->
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Ships its own .NET runtime, as Electron shipped Chromium: nothing to install first. -->
+    <SelfContained>true</SelfContained>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- LibraryImport's generated marshalling needs it. -->
@@ -25,7 +27,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
   </ItemGroup>
 
-  <!-- pangeacore.dll comes from `node scripts/build-core.mjs --arch <goarch>`. -->
+  <!-- pangeacore.dll comes from scripts/build-core.mjs, built for the matching arch. -->
   <PropertyGroup>
     <PangeaCoreArch Condition="'$(Platform)' == 'ARM64'">arm64</PangeaCoreArch>
     <PangeaCoreArch Condition="'$(PangeaCoreArch)' == ''">amd64</PangeaCoreArch>
