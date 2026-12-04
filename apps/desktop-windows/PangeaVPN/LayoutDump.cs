@@ -50,12 +50,16 @@ internal static class LayoutDump
         {
             if (!string.IsNullOrEmpty(fe.Name) || fe.Tag is string)
             {
-                var p = fe.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(0, 0));
+                // The bounds, not the origin: under RightToLeft an element's
+                // origin is its right edge, and the root's x runs from the
+                // right too, so mirror back to the renderer's left-based x.
+                var b = fe.TransformToVisual(root).TransformBounds(new Windows.Foundation.Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                var x = root.FlowDirection == FlowDirection.RightToLeft ? root.ActualWidth - b.Right : b.X;
                 boxes.Add(new
                 {
                     name = string.IsNullOrEmpty(fe.Name) ? (string)fe.Tag : fe.Name,
-                    x = Math.Round(p.X, 2),
-                    y = Math.Round(p.Y, 2),
+                    x = Math.Round(x, 2),
+                    y = Math.Round(b.Y, 2),
                     w = Math.Round(fe.ActualWidth, 2),
                     h = Math.Round(fe.ActualHeight, 2),
                 });
