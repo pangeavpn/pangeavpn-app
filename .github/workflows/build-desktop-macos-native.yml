@@ -167,6 +167,8 @@ jobs:
 
       - name: Start the renderer preview
         run: |
+          # The renderer imports @pangeavpn/shared-types through its built dist.
+          npm run build --workspace @pangeavpn/shared-types
           node apps/desktop/scripts/preview/serve.mjs --port=5199 > "$OUT/preview-server.log" 2>&1 &
           for i in $(seq 1 90); do
             if curl -fsS -o /dev/null "http://127.0.0.1:5199/renderer/index.html"; then

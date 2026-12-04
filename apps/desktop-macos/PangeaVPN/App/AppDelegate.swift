@@ -189,11 +189,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let core = self.core, host != nil, !terminating else { return .terminateNow }
         terminating = true
+        ShellLog.write("app: before-quit")
         host?.markQuitting()
         var replied = false
         let finish = {
             if !replied {
                 replied = true
+                ShellLog.write("app: before-quit done")
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
         }
