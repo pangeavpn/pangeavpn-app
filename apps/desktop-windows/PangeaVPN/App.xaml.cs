@@ -32,8 +32,19 @@ public partial class App : Application
             // --ui-preview=<query>: the presenter on the Go mock bridge, the
             // same query the renderer's preview server takes.
             var uiPreview = argv.FirstOrDefault(a => a.StartsWith("--ui-preview=", StringComparison.Ordinal))?["--ui-preview=".Length..];
-            ThemeManager.Initialize(preview.Light, preview.Accent);
-            Strings.Load(core, preview.Locale);
+            if (uiPreview is not null)
+            {
+                // The window is built in the language, theme and accent the
+                // presenter's first tree has.
+                presenter = new Shell.PresenterShell(core, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), uiPreview);
+                ThemeManager.Initialize(presenter.Light, presenter.Accent);
+                Strings.Load(core, presenter.Lang);
+            }
+            else
+            {
+                ThemeManager.Initialize(preview.Light, preview.Accent);
+                Strings.Load(core, preview.Locale);
+            }
             Vectors.Load(core);
             Controls.DriftMapView.Load(core);
             window = new MainWindow(core, uiPreview is null ? preview.State : new MainViewState());
@@ -43,9 +54,9 @@ public partial class App : Application
                 host?.Dispose();
                 core.Dispose();
             };
-            if (uiPreview is not null)
+            if (presenter is not null)
             {
-                presenter = new Shell.PresenterShell(core, window, uiPreview);
+                presenter.Attach(window);
             }
             else if (preview.State is null)
             {

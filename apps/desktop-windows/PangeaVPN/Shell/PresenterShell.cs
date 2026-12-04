@@ -17,10 +17,11 @@ namespace PangeaVPN.Shell;
 /// as the matching DOM event. A control named after an element id
 /// (ServerConnectBtn for #serverConnectBtn) is wired by that name alone.
 /// </summary>
-internal sealed class PresenterShell : IDisposable
+internal sealed partial class PresenterShell : IDisposable
 {
-    private readonly MainWindow window;
+    private MainWindow window = null!;
     private readonly UiSession session;
+    private readonly Queue<string> clicks = new();
     private readonly HashSet<FrameworkElement> wired = [];
     private readonly Dictionary<string, TextBox> fields = [];
     // Held: a collected DispatcherQueueTimer never fires.
@@ -34,13 +35,50 @@ internal sealed class PresenterShell : IDisposable
 
     public UiDocument Document => session.Document;
 
-    public PresenterShell(CoreClient core, MainWindow window, string? preview)
+    /// <summary>
+    /// Starts the presenter. Its first tree already says the language, the
+    /// theme and the accent, which the window is built in; <see cref="Attach"/>
+    /// then binds the window.
+    /// </summary>
+    public PresenterShell(CoreClient core, Microsoft.UI.Dispatching.DispatcherQueue ui, string? preview)
     {
-        this.window = window;
-        session = new UiSession(core, window.DispatcherQueue);
+        session = new UiSession(core, ui);
         session.Changed += OnChanged;
         core.StartEvents();
+        // click=<id>,<id>…: clicked in turn after load, as the parity
+        // oracle's --eval clicks the renderer (shell-side; not sent on).
+        if (preview is not null)
+        {
+            var parts = preview.Split('&').ToList();
+            var click = parts.FirstOrDefault(p => p.StartsWith("click=", StringComparison.Ordinal));
+            if (click is not null)
+            {
+                parts.Remove(click);
+                foreach (var id in Uri.UnescapeDataString(click["click=".Length..]).Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    clicks.Enqueue(id);
+                }
+                preview = string.Join('&', parts);
+            }
+        }
+        // initLocale runs once getLocale answers; index.html has lang="en"
+        // already, so its dir is the sign.
+        session.Start(preview, d => d.Root?.Attr("dir") is { Length: > 0 });
+    }
 
+    /// <summary>html[lang]: the locale index.ts activated.</summary>
+    public string? Lang => session.Document.Root?.Attr("lang");
+
+    /// <summary>html[data-theme="light"].</summary>
+    public bool Light => session.Document.Root?.Attr("data-theme") == "light";
+
+    /// <summary>The accent theme --accent-rgb names.</summary>
+    public string? Accent => AccentOf(session.Document.Root?.Css("--accent-rgb"));
+
+    /// <summary>Binds the window: from here every patch redraws it.</summary>
+    public void Attach(MainWindow window)
+    {
+        this.window = window;
         if (window.Content is FrameworkElement root)
         {
             settings = root.FindName("SettingsView") as Views.SettingsView;
@@ -73,24 +111,7 @@ internal sealed class PresenterShell : IDisposable
             }
         };
         window.VisibilityChanged += (_, e) => session.Visibility(!e.Visible);
-        // click=<id>,<id>…: clicked in turn after load, as the parity
-        // oracle's --eval clicks the renderer (shell-side; not sent on).
-        var clicks = new Queue<string>();
-        if (preview is not null)
-        {
-            var parts = preview.Split('&').ToList();
-            var click = parts.FirstOrDefault(p => p.StartsWith("click=", StringComparison.Ordinal));
-            if (click is not null)
-            {
-                parts.Remove(click);
-                foreach (var id in Uri.UnescapeDataString(click["click=".Length..]).Split(',', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    clicks.Enqueue(id);
-                }
-                preview = string.Join('&', parts);
-            }
-        }
-        session.Start(preview);
+        OnChanged(new UiChange([], [], []));
         if (clicks.Count > 0)
         {
             clickTimer = window.DispatcherQueue.CreateTimer();
@@ -99,8 +120,13 @@ internal sealed class PresenterShell : IDisposable
             {
                 if (clicks.TryDequeue(out var id))
                 {
-                    UiLog.Write($"ui: preview click {id} (nid {session.Document[id]?.Nid})");
-                    session.Click(id);
+                    // An id, or .class for the first element with that class.
+                    var node = id.StartsWith('.') ? session.Document.Root?.FindClass(id[1..]) : session.Document[id];
+                    UiLog.Write($"ui: preview click {id} (nid {node?.Nid})");
+                    if (node is not null)
+                    {
+                        session.Click(node);
+                    }
                 }
                 else
                 {
@@ -117,6 +143,10 @@ internal sealed class PresenterShell : IDisposable
 
     private void OnChanged(UiChange change)
     {
+        if (window is null)
+        {
+            return;
+        }
         syncing = true;
         try
         {
