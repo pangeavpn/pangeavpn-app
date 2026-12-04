@@ -51,6 +51,10 @@ env:
   GTK_A11Y: none
   LANG: C.UTF-8
   DEBIAN_FRONTEND: noninteractive
+  # The checkout belongs to another user than the container's root, so git
+  # will not read it for the VCS stamp; every go build (the app, the
+  # daemon the packages carry) goes without it.
+  GOFLAGS: -buildvcs=false
 
 jobs:
   build:
