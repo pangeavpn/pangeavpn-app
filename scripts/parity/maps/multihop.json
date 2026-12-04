@@ -1,0 +1,18 @@
+{
+  "MultihopEntryPop": "#multihopEntryPop",
+  "MultihopEntryLabel": ".multihop-entry-label",
+  "MultihopEntryChips": "#multihopEntryChips",
+  "multihop-chip[0]": ".multihop-chip[0]",
+  "multihop-chip-auto": ".multihop-chip-auto",
+  "multihop-chip-name[0]": ".multihop-chip-name[0]",
+  "multihop-chip[1]": ".multihop-chip[1]",
+  "multihop-chip-flag[0]": "~button.multihop-chip > svg.multihop-chip-flag[0]",
+  "multihop-chip-name[1]": ".multihop-chip-name[1]",
+  "multihop-chip[2]": ".multihop-chip[2]",
+  "multihop-chip[3]": ".multihop-chip[3]",
+  "multihop-chip[4]": ".multihop-chip[4]",
+  "multihop-chip-flag[3]": "~button.multihop-chip > svg.multihop-chip-flag[3]",
+  "multihop-chip-name[4]": ".multihop-chip-name[4]",
+  "multihop-chip[5]": ".multihop-chip[5]",
+  "MultihopEntryHint": "#multihopEntryHint"
+}

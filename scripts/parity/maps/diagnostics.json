@@ -1,0 +1,15 @@
+{
+  "DiagnosticsModal": "#diagnosticsModal",
+  "DiagnosticsModalCard": ".diagnostics-modal-card",
+  "DiagnosticsCloseBtn": "#diagnosticsCloseBtn",
+  "DiagnosticsTitle": "#diagnosticsTitle",
+  "DiagnosticsConfirm": "#diagnosticsConfirm",
+  "DiagnosticsBody": ".diagnostics-text[0]",
+  "DiagnosticsAnonymous": ".diagnostics-text[1]",
+  "DiagnosticsField": ".diagnostics-field",
+  "DiagnosticsNoteLabel": ".diagnostics-note-label",
+  "DiagnosticsNote": "#diagnosticsNote",
+  "DiagnosticsConfirmActions": ".diagnostics-actions",
+  "DiagnosticsCancelBtn": "#diagnosticsCancelBtn",
+  "DiagnosticsSendBtn": "#diagnosticsSendBtn"
+}
