@@ -35,11 +35,14 @@ type Main struct {
 	ServerPanel bool   // #serverPanel
 	RegionLabel string // #heroServerLabel, uppercased
 	Regions     []Region
-	Picker      Button // #serverPickerBtn
-	PickerLabel string // #serverPickerLabel
-	MoreCount   string // #regionMoreCount
-	Multihop    Button // #multihopBtn; Label is the span's text
-	Rotate      Button // #serverRotateBtn
+	// RegionsMultihop is .region-slots.is-multihop: Entry → Exit, the role
+	// tag where the load figure sat.
+	RegionsMultihop bool
+	Picker          Button // #serverPickerBtn
+	PickerLabel     string // #serverPickerLabel
+	MoreCount       string // #regionMoreCount
+	Multihop        Button // #multihopBtn; Label is the span's text
+	Rotate          Button // #serverRotateBtn
 
 	Connect    Button // #serverConnectBtn
 	Disconnect Button // #serverDisconnectBtn
@@ -69,6 +72,11 @@ type Region struct {
 	Flag       string
 	Load       *Load
 	EntryBadge string // .region-entry-badge, uppercased
+	// Role is the multihop .region-role tag (Entry, Exit), uppercased.
+	Role string
+	// EntrySlot is .region-entry-slot (a dashed border); Missing is its
+	// .is-missing (the name in the warning colour).
+	EntrySlot, Missing bool
 }
 
 // Load is buildLoadIndicator(): a percentage, its level (low/mid/high),
@@ -134,6 +142,9 @@ func MainOf(d *uitree.Document) Main {
 	m.ServerPanel = r.shown("serverPanel")
 	m.RegionLabel = Upper(r.text("heroServerLabel"))
 	m.Regions = RegionsOf(r.node("regionSlots"))
+	if slots := r.node("regionSlots"); slots != nil {
+		m.RegionsMultihop = slots.Has("is-multihop")
+	}
 	m.Picker = r.button("serverPickerBtn")
 	m.PickerLabel = r.text("serverPickerLabel")
 	m.MoreCount = r.text("regionMoreCount")
@@ -180,6 +191,11 @@ func RegionsOf(slots *uitree.Node) []Region {
 			reg.EntryBadge = Upper(n.TrimmedText())
 		}
 		reg.Load = LoadOf(row.FindClass("server-picker-overlay-item-load"))
+		if n := row.FindClass("region-role"); n != nil && !n.Hidden {
+			reg.Role = Upper(n.TrimmedText())
+		}
+		reg.EntrySlot = row.Has("region-entry-slot")
+		reg.Missing = row.Has("is-missing")
 		out = append(out, reg)
 	}
 	return out

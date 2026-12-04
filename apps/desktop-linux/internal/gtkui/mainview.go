@@ -51,6 +51,7 @@ type mainView struct {
 	server      *gtk.Box
 	regionLabel *gtk.Label
 	regions     *gtk.Grid
+	hopArrow    *gtk.Label
 	tiles       []*tile
 	picker      *gtk.Button
 	pickerIcon  *icon
@@ -181,7 +182,16 @@ func newMainView(s *Shell) *mainView {
 	v.regions.SetColumnHomogeneous(true)
 	v.regions.SetColumnSpacing(8)
 	v.regions.SetRowSpacing(8)
-	v.server.Append(v.regions)
+	// .region-slots.is-multihop::after: an accent arrow centred between the
+	// entry and exit tiles.
+	slots := gtk.NewOverlay()
+	slots.SetChild(v.regions)
+	v.hopArrow = label("→", "region-hop-arrow")
+	v.hopArrow.SetHAlign(gtk.AlignCenter)
+	v.hopArrow.SetVAlign(gtk.AlignCenter)
+	v.hopArrow.SetCanTarget(false)
+	slots.AddOverlay(v.hopArrow)
+	v.server.Append(slots)
 	actions := named(box(false, 7, "hero-server-actions"), "ServerActions")
 	pick := box(false, 10)
 	v.pickerIcon = newIcon(16, 16)
@@ -288,7 +298,7 @@ func (v *mainView) update(d *uitree.Document) {
 
 	v.server.SetVisible(m.ServerPanel)
 	setText(v.regionLabel, m.RegionLabel)
-	v.updateRegions(m.Regions)
+	v.updateRegions(m.Regions, m.RegionsMultihop)
 	applyButton(v.picker, m.Picker)
 	v.pickerIcon.set(iconOf(d.Get("serverPickerBtn")))
 	setText(v.pickerLabel, m.PickerLabel)
@@ -342,6 +352,7 @@ type tile struct {
 	pct       *gtk.Label
 	bar, fill *gtk.Box
 	badge     *gtk.Label
+	role      *gtk.Label
 	nid       int64
 }
 
@@ -383,6 +394,11 @@ func (v *mainView) newTile() *tile {
 	t.badge.SetHAlign(gtk.AlignEnd)
 	t.badge.SetVAlign(gtk.AlignStart)
 	over.AddOverlay(t.badge)
+	// .region-role: absolute, top 12 and inline-end 12, where the load sat.
+	t.role = named(label("", "region-role"), "region-role")
+	t.role.SetHAlign(gtk.AlignEnd)
+	t.role.SetVAlign(gtk.AlignStart)
+	over.AddOverlay(t.role)
 
 	t.btn = named(button(over, "region-row"), "region-row")
 	t.btn.SetHExpand(true)
@@ -390,7 +406,14 @@ func (v *mainView) newTile() *tile {
 	return t
 }
 
-func (v *mainView) updateRegions(regions []views.Region) {
+func (v *mainView) updateRegions(regions []views.Region, multihop bool) {
+	// column-gap: 22px in multihop, room for the arrow.
+	if multihop {
+		v.regions.SetColumnSpacing(22)
+	} else {
+		v.regions.SetColumnSpacing(8)
+	}
+	v.hopArrow.SetVisible(multihop && len(regions) > 1)
 	for len(v.tiles) < len(regions) {
 		t := v.newTile()
 		i := len(v.tiles)
@@ -411,7 +434,8 @@ func (v *mainView) updateRegions(regions []views.Region) {
 		t.flag.set(r.Flag)
 		setText(t.name, r.Name)
 		setText(t.sub, r.Sub)
-		t.load.SetVisible(r.Load != nil)
+		// .region-slots.is-multihop hides the load figure.
+		t.load.SetVisible(r.Load != nil && !multihop)
 		if r.Load != nil {
 			setText(t.pct, r.Load.Label)
 			t.load.SetTooltipText(r.Load.Title)
@@ -423,6 +447,10 @@ func (v *mainView) updateRegions(regions []views.Region) {
 		}
 		t.badge.SetVisible(r.EntryBadge != "")
 		setText(t.badge, r.EntryBadge)
+		t.role.SetVisible(r.Role != "")
+		setText(t.role, r.Role)
+		setClass(t.btn, "region-entry-slot", r.EntrySlot)
+		setClass(t.btn, "is-missing", r.Missing)
 	}
 	v.regions.SetVisible(len(regions) > 0)
 }
