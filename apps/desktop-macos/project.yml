@@ -22,18 +22,51 @@ targets:
       - path: PangeaVPN
     preBuildScripts:
       # libpangeacore.a is the Go control plane (daemon/desktopcore) behind a
-      # C ABI; rebuild it whenever the Go side changed.
+      # C ABI; rebuild it whenever the Go side changed. CI builds it first
+      # and sets PANGEA_CORE_PREBUILT=1.
       - name: Build pangeacore
         script: |
+          set -e
+          export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$HOME/go/bin:$PATH"
+          if [ "${PANGEA_CORE_PREBUILT:-}" = "1" ] && [ -f "$SRCROOT/Core/build/libpangeacore.a" ]; then
+            echo "pangeacore: prebuilt, skipping"
+            exit 0
+          fi
           cd "$SRCROOT/../.." && node scripts/build-core.mjs
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(SRCROOT)/Core/build/libpangeacore.a
           - $(SRCROOT)/Core/build/pangeacore.h
+    postCompileScripts:
+      # The Electron app's extraResources, at the paths the core looks for
+      # them (platform.Host.ResourcesPath is Contents/Resources): the tray
+      # templates, the per-accent Dock icons, the brand mark the renderer
+      # masked with the accent, and the daemon binary when it was built.
+      - name: Copy desktop resources
+        script: |
+          set -e
+          SRC="$SRCROOT/../desktop/build"
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          mkdir -p "$DEST/build/dock"
+          for f in PangeaVPNTemplate.png PangeaVPNTemplate@2x.png PangeaVPN_connectedTemplate.png PangeaVPN_connectedTemplate@2x.png PangeaVPN.png PangeaVPN_connected.png PangeaVPN.icns; do
+            cp "$SRC/$f" "$DEST/build/$f"
+          done
+          cp "$SRC"/dock/*.png "$DEST/build/dock/"
+          cp "$SRC/PangeaVPN.icns" "$DEST/PangeaVPN.icns"
+          cp "$SRC/PangeaVPN_linux.png" "$DEST/logo-africa.png"
+          if [ -f "$SRCROOT/../../daemon/bin/daemon" ]; then
+            mkdir -p "$DEST/daemon"
+            cp "$SRCROOT/../../daemon/bin/daemon" "$DEST/daemon/daemon"
+          fi
+        basedOnDependencyAnalysis: false
     dependencies:
       - sdk: libresolv.tbd
       - sdk: Security.framework
       - sdk: CoreFoundation.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: IOKit.framework
+      - sdk: Carbon.framework
+      - sdk: UserNotifications.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pangea.pangeavpn
@@ -43,6 +76,8 @@ targets:
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/Core/build
         OTHER_LDFLAGS: -lpangeacore
         ENABLE_HARDENED_RUNTIME: YES
+        # The build scripts read the repo outside the project folder.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         # The app itself needs no sandbox exceptions: it only reaches the hub
         # and the daemon on 127.0.0.1. The daemon stays a launchd service.
         ENABLE_APP_SANDBOX: NO
@@ -50,7 +85,14 @@ targets:
       path: Generated/PangeaVPN-Info.plist
       properties:
         CFBundleDisplayName: PangeaVPN
+        CFBundleName: PangeaVPN
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconFile: PangeaVPN
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        # No LSUIElement: Electron's app started with a Dock icon and main.ts
+        # hid it when "Show in Dock" was off (setDockVisible).
+        NSHumanReadableCopyright: Pangea
