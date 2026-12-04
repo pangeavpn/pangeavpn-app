@@ -1,0 +1,697 @@
+import AppKit
+import SwiftUI
+
+/// #settingsOverlay: the 228px rail (title, close, the section nav, the
+/// account actions) and the pane: either #settingsPane's stacked sections
+/// or whichever subpane (transport, provisioning, split tunnel) is open.
+/// It slides in from the end edge when .visible.
+struct SettingsOverlay: View {
+    let doc: UiDocument
+    let overlay: UiNode
+    @Environment(\.look) private var look
+    @State private var appeared = false
+
+    static func isOpen(_ overlay: UiNode) -> Bool { overlay.has("visible") }
+
+    var body: some View {
+        let p = look.p
+        let panes = overlay.elements.filter { $0.has("settings-pane") && $0.shown }
+        // A shown subpane replaces the section list.
+        let pane = panes.first { $0.has("settings-subpane") } ?? panes.first
+        HStack(spacing: 0) {
+            SettingsRail(doc: doc, rail: overlay.findClass("settings-rail"))
+                .frame(width: 228)
+                .frame(maxHeight: .infinity)
+                .background(p.bgSurface.color)
+                .overlay(alignment: .trailing) {
+                    Rectangle().fill(p.borderSubtle.color).frame(width: 1)
+                }
+            if let pane {
+                SettingsPane(pane: pane)
+                    .id(pane.nid)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(p.bgBase.color)
+        .opacity(appeared ? 1 : 0)
+        .offset(x: appeared ? 0 : (look.rtl ? -640 : 640))
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.25)) { appeared = true }
+        }
+    }
+}
+
+struct SettingsRail: View {
+    let doc: UiDocument
+    let rail: UiNode?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                CSSText(rail?.findClass("settings-rail-title")?.textContent ?? "", Fonts.bodyNS(16.8, .semibold),
+                        p.textPrimary.color, tracking: -0.168)
+                Spacer(minLength: 0)
+                if let close = doc["settingsOverlayCloseBtn"] {
+                    CloseButton(node: close).scaleEffect(28.0 / 32.0).frame(width: 28, height: 28)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            if let nav = doc["settingsNav"] {
+                ScrollView(.vertical) {
+                    VStack(spacing: 2) {
+                        ForEach(nav.elements.filter { $0.has("settings-nav-item") && $0.shown }, id: \.nid) { item in
+                            SettingsNavItem(item: item)
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(maxHeight: .infinity)
+            }
+
+            if let actions = doc["settingsAccountActions"], actions.shown {
+                VStack(spacing: 0) {
+                    ForEach(actions.elements.filter { $0.has("settings-action") && $0.shown }, id: \.nid) { action in
+                        SettingsAction(node: action)
+                    }
+                }
+                .padding(.top, 8)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(p.borderSubtle.color).frame(height: 1)
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 10)
+    }
+}
+
+/// .settings-nav-item: an 18px icon, the title over its current value;
+/// .is-active tints the row and the icon and value in the accent.
+struct SettingsNavItem: View {
+    let item: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let active = item.has("is-active")
+        NodeButton(item) { hover in
+            HStack(spacing: 9) {
+                NodeIcon(node: item.findClass("set-icon"), size: 18, color: (active ? look.accent : p.textMuted).color)
+                VStack(alignment: .leading, spacing: 0) {
+                    CSSText(item.findClass("set-title")?.textContent ?? "", Fonts.bodyNS(12.8, .semibold), p.textPrimary.color,
+                            lineHeight: 16, lines: 2)
+                    if let value = item.findClass("set-value"), !value.textContent.isEmpty {
+                        CSSText(value.textContent, Fonts.monoNS(10.88), (active ? look.accent : p.textSecondary).color)
+                            .truncationMode(.tail)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .background(RoundedRectangle(cornerRadius: 9).fill(active ? look.accentGlow.color : (hover ? p.bgElevated.color : .clear)))
+            .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .settings-action: a quiet row (Devices, Sign out in the danger colour,
+/// the subscription link) with an optional mono value under it.
+struct SettingsAction: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let danger = node.has("settings-action-danger")
+        NodeButton(node) { hover in
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let copy = node.findClass("settings-account-sub-copy") {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            CSSText(copy.elements.first?.textContent ?? "", Fonts.bodyNS(12.48, .semibold), p.textPrimary.color)
+                            Spacer(minLength: 0)
+                            if let value = copy.findClass("settings-action-value") {
+                                CSSText(value.textContent, Fonts.monoNS(9.6),
+                                        (value.has("account-subscription-warn") ? p.warning : p.textSecondary).color)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                    } else {
+                        let label = node.children.filter { $0.isText }.map { $0.text ?? "" }.joined()
+                        CSSText(label.isEmpty ? node.textContent : label, Fonts.bodyNS(12.48, .semibold),
+                                (danger ? p.danger : p.textPrimary).color)
+                        if let value = node.findClass("settings-action-value") {
+                            CSSText(value.textContent, Fonts.monoNS(9.6), p.textSecondary.color)
+                                .truncationMode(.tail)
+                        }
+                    }
+                }
+                if let icon = node.findClass("settings-account-sub-icon") {
+                    NodeIcon(node: icon, size: 13, color: p.textMuted.color)
+                }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(hover ? p.bgElevated.color : .clear))
+            .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .settings-pane: padding 14px 18px 24px, scrolling; the presenter's
+/// scrollTop / scrollIntoView requests move it.
+struct SettingsPane: View {
+    let pane: UiNode
+    @Environment(\.look) private var look
+    @Environment(ScrollBridge.self) private var scroll
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Color.clear.frame(height: 0).id("pane-top")
+                    ForEach(pane.elements.filter { $0.shown }, id: \.nid) { child in
+                        SettingsBlock(node: child)
+                            .id(child.id ?? child.key)
+                    }
+                }
+                .padding(EdgeInsets(top: 14, leading: 18, bottom: 24, trailing: 18))
+            }
+            .scrollIndicators(.automatic)
+            .onChange(of: scroll.serial) { _, _ in
+                if scroll.toTop {
+                    if scroll.container == pane.id {
+                        proxy.scrollTo("pane-top", anchor: .top)
+                    }
+                } else if let key = scroll.anchor {
+                    // Sections are found by id (the nav's targets) or key.
+                    let target = pane.find { $0.key == key }
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        proxy.scrollTo(target?.id ?? key, anchor: .top)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One block of a settings pane, by its class.
+struct SettingsBlock: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        content
+    }
+
+    private var content: AnyView {
+        let p = look.p
+        let n = node
+        if !n.shown || n.tag == "option" || (n.tag == "select" && n.parent?.has("select-wrap") != true) {
+            return AnyView(EmptyView())
+        }
+        if n.has("settings-section") || n.has("settings-account-bar") {
+            let bar = n.has("settings-account-bar")
+            return AnyView(
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(n.elements.filter { $0.shown }, id: \.nid) { child in
+                        SettingsBlock(node: child)
+                    }
+                }
+                .padding(bar ? EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4) : EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14).fill(p.bgSurface.color))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.borderSubtle.color, lineWidth: 1))
+            )
+        }
+        if n.has("settings-section-title") {
+            return AnyView(CSSText(n.textContent, Fonts.bodyNS(14.72, .semibold), p.textPrimary.color, tracking: -0.147)
+                .padding(.bottom, 6))
+        }
+        if n.has("settings-description") || n.has("split-pane-note") || n.has("split-live") {
+            return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textMuted.color, lineHeight: 12.8 * 1.4, lines: nil)
+                .padding(.bottom, 10))
+        }
+        if n.has("subpane-head") {
+            return AnyView(SubpaneHead(head: n))
+        }
+        if n.has("settings-picker") {
+            return AnyView(SettingsPicker(node: n))
+        }
+        if n.has("settings-toggles") || n.has("option-list") || n.has("split-controls") {
+            return AnyView(
+                VStack(alignment: .leading, spacing: n.has("option-list") ? 6 : 0) {
+                    ForEach(n.elements.filter { $0.shown }, id: \.nid) { child in
+                        SettingsBlock(node: child)
+                    }
+                }
+                .padding(.top, Self.togglesGap(n))
+            )
+        }
+        if n.has("toggle-label") {
+            return AnyView(ToggleRow(row: n))
+        }
+        if n.has("option-row") {
+            return AnyView(OptionRow(row: n))
+        }
+        if n.has("accent-swatches") {
+            return AnyView(
+                HStack(spacing: 10) {
+                    ForEach(n.elements.filter { $0.has("accent-swatch") }, id: \.nid) { s in
+                        AccentSwatch(node: s)
+                    }
+                }
+                .padding(4)
+            )
+        }
+        if n.has("region-style-options") {
+            return AnyView(
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 8)], spacing: 8) {
+                    ForEach(n.elements.filter { $0.has("region-style-option") && $0.shown }, id: \.nid) { o in
+                        RegionStyleOption(node: o)
+                    }
+                }
+                .padding(.top, 8)
+            )
+        }
+        if n.has("hub-active") {
+            return AnyView(
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill((n.findClass("hub-active-dot")?.attr("data-state") == "live" ? look.accent : p.textMuted).color)
+                        .frame(width: 7, height: 7)
+                    CSSText(n.findClass("hub-active-text")?.textContent ?? "", Fonts.bodyNS(12.48), p.textSecondary.color, lines: nil)
+                }
+                .padding(.bottom, 8)
+            )
+        }
+        if n.has("settings-field") {
+            return AnyView(SettingsField(field: n))
+        }
+        if n.has("select-wrap") {
+            if let select = n.findTag("select") {
+                return AnyView(SelectMenu(select: select))
+            }
+            return AnyView(EmptyView())
+        }
+        if n.has("region-style-label") || n.has("settings-field-label") {
+            return AnyView(CSSText(n.textContent, Fonts.bodyNS(13.6, .semibold), p.textPrimary.color)
+                .padding(.top, n.has("region-style-label") ? 14 : 0))
+        }
+        if n.tag == "ul" {
+            return AnyView(
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(n.elements.filter { $0.tag == "li" }, id: \.nid) { li in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\u{2022}").foregroundStyle(p.textMuted.color)
+                            CSSText(li.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: 12.48 * 1.4, lines: nil)
+                        }
+                    }
+                }
+                .padding(.top, 8)
+            )
+        }
+        if n.has("split-state") {
+            return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textSecondary.color, lineHeight: 12.8 * 1.4, lines: nil)
+                .padding(.bottom, 8))
+        }
+        if n.tag == "input" {
+            return AnyView(SettingsInput(node: n))
+        }
+        if n.has("settings-inline-btn") {
+            return AnyView(InlineButton(node: n))
+        }
+        if n.tag == "button" && n.has("btn-ghost") {
+            return AnyView(GhostButton(node: n, fontSize: 13.6).padding(.top, 8))
+        }
+        return AnyView(DomElement(node: n, alignment: .leading))
+    }
+}
+
+extension SettingsBlock {
+    /// .settings-picker + .settings-toggles { margin-top: 10px }
+    static func togglesGap(_ n: UiNode) -> CGFloat {
+        guard n.has("settings-toggles"), let parent = n.parent else { return 0 }
+        let hasPicker = parent.elements.contains(where: { $0.has("settings-picker") })
+        return hasPicker ? 10 : 0
+    }
+}
+
+/// .subpane-head: the round back button and the subpane's title.
+struct SubpaneHead: View {
+    let head: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        HStack(spacing: 6) {
+            if let back = head.findClass("subpane-back") {
+                NodeButton(back) { hover in
+                    NodeIcon(node: back, size: 17, color: (hover ? p.textPrimary : p.textMuted).color)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(hover ? p.bgElevated.color : .clear))
+                }
+            }
+            CSSText(head.findClass("subpane-title")?.textContent ?? "", Fonts.bodyNS(15.68, .semibold), p.textPrimary.color, tracking: -0.157)
+            Spacer(minLength: 0)
+        }
+        .padding(.bottom, 4)
+    }
+}
+
+/// .settings-picker: a field-like button with the value and a chevron.
+struct SettingsPicker: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        NodeButton(node) { hover in
+            HStack(spacing: 10) {
+                CSSText(node.findClass("settings-picker-value")?.textContent ?? "", Fonts.bodyNS(13.6), p.textPrimary.color)
+                Spacer(minLength: 0)
+                NodeIcon(node: node.findClass("settings-picker-chevron"), size: 15, color: p.textMuted.color)
+            }
+            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(p.bgBase.color))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((hover ? look.accent : p.border).color, lineWidth: 1))
+            .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .toggle-label: the copy (title, hint) and the 38x21 switch. Clicking
+/// anywhere on the row clicks the checkbox, as the <label> did.
+struct ToggleRow: View {
+    let row: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let input = row.find { $0.tag == "input" && $0.has("toggle-switch") }
+        let disabled = row.has("is-disabled") || (input?.disabled ?? false)
+        NodeButton(input, enabled: !disabled) { _ in
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    CSSText(row.findClass("toggle-title")?.textContent ?? "", Fonts.bodyNS(13.6, .semibold), p.textPrimary.color, lines: nil)
+                    if let hint = row.findClass("toggle-hint"), !hint.textContent.isEmpty {
+                        CSSText(hint.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: 12.48 * 1.4, lines: nil)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ToggleSwitch(on: input?.checked ?? false)
+            }
+            .padding(.vertical, 7)
+            .opacity(disabled ? 0.5 : 1)
+        }
+    }
+}
+
+/// .toggle-switch: a 38x21 pill; on, the accent with the knob moved 17px.
+struct ToggleSwitch: View {
+    let on: Bool
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        ZStack(alignment: .leading) {
+            Capsule().fill((on ? look.accent : p.pillBg).color)
+            Capsule().strokeBorder((on ? look.accent : p.border).color, lineWidth: 1)
+            Circle()
+                .fill((on ? look.accentText : p.textMuted).color)
+                .frame(width: 15, height: 15)
+                .offset(x: on ? 3 + 17 : 3)
+        }
+        .frame(width: 38, height: 21)
+        .animation(.easeInOut(duration: 0.18), value: on)
+    }
+}
+
+/// .option-row: a radio-like row (aria-checked) with its check, or an
+/// .option-row-toggle with a test button and a switch.
+struct OptionRow: View {
+    let row: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let checked = row.attr("aria-checked") == "true"
+        let toggle = row.find { $0.tag == "input" && $0.has("toggle-switch") }
+        let selected = checked || (toggle?.checked ?? false)
+        let target: UiNode? = row.tag == "button" ? row : toggle
+        NodeButton(target) { hover in
+            HStack(alignment: toggle == nil ? .top : .center, spacing: toggle == nil ? 10 : 12) {
+                if toggle == nil, let check = row.findClass("option-check") {
+                    NodeIcon(node: check, size: 17, color: look.accent.color)
+                        .opacity(checked ? 1 : 0)
+                        .padding(.top, 1)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        CSSText(row.findClass("option-title")?.textContent ?? "", Fonts.bodyNS(13.6, .semibold), p.textPrimary.color)
+                        if let badge = row.findClass("hub-badge"), badge.shown {
+                            CSSText(badge.textContent, Fonts.bodyNS(10.56, .semibold), look.accent.color, tracking: 0.21, uppercase: true)
+                                .padding(.vertical, 1)
+                                .padding(.horizontal, 6)
+                                .background(Capsule().fill(look.accentGlow.color))
+                        }
+                    }
+                    if let desc = row.findClass("option-desc"), !desc.textContent.isEmpty {
+                        CSSText(desc.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: 12.48 * 1.4, lines: nil)
+                            .padding(.top, 3)
+                    }
+                    if let result = row.findClass("hub-test-result"), result.shown {
+                        let state = result.attr("data-state")
+                        let color: RGBA = state == "ok" ? look.accent : (state == "fail" ? p.danger : (state == "unavailable" ? p.textSecondary : p.textMuted))
+                        CSSText(result.textContent, Fonts.bodyNS(12), color.color, lines: nil)
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let test = row.findClass("hub-test-btn"), test.shown {
+                    HubTestButton(node: test)
+                }
+                if let toggle {
+                    ToggleSwitch(on: toggle.checked ?? false)
+                        .opacity(toggle.disabled ? 0.5 : 1)
+                }
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(checked ? look.accentGlow.color : (hover ? p.bgElevated.color : p.bgSurface.color)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder((selected ? look.accent : p.borderSubtle).color, lineWidth: 1))
+            .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .hub-test-btn: a small outlined pill; the accent on hover.
+struct HubTestButton: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        NodeButton(node) { hover in
+            CSSText(node.textContent, Fonts.bodyNS(12, .semibold), (hover ? look.accent : p.textSecondary).color)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 11)
+                .overlay(Capsule().strokeBorder((hover ? look.accent : p.border).color, lineWidth: 1))
+                .opacity(node.disabled ? 0.5 : 1)
+                .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .accent-swatch: a 30px disc in its --swatch colour; pressed gets a
+/// 2px surface gap and a 2px ring of the same colour.
+struct AccentSwatch: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let color = node.css("--swatch").flatMap { RGBA.parse($0) } ?? look.accent
+        let pressed = node.attr("aria-pressed") == "true"
+        NodeButton(node) { hover in
+            Circle()
+                .fill(color.color)
+                .overlay(Circle().strokeBorder(p.border.color, lineWidth: 1))
+                .frame(width: 30, height: 30)
+                .background(
+                    Circle().fill(pressed ? color.color : .clear).frame(width: 38, height: 38)
+                        .overlay(Circle().fill(pressed ? p.bgSurface.color : .clear).frame(width: 34, height: 34))
+                )
+                .scaleEffect(hover ? 1.08 : 1)
+                .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .region-style-option: a small card with the layout's sketch and name.
+struct RegionStyleOption: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let checked = node.attr("aria-checked") == "true"
+        NodeButton(node) { hover in
+            let ink: RGBA = checked ? look.accent : (hover ? p.textPrimary : p.textSecondary)
+            VStack(spacing: 6) {
+                NodeIcon(node: node, size: 40, color: ink.color)
+                    .frame(width: 40, height: 28)
+                CSSText(node.findClass("region-style-name")?.textContent ?? "", Fonts.bodyNS(11.2, .semibold), p.textPrimary.color, align: .center)
+            }
+            .padding(EdgeInsets(top: 10, leading: 6, bottom: 8, trailing: 6))
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 10).fill(checked ? look.accentGlow.color : p.bgBase.color))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((checked ? look.accent : (hover ? p.textMuted : p.border)).color, lineWidth: 1))
+            .cssTransition(hover, 0.14)
+        }
+    }
+}
+
+/// .settings-field: a label (or a head with inline buttons), a field or
+/// select or value, and hints.
+struct SettingsField: View {
+    let field: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let inAccountBar = field.parent?.has("settings-account-bar") ?? false
+        VStack(alignment: .leading, spacing: inAccountBar ? 2 : 4) {
+            ForEach(field.elements.filter { $0.shown }, id: \.nid) { child in
+                if child.has("settings-field-head") {
+                    HStack(spacing: 6) {
+                        CSSText(child.findClass("settings-field-label")?.textContent ?? "", Fonts.bodyNS(12.48, .semibold), p.textPrimary.color)
+                        Spacer(minLength: 0)
+                        if let btns = child.findClass("settings-field-btns") {
+                            HStack(spacing: 4) {
+                                ForEach(btns.elements.filter { $0.shown && $0.tag == "button" }, id: \.nid) { b in
+                                    InlineButton(node: b)
+                                }
+                            }
+                        }
+                    }
+                } else if child.has("settings-field-label") {
+                    CSSText(child.textContent, Fonts.bodyNS(inAccountBar ? 12.48 : 13.6, .semibold), p.textPrimary.color)
+                } else if child.has("settings-field-hint") {
+                    let error = child.attr("data-tone") == "error"
+                    CSSText(child.textContent, Fonts.bodyNS(12.48), (error ? p.danger : p.textMuted).color, lineHeight: 12.48 * 1.4, lines: nil)
+                } else if child.has("settings-field-value") || child.has("settings-action-value") {
+                    CSSText(child.textContent, Fonts.monoNS(9.6),
+                            (child.has("revealed") ? p.textPrimary : p.textSecondary).color, tracking: 9.6 * 0.04, lines: child.has("revealed") ? nil : 1)
+                        .textSelection(.enabled)
+                } else if child.has("select-wrap") {
+                    if let select = child.findTag("select") {
+                        SelectMenu(select: select)
+                    }
+                } else if child.tag == "input" {
+                    SettingsInput(node: child)
+                } else if child.has("settings-inline-btn") {
+                    InlineButton(node: child)
+                } else {
+                    SettingsBlock(node: child)
+                }
+            }
+        }
+        .padding(inAccountBar ? EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10) : EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0))
+    }
+}
+
+/// .settings-field-input: 10px 14px, radius 10, on the surface. Committed
+/// with Return (change) as well as per keystroke (input).
+struct SettingsInput: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+    @Environment(UiSession.self) private var session
+
+    var body: some View {
+        let p = look.p
+        DomTextField(node: node, font: Fonts.bodyNS(node.has("split-search") ? 13.6 : 14.4), color: p.textPrimary.color,
+                     placeholderColor: RGBA(hex: 0x757575).color, alignment: .leading)
+            .onSubmit {
+                session.change(node, value: node.value ?? "")
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .background(RoundedRectangle(cornerRadius: 10).fill(p.bgSurface.color))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.border.color, lineWidth: 1))
+            .opacity(node.disabled ? 0.5 : 1)
+    }
+}
+
+/// A <select> as a menu of its options, drawn like .language-select.
+struct SelectMenu: View {
+    let select: UiNode
+    @Environment(\.look) private var look
+    @Environment(UiSession.self) private var session
+
+    var body: some View {
+        let p = look.p
+        let options = select.elements.filter { $0.tag == "option" }
+        let current = options.first { ($0.attr("value") ?? $0.textContent) == (select.value ?? "") } ?? options.first
+        Menu {
+            ForEach(options, id: \.nid) { option in
+                Button(option.textContent) {
+                    session.change(select, value: option.attr("value") ?? option.textContent)
+                }
+                .disabled(option.disabled)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                CSSText(current?.textContent ?? "", Fonts.bodyNS(13.6), p.textPrimary.color)
+                Spacer(minLength: 0)
+                if let chevron = select.parent?.findClass("select-chevron") {
+                    NodeIcon(node: chevron, size: 15, color: p.textMuted.color)
+                }
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .background(RoundedRectangle(cornerRadius: 10).fill(p.bgBase.color))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.border.color, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .disabled(select.disabled)
+    }
+}
+
+/// .settings-inline-btn: a tiny pill (Show, Copy, Get number).
+struct InlineButton: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        NodeButton(node) { hover in
+            HStack(spacing: 4) {
+                if node.findTag("svg") != nil {
+                    let copied = node.has("copied")
+                    NodeIcon(node: copied ? (node.findClass("settings-icon-done") ?? node) : node, size: 12,
+                             color: (copied ? look.accent : (hover ? p.textPrimary : p.textSecondary)).color)
+                }
+                let label = node.children.filter { $0.isText }.map { $0.text ?? "" }.joined()
+                if !label.isEmpty {
+                    CSSText(label, Fonts.bodyNS(9.92, .semibold), (hover ? p.textPrimary : p.textSecondary).color, lineHeight: 9.92 * 1.6)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(p.bgElevated.color))
+            .overlay(Capsule().strokeBorder((hover ? p.textMuted : p.border).color, lineWidth: 1))
+            .cssTransition(hover, 0.14)
+        }
+    }
+}
