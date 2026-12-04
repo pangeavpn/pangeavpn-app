@@ -2,12 +2,15 @@ package desktopcore
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/webstorage"
 )
 
 // The presenter host end to end, on the real clock with the async bridge:
@@ -83,4 +86,47 @@ func TestUIHostPreview(t *testing.T) {
 func jsonInt(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// Outside preview, the core keeps localStorage in userData: the stored theme
+// is what init() reads, and a change is on disk straight away.
+func TestUIHostKeepsLocalStorage(t *testing.T) {
+	userData := t.TempDir()
+	if err := os.WriteFile(filepath.Join(userData, webstorage.FileName), []byte(`{"pangea-vpn-theme":"light"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := New(Options{DaemonURL: "http://127.0.0.1:1", TokenPaths: []string{filepath.Join(userData, "no-token")}, UserData: userData})
+	defer c.Close()
+
+	var start struct {
+		OK     bool      `json:"ok"`
+		Result dom.Patch `json:"result"`
+	}
+	raw := c.Call("ui.start", []byte(`{"platform":"win32","osLocale":"en-US"}`))
+	if err := json.Unmarshal(raw, &start); err != nil || !start.OK {
+		t.Fatalf("ui.start: %s", raw)
+	}
+	var toggle int64
+	for _, n := range start.Result.Nodes {
+		if n.Tag == "html" && n.Attrs["data-theme"] != "light" {
+			t.Fatalf("<html data-theme=%q>, want light", n.Attrs["data-theme"])
+		}
+		if n.ID == "themeToggleBtn" {
+			toggle = n.NID
+		}
+	}
+	if r := c.Call("ui.event", []byte(`{"type":"click","nid":`+jsonInt(toggle)+`}`)); !strings.Contains(string(r), `"ok":true`) {
+		t.Fatalf("ui.event: %s", r)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(userData, webstorage.FileName))
+		if strings.Contains(string(raw), `"pangea-vpn-theme":"dark"`) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("theme not saved: %s", raw)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
