@@ -27,6 +27,18 @@ public sealed partial class DiagnosticsModalView : UserControl
         AutomationProperties.SetLabeledBy(DiagnosticsModal, DiagnosticsTitle);
     }
 
+    /// <summary>
+    /// Opened, closed and filled by the presenter (.update-overlay.visible):
+    /// its buttons only report, a click on the backdrop through <see cref="BackdropClicked"/>.
+    /// </summary>
+    public bool Driven { get; set; }
+
+    /// <summary>The backdrop was clicked (driven only): a click on the overlay element itself.</summary>
+    public event Action? BackdropClicked;
+
+    /// <summary>.visible: shown as it is.</summary>
+    public void Open() => Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
+
     /// <summary>Send was pressed with the note typed so far.</summary>
     public event Action<string>? SendRequested;
 
@@ -80,11 +92,37 @@ public sealed partial class DiagnosticsModalView : UserControl
 
     public void Hide() => Modal.Close(this);
 
-    private void OnSend(object sender, RoutedEventArgs e) => SendRequested?.Invoke(DiagnosticsNote.Text);
+    private void OnSend(object sender, RoutedEventArgs e)
+    {
+        if (!Driven)
+        {
+            SendRequested?.Invoke(DiagnosticsNote.Text);
+        }
+    }
 
-    private void OnCopyCode(object sender, RoutedEventArgs e) => CopyCodeRequested?.Invoke(DiagnosticsCode.Text);
+    private void OnCopyCode(object sender, RoutedEventArgs e)
+    {
+        if (!Driven)
+        {
+            CopyCodeRequested?.Invoke(DiagnosticsCode.Text);
+        }
+    }
 
-    private void OnClose(object sender, RoutedEventArgs e) => Hide();
+    private void OnClose(object sender, RoutedEventArgs e)
+    {
+        if (!Driven)
+        {
+            Hide();
+        }
+    }
 
-    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e) => Hide();
+    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (Driven)
+        {
+            BackdropClicked?.Invoke();
+            return;
+        }
+        Hide();
+    }
 }

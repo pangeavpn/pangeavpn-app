@@ -23,6 +23,9 @@ internal sealed partial class PresenterShell : IDisposable
     private readonly UiSession session;
     private readonly Queue<string> clicks = new();
     private readonly HashSet<FrameworkElement> wired = [];
+    // Every named element under the window, user controls' own included, by element id.
+    private readonly Dictionary<string, FrameworkElement> named = [];
+    private readonly UiActions ui;
     private readonly Dictionary<string, TextBox> fields = [];
     // Held: a collected DispatcherQueueTimer never fires.
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? clickTimer;
@@ -43,6 +46,7 @@ internal sealed partial class PresenterShell : IDisposable
     public PresenterShell(CoreClient core, Microsoft.UI.Dispatching.DispatcherQueue ui, string? preview)
     {
         session = new UiSession(core, ui);
+        this.ui = new UiActions(session);
         session.Changed += OnChanged;
         core.StartEvents();
         // click=<id>,<id>…: clicked in turn after load, as the parity
@@ -378,6 +382,7 @@ internal sealed partial class PresenterShell : IDisposable
             if (child is FrameworkElement fe && !string.IsNullOrEmpty(fe.Name) && wired.Add(fe))
             {
                 var id = IdOf(fe.Name);
+                named.TryAdd(id, fe);
                 switch (fe)
                 {
                     // Settings switches report through SettingsView.Changed; wiring
@@ -460,16 +465,47 @@ internal sealed partial class PresenterShell : IDisposable
     private void Carry(UiRequest r)
     {
         var node = session.Document.ByNid(r.Nid);
-        var target = node?.Id is { Length: > 0 } id && window.Content is FrameworkElement root
-            ? root.FindName(NameOf(id)) as Control
-            : null;
+        // The control named after the element's id, or the one a view built for it.
+        var target = (node?.Id is { Length: > 0 } id && named.TryGetValue(id, out var el) ? el as Control : null)
+            ?? ui.ControlOf(r.Nid);
         switch (r.Kind)
         {
-            case "focus":
-                target?.Focus(FocusState.Programmatic);
+            case "focus" when target is not null:
+                if (target.IsLoaded)
+                {
+                    target.Focus(FocusState.Programmatic);
+                }
+                else
+                {
+                    // Built in this very patch: focus it once it is in the tree.
+                    void Focus(object s, RoutedEventArgs e)
+                    {
+                        target.Loaded -= Focus;
+                        target.Focus(FocusState.Programmatic);
+                    }
+                    target.Loaded += Focus;
+                }
                 break;
-            case "select":
-                (target as TextBox)?.SelectAll();
+            case "scrollTop" when node?.Id is { Length: > 0 } sid && named.GetValueOrDefault(sid) is ScrollViewer scroller:
+                if (r.Data.TryGetProperty("top", out var top))
+                {
+                    scroller.ChangeView(null, top.GetDouble(), null, disableAnimation: true);
+                }
+                break;
+            case "select" when target is TextBox field:
+                if (field.IsLoaded)
+                {
+                    field.SelectAll();
+                }
+                else
+                {
+                    void Select(object s, RoutedEventArgs e)
+                    {
+                        field.Loaded -= Select;
+                        field.SelectAll();
+                    }
+                    field.Loaded += Select;
+                }
                 break;
             case "setSelectionRange" when target is TextBox box:
                 if (r.Data.TryGetProperty("start", out var s) && r.Data.TryGetProperty("end", out var en))

@@ -81,6 +81,102 @@ public sealed class DeviceItem : UserControl
         box.Child = grid;
     }
 
+    /// <summary>
+    /// The row as index.ts built it (buildDevicesModalItem or renderDeviceList),
+    /// in whatever state it is: renaming shows the field and Save and Cancel,
+    /// a removal in flight its disabled button. Each control stands for its
+    /// element.
+    /// </summary>
+    public DeviceItem(UiNode node, UiActions ui)
+    {
+        device = new DeviceRow(node.Attr("data-device-id") ?? "", "", "", false);
+        Tag = "device-item";
+        box.Padding = new Thickness(14, 10, 14, 10);
+        box.BorderThickness = new Thickness(1);
+        box.CornerRadius = new CornerRadius(10);
+        box.ThemeBrush(Border.BackgroundProperty, "BgSurface").ThemeBrush(Border.BorderBrushProperty, "Border");
+        Content = box;
+
+        var nameNode = node.FindClass("device-name");
+        var badgeNode = nameNode?.FindClass("device-current-badge");
+        var name = badgeNode is null
+            ? nameNode?.TextContent ?? ""
+            : nameNode!.Elements.FirstOrDefault(n => !n.Has("device-current-badge"))?.TextContent ?? "";
+        nameText = Ui.Text(name, 14.08, 19, "TextPrimary", weight: Microsoft.UI.Text.FontWeights.SemiBold);
+        nameText.TextTrimming = TextTrimming.CharacterEllipsis;
+        if (badgeNode is not null)
+        {
+            nameLine = new NameWithBadge(nameText, badgeNode.TextContent) { Tag = "device-name" };
+        }
+        else
+        {
+            nameText.Tag = "device-name";
+            nameLine = nameText;
+        }
+        nameLine.Visibility = nameNode is { Hidden: true } ? Visibility.Collapsed : Visibility.Visible;
+        if (node.FindClass("device-rename-input") is { } input)
+        {
+            renameInput = RenameField();
+            AutomationProperties.SetAutomationId(renameInput, "device-rename-input-" + device.Id);
+            ui.BindField(input, renameInput);
+            info.Children.Add(renameInput);
+        }
+        var date = Ui.Text(node.FindClass("device-date")?.TextContent ?? "", 12, 16, "TextMuted", tag: "device-date");
+        date.TextWrapping = TextWrapping.Wrap;
+        info.Children.Add(nameLine);
+        info.Children.Add(date);
+
+        var grid = new Grid { ColumnSpacing = 12, UseLayoutRounding = false };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(info);
+        FrameworkElement end;
+        Button PillFor(UiNode b)
+        {
+            var cls = b.Classes.FirstOrDefault(c => c.StartsWith("device-", StringComparison.Ordinal)) ?? "";
+            var pill = Pill(b.TextContent, cls, (_, _) => { });
+            AutomationProperties.SetAutomationId(pill, $"{cls}-{device.Id}-{b.TextContent}");
+            ui.BindButton(b, pill);
+            return pill;
+        }
+        if (node.FindClass("device-actions") is { } row)
+        {
+            foreach (var b in row.Elements.Where(e => e.Tag == "button"))
+            {
+                actions.Children.Add(PillFor(b));
+            }
+            end = actions;
+        }
+        else
+        {
+            var remove = node.Elements.FirstOrDefault(e => e.Tag == "button") is { } b ? PillFor(b) : new Button();
+            remove.VerticalAlignment = VerticalAlignment.Center;
+            end = remove;
+        }
+        Grid.SetColumn(end, 1);
+        grid.Children.Add(end);
+        box.Child = grid;
+    }
+
+    /// <summary>.device-rename-input: padding 4px 8px, radius 6px, field colours, 0.88rem/600.</summary>
+    private static TextBox RenameField()
+    {
+        var input = new TextBox
+        {
+            MaxLength = 40,
+            Tag = "device-rename-input",
+            Style = (Style)Application.Current.Resources["DiagnosticsNoteInput"],
+            Padding = new Thickness(8, 0, 8, 0),
+            Height = 29,
+            CornerRadius = new CornerRadius(6),
+            FontSize = 14.08,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        };
+        input.ThemeBrush(Control.BackgroundProperty, "FieldBg").ThemeBrush(Control.BorderBrushProperty, "FieldBorder");
+        AutomationProperties.SetName(input, Strings.T("devices.renameLabel"));
+        return input;
+    }
+
     /// <summary>Remove was pressed for this device.</summary>
     public event Action<string>? RemoveRequested;
 

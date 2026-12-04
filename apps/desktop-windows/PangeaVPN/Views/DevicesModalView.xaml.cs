@@ -20,6 +20,18 @@ public sealed partial class DevicesModalView : UserControl
         AutomationProperties.SetName(DevicesModalCloseBtn, Strings.T("settings.close"));
     }
 
+    /// <summary>
+    /// Opened, closed and filled by the presenter (.update-overlay.visible):
+    /// its buttons only report, a click on the backdrop through <see cref="BackdropClicked"/>.
+    /// </summary>
+    public bool Driven { get; set; }
+
+    /// <summary>The backdrop was clicked (driven only): a click on the overlay element itself.</summary>
+    public event Action? BackdropClicked;
+
+    /// <summary>.visible: shown as it is.</summary>
+    public void Open() => Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
+
     public event Action<string>? RemoveRequested;
 
     public event Action<string, string>? RenameRequested;
@@ -64,9 +76,48 @@ public sealed partial class DevicesModalView : UserControl
 
     public DeviceItem? Item(string id) => DevicesModalItems.Children.OfType<DeviceItem>().FirstOrDefault(i => i.DeviceId == id);
 
+    private string? rendered;
+
+    /// <summary>#devicesModalList as index.ts left it: the spinner, or the rows.</summary>
+    public void Render(UiNode list, UiActions ui)
+    {
+        var signature = list.Signature();
+        if (signature == rendered)
+        {
+            return;
+        }
+        rendered = signature;
+        DevicesModalItems.Children.Clear();
+        foreach (var el in list.Elements)
+        {
+            if (el.Has("device-list-loading"))
+            {
+                DevicesModalItems.Children.Add(LoadingRow());
+            }
+            else if (el.Has("device-item"))
+            {
+                DevicesModalItems.Children.Add(new DeviceItem(el, ui));
+            }
+        }
+    }
+
     public void Hide() => Modal.Close(this);
 
-    private void OnClose(object sender, RoutedEventArgs e) => Hide();
+    private void OnClose(object sender, RoutedEventArgs e)
+    {
+        if (!Driven)
+        {
+            Hide();
+        }
+    }
 
-    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e) => Hide();
+    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (Driven)
+        {
+            BackdropClicked?.Invoke();
+            return;
+        }
+        Hide();
+    }
 }

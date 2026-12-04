@@ -25,6 +25,18 @@ public sealed partial class UpdateModalView : UserControl
         AutomationProperties.SetLabeledBy(UpdateOverlay, UpdateTitle);
     }
 
+    /// <summary>
+    /// Opened, closed and filled by the presenter (.update-overlay.visible):
+    /// its buttons only report, a click on the backdrop through <see cref="BackdropClicked"/>.
+    /// </summary>
+    public bool Driven { get; set; }
+
+    /// <summary>The backdrop was clicked (driven only): a click on the overlay element itself.</summary>
+    public event Action? BackdropClicked;
+
+    /// <summary>.visible: shown as it is.</summary>
+    public void Open() => Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
+
     /// <summary>The download (or install) button was pressed.</summary>
     public event Action? DownloadRequested;
 
@@ -54,16 +66,31 @@ public sealed partial class UpdateModalView : UserControl
 
     public void Hide() => Modal.Close(this);
 
-    private void OnDownload(object sender, RoutedEventArgs e) => DownloadRequested?.Invoke();
+    private void OnDownload(object sender, RoutedEventArgs e)
+    {
+        if (!Driven)
+        {
+            DownloadRequested?.Invoke();
+        }
+    }
 
     private void OnClose(object sender, RoutedEventArgs e)
     {
+        if (Driven)
+        {
+            return;
+        }
         Hide();
         Dismissed?.Invoke();
     }
 
     private void OnBackdropTapped(object sender, TappedRoutedEventArgs e)
     {
+        if (Driven)
+        {
+            BackdropClicked?.Invoke();
+            return;
+        }
         Hide();
         Dismissed?.Invoke();
     }
