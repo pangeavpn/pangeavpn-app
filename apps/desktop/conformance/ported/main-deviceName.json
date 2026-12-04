@@ -1,0 +1,30 @@
+{
+  "module": "src/main/deviceName.ts",
+  "adapter": "adapters/main/deviceName.ts",
+  "go": "daemon/desktopcore/app/devicename.go",
+  "goMethods": [
+    "NAME_MAX",
+    "RENAME_NEEDS_ACCOUNT_NUMBER",
+    "NAME_KEY_UNREADABLE",
+    "RENAME_NEEDS_NAMES_KEY",
+    "normalizeAccountNumber",
+    "numberWrapKey",
+    "isAppToken",
+    "wrapKeyFor",
+    "newNameKey",
+    "sealValue",
+    "openValue",
+    "wrapNameKey",
+    "unwrapNameKey",
+    "sealName",
+    "openName",
+    "checkDeviceName",
+    "displayName",
+    "shownDevices",
+    "sealRename",
+    "renameDevice"
+  ],
+  "tests": [
+    "src/main/deviceName.test.ts"
+  ]
+}
