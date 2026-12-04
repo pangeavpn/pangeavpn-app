@@ -57,6 +57,21 @@ internal static class Ui
 
     private static string Lang => Strings.Locale.Split('-')[0];
 
+    /// <summary>CSS's ch: the advance of "0" in the text block's own font.</summary>
+    public static double Ch(TextBlock like)
+    {
+        var zero = new TextBlock
+        {
+            Text = "0",
+            FontFamily = like.FontFamily,
+            FontSize = like.FontSize,
+            FontWeight = like.FontWeight,
+            UseLayoutRounding = false,
+        };
+        zero.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return zero.DesiredSize.Width;
+    }
+
     /// <summary>
     /// CSS's generic monospace (the fallback of "SF Mono","Fira Code",monospace
     /// and ui-monospace stacks) as Chromium on Windows picks it from the
@@ -83,15 +98,39 @@ internal static class Ui
     /// <summary>
     /// The display stack ("Sora","Space Grotesk",sans-serif) is Arial, which
     /// Chromium does not use for Arabic script: ar and fa titles come from
-    /// Segoe UI, whose taller ascent sets the line box.
+    /// Segoe UI, whose taller ascent sets the line box (when the line height
+    /// is CSS's normal), and whose 600 is its Semibold face where Arial's is Bold.
     /// </summary>
-    public static TextBlock DisplayScript(this TextBlock tb)
+    public static TextBlock DisplayScript(this TextBlock tb, int cssWeight = 700, bool normalLine = true)
     {
         if (Lang is "ar" or "fa")
         {
             tb.FontFamily = new FontFamily("Segoe UI");
-            tb.LineHeight = Math.Round(1.0791 * tb.FontSize) + Math.Round(0.251 * tb.FontSize);
+            tb.FontWeight = cssWeight >= 700 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.SemiBold;
+            if (normalLine)
+            {
+                tb.LineHeight = Math.Round(1.0791 * tb.FontSize) + Math.Round(0.251 * tb.FontSize);
+            }
         }
+        return tb;
+    }
+
+    /// <summary>
+    /// CSS min-height on a text block: a TextBlock reports its text's height
+    /// whatever MinHeight says, so the shortfall goes into its bottom padding.
+    /// </summary>
+    public static TextBlock MinBlockHeight(this TextBlock tb, double minHeight)
+    {
+        tb.Padding = new Thickness(tb.Padding.Left, tb.Padding.Top, tb.Padding.Right, minHeight);
+        tb.SizeChanged += (_, _) =>
+        {
+            var content = tb.ActualHeight - tb.Padding.Bottom;
+            var pad = Math.Max(0, minHeight - content);
+            if (Math.Abs(pad - tb.Padding.Bottom) > 0.01)
+            {
+                tb.Padding = new Thickness(tb.Padding.Left, tb.Padding.Top, tb.Padding.Right, pad);
+            }
+        };
         return tb;
     }
 

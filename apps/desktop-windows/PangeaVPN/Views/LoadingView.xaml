@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #loadingScreen: over everything until the service answers.
+  A centred column (gap 20px): the brand (1.5rem/600 display face,
+  -0.02em), the spinner and the progress line (0.85rem, muted). The later
+  .spinner rule wins over .loading-spinner, so the spinner is the plain
+  14px one with a 2px ring.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.LoadingView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    Visibility="Collapsed">
+
+    <Grid x:Name="LoadingScreen" Background="{ThemeResource BgBase}">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="Slide" />
+        </Grid.RenderTransform>
+        <StackPanel Tag="loading-content" Spacing="20" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="False">
+            <TextBlock x:Name="LoadingBrand" Tag="loading-brand" HorizontalAlignment="Center"
+                       FontFamily="{StaticResource DisplayFont}" FontSize="24" FontWeight="Bold" CharacterSpacing="-20"
+                       LineHeight="28" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+            <c:Spinner x:Name="LoadingSpinner" Tag="loading-spinner" HorizontalAlignment="Center" />
+            <TextBlock x:Name="LoadingMessage" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource BodyFont}" FontSize="13.6"
+                       LineHeight="18" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

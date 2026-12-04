@@ -107,7 +107,7 @@ public sealed class ToastHost : UserControl
             };
             // border-radius: 999px is half the pill's height.
             pill.SizeChanged += (_, e) => pill.CornerRadius = new CornerRadius(e.NewSize.Height / 2);
-            var shadow = new BoxShadow { OffsetY = 4, Blur = 24, ShadowOpacity = 0.28, Tint = color, KnockoutRadius = 19 };
+            var shadow = new BoxShadow { OffsetY = 4, Blur = 24, ShadowOpacity = 0.28, Tint = color, KnockoutRadius = 19, ShapeRadius = 19 };
             Element = new Grid
             {
                 Tag = "toast",

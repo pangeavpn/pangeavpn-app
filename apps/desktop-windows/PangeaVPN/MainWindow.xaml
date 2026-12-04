@@ -159,6 +159,8 @@
         <v:DevicesModalView x:Name="DevicesView" />
         <v:DiagnosticsModalView x:Name="DiagnosticsView" />
         <v:UpdateModalView x:Name="UpdateView" />
+        <v:LoadingView x:Name="LoadingView" />
+        <v:DaemonRecoveryView x:Name="DaemonRecoveryView" />
         <c:ToastHost x:Name="ToastContainer" VerticalAlignment="Top" />
     </Grid>
 </Window>

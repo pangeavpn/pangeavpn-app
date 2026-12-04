@@ -349,6 +349,77 @@
         </Setter>
     </Style>
 
+    <!--
+      .daemon-recovery-button: at least 164x44, padding 11px 20px, radius 12px,
+      the accent with 0.88rem/700 accent text. Hover: the hover accent and a
+      1px lift over 150ms. Disabled (working): 0.75 opacity, the spinner shown.
+    -->
+    <Style x:Key="RecoveryButton" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource Accent}" />
+        <Setter Property="Foreground" Value="{StaticResource AccentText}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="20,11" />
+        <Setter Property="MinWidth" Value="164" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
+        <Setter Property="FontSize" Value="14.08" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter
+                        x:Name="ContentPresenter"
+                        Background="{TemplateBinding Background}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}"
+                        Foreground="{TemplateBinding Foreground}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="Center"
+                        Content="{TemplateBinding Content}"
+                        AutomationProperties.AccessibilityView="Raw">
+                        <ContentPresenter.RenderTransform>
+                            <TranslateTransform x:Name="Lift" />
+                        </ContentPresenter.RenderTransform>
+                        <ContentPresenter.BackgroundTransition>
+                            <BrushTransition Duration="0:0:0.15" />
+                        </ContentPresenter.BackgroundTransition>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition GeneratedDuration="0:0:0.15">
+                                        <VisualTransition.GeneratedEasingFunction>
+                                            <CubicEase EasingMode="EaseOut" />
+                                        </VisualTransition.GeneratedEasingFunction>
+                                    </VisualTransition>
+                                </VisualStateGroup.Transitions>
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="ContentPresenter.Background" Value="{StaticResource AccentHover}" />
+                                        <Setter Target="Lift.Y" Value="-1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="ContentPresenter.Background" Value="{StaticResource AccentHover}" />
+                                        <Setter Target="Lift.Y" Value="-1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="ContentPresenter.Opacity" Value="0.75" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </ContentPresenter>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- .btn-ghost: the quiet pill (padding 10px 14px, 0.85rem/500, a transparent 1px border). -->
     <Style x:Key="GhostButton" TargetType="Button">
         <Setter Property="Background" Value="{ThemeResource BtnGhostBg}" />
