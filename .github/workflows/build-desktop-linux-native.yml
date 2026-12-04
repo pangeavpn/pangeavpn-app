@@ -168,6 +168,9 @@ jobs:
             recovery=daemon=down
             signin-browser=auth=0&login=browser
             expired=state=DISCONNECTED&sub=expired
+            device-limit=auth=0&login=limit&click=loginTokenInput=ABCD-EFGH-JKMN-PQRS,loginScreenBtn
+            diagnostics=state=CONNECTED&click=menuBtn,menuSettingsBtn,settingsSendDiagnosticsBtn
+            diagnostics-result=state=CONNECTED&click=menuBtn,menuSettingsBtn,settingsSendDiagnosticsBtn,diagnosticsSendBtn
         run: |
           node apps/desktop/scripts/preview/serve.mjs --port=5199 > serve.log 2>&1 &
           for i in $(seq 90); do curl -sf http://127.0.0.1:5199/ > /dev/null && break; sleep 1; done
