@@ -193,6 +193,20 @@ public sealed class BoxShadow : UserControl
     /// <summary>var(--accent-glow): the accent at 0.15, or 0.10 in the light theme, times ShadowOpacity.</summary>
     public bool AccentGlow { get => (bool)GetValue(AccentGlowProperty); set => SetValue(AccentGlowProperty, value); }
 
+    public static readonly DependencyProperty TintProperty = Register(nameof(Tint), Color.FromArgb(0, 0, 0, 0));
+
+    /// <summary>A fixed shadow colour (a toast's red or green); when opaque it replaces the accent or black.</summary>
+    public Color Tint { get => (Color)GetValue(TintProperty); set => SetValue(TintProperty, value); }
+
+    public static readonly DependencyProperty KnockoutRadiusProperty = Register(nameof(KnockoutRadius), -1.0);
+
+    /// <summary>
+    /// CSS paints an outer shadow only outside the border box. Behind an opaque
+    /// box that doesn't show; behind a see-through one (a toast) it does, so
+    /// with a radius of 0 or more the box's own rounded area is left clear.
+    /// </summary>
+    public double KnockoutRadius { get => (double)GetValue(KnockoutRadiusProperty); set => SetValue(KnockoutRadiusProperty, value); }
+
     private static DependencyProperty Register(string name, object value) =>
         DependencyProperty.Register(name, value.GetType(), typeof(BoxShadow),
             new PropertyMetadata(value, (d, _) => ((BoxShadow)d).layer.Repaint()));
@@ -202,8 +216,27 @@ public sealed class BoxShadow : UserControl
         var e = Extent;
         double x0 = e - Spread, y0 = e + OffsetY - Spread, x1 = w - e + Spread, y1 = h - e + OffsetY + Spread;
         double blur = Blur, opacity = ShadowOpacity * (AccentGlow ? (ThemeManager.IsLight ? 0.10 : 0.15) : 1);
-        var color = UseAccent ? ThemeManager.AccentColor : Colors.Black;
-        return (x, y) => PaintLayer.Px.Of(color, opacity * PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur));
+        var color = Tint.A > 0 ? Tint : UseAccent ? ThemeManager.AccentColor : Colors.Black;
+        var r = KnockoutRadius;
+        if (r < 0)
+        {
+            return (x, y) => PaintLayer.Px.Of(color, opacity * PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur));
+        }
+        // The box itself: e..w-e by e..h-e, rounded by r; outside() is 0 inside, 1 a pixel out.
+        double bx0 = e, by0 = e, bx1 = w - e, by1 = h - e;
+        r = Math.Min(r, Math.Min(bx1 - bx0, by1 - by0) / 2);
+        double Outside(double x, double y)
+        {
+            var dx = Math.Max(Math.Max(bx0 + r - x, x - (bx1 - r)), 0);
+            var dy = Math.Max(Math.Max(by0 + r - y, y - (by1 - r)), 0);
+            var d = Math.Sqrt(dx * dx + dy * dy) - r;
+            if (dx == 0 && dy == 0)
+            {
+                d = Math.Max(Math.Max(bx0 - x, x - bx1), Math.Max(by0 - y, y - by1));
+            }
+            return Math.Clamp(d + 0.5, 0, 1);
+        }
+        return (x, y) => PaintLayer.Px.Of(color, opacity * Outside(x, y) * PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur));
     }
 
     private static class Colors

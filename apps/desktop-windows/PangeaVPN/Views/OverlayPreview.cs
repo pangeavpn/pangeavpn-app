@@ -53,6 +53,13 @@ internal static class OverlayPreview
             }
         }
 
+        // toast=success: Check for Updates when current; toast=error: five clicks on the version.
+        if (Get("toast") is { } toast && Find<Controls.ToastHost>("ToastContainer") is { } toasts)
+        {
+            toasts.Show(Core.Strings.T(toast == "success" ? "update.onLatest" : "verbose.on"),
+                toast == "success" ? 4000 : 5000, toast == "success");
+        }
+
         if (Get("open") == "devices" && Find<DevicesModalView>("DevicesView") is { } devices)
         {
             devices.ShowLoading();
