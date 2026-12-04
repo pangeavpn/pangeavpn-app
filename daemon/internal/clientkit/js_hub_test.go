@@ -1,7 +1,9 @@
 package clientkit
 
 import (
+	"encoding/hex"
 	"math"
+	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -24,7 +26,7 @@ func TestJSTruthy(t *testing.T) {
 }
 
 func TestJSStringLength(t *testing.T) {
-	for s, want := range map[string]int{"": 0, "abc": 3, "é": 1, "€": 1, "😀": 2, "a😀b": 4} {
+	for s, want := range map[string]int{"": 0, "abc": 3, "\u00e9": 1, "\u20ac": 1, "\U0001f600": 2, "a\U0001f600b": 4} {
 		if got := JSStringLength(s); got != want {
 			t.Errorf("JSStringLength(%q) = %d, want %d", s, got, want)
 		}
@@ -34,15 +36,15 @@ func TestJSStringLength(t *testing.T) {
 // Expected values are what node's "".toLowerCase() returns.
 func TestJSToLowerCase(t *testing.T) {
 	for in, want := range map[string]string{
-		"Relay-A.Example.COM": "relay-a.example.com",
-		"İstanbul":            "i̇stanbul",
-		"K":                   "k", // Kelvin sign lowercases to ASCII k
-		"ΟΔΟΣ":                "οδος",
-		"ΟΔΟΣ.":               "οδος.",
-		"ΟΔΟΣ ΣΑ":             "οδος σα",
-		"Σ":                   "σ",
-		"AΣ'B":                "aσ'b",
-		"ÀÉÎ":                 "àéî",
+		"Relay-A.Example.COM":                   "relay-a.example.com",
+		"\u0130stanbul":                         "i\u0307stanbul",
+		"\u212a":                                "k", // Kelvin sign lowercases to ASCII k
+		"\u039f\u0394\u039f\u03a3":              "\u03bf\u03b4\u03bf\u03c2",
+		"\u039f\u0394\u039f\u03a3.":             "\u03bf\u03b4\u03bf\u03c2.",
+		"\u039f\u0394\u039f\u03a3 \u03a3\u0391": "\u03bf\u03b4\u03bf\u03c2 \u03c3\u03b1",
+		"\u03a3":                                "\u03c3",
+		"A\u03a3'B":                             "a\u03c3'b",
+		"\u00c0\u00c9\u00ce":                    "\u00e0\u00e9\u00ee",
 	} {
 		if got := JSToLowerCase(in); got != want {
 			t.Errorf("JSToLowerCase(%q) = %q, want %q", in, got, want)
@@ -139,5 +141,73 @@ func TestJSDateParse(t *testing.T) {
 				t.Errorf("%s: JSDateParse(%q) = %v, want %v", zone.loc, v.in, got, v.want)
 			}
 		}
+	}
+}
+
+// Expected values are node's Buffer.from(s, "base64").
+func TestJSBufferFromBase64(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"", ""},
+		{"Q", ""},
+		{"QQ", "41"},
+		{"QQ==QUJD", "41"},
+		{"Q Q", "41"},
+		{"QUJD\nRA", "41424344"},
+		{"-_-_", "fbffbf"},
+		{"\u0141\u0141\u0141\u0141", "000000"},
+		{"QUJD=QUJD", "414243"},
+		{"QR==", "41"},
+		{"*Q*U*J*D*", "414243"},
+	} {
+		if got := hex.EncodeToString(JSBufferFromBase64(c.in)); got != c.want {
+			t.Errorf("JSBufferFromBase64(%q) = %s, want %s", c.in, got, c.want)
+		}
+	}
+}
+
+// Expected values are node's Buffer#toString("utf8").
+func TestJSDecodeUTF8(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"e28241", "\ufffdA"},
+		{"f09f98eda080", "\ufffd\ufffd\ufffd\ufffd"},
+		{"eda080", "\ufffd\ufffd\ufffd"},
+		{"c0af", "\ufffd\ufffd"},
+		{"efbbbf42", "\ufeffB"},
+		{"f4908080", "\ufffd\ufffd\ufffd\ufffd"},
+		{"e0a080", "\u0800"},
+		{"e09f80", "\ufffd\ufffd\ufffd"},
+		{"f0908080", "\U00010000"},
+		{"41ff42", "A\ufffdB"},
+		{"c2", "\ufffd"},
+	} {
+		b, _ := hex.DecodeString(c.in)
+		if got := JSDecodeUTF8(b); got != c.want {
+			t.Errorf("JSDecodeUTF8(%s) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestJSParseJSON(t *testing.T) {
+	v, err := JSParseJSON(` {"a":1,"a":[1e400,-0,"\uD83D\uDE00\uD800"],"__proto__":null} `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := v.(map[string]any)
+	arr := obj["a"].([]any)
+	if !math.IsInf(arr[0].(float64), 1) || !math.Signbit(arr[1].(float64)) || arr[2] != "\U0001F600\ufffd" {
+		t.Fatalf("parsed %#v", v)
+	}
+	if _, ok := obj["__proto__"]; !ok {
+		t.Fatal("__proto__ is an ordinary key")
+	}
+	for _, bad := range []string{"", "{}x", "[1,]", "{,}", "01", "1.", ".5", "+1", "NaN", "\ufeff{}", "\u00a0{}", `"\x41"`, "\"a\tb\"", `{"a" 1}`} {
+		if _, err := JSParseJSON(bad); err == nil {
+			t.Errorf("JSParseJSON(%q) must fail", bad)
+		}
+	}
+	// node parses a million levels of nesting; so must this, without recursion.
+	deep := strings.Repeat("[", 1_000_000) + strings.Repeat("]", 1_000_000)
+	if _, err := JSParseJSON(deep); err != nil {
+		t.Fatal(err)
 	}
 }
