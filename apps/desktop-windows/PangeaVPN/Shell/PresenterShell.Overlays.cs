@@ -25,6 +25,7 @@ internal sealed partial class PresenterShell
     private bool? updateShown;
     private bool? diagnosticsShown;
     private bool? devicesShown;
+    private ToastHost? toasts;
 
     private void BindOverlays(FrameworkElement root)
     {
@@ -57,6 +58,16 @@ internal sealed partial class PresenterShell
             devicesView.Driven = true;
             devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
+        toasts = root.FindName("ToastContainer") as ToastHost;
+        if (toasts is not null)
+        {
+            toasts.Driven = true;
+            toasts.Placed += (nid, box) => session.Geometry(new Dictionary<long, UiGeometry>
+            {
+                [nid] = new(box.Top, box.Bottom, box.Left, box.Right),
+            });
+            toasts.PointerMovedOver += at => session.PointerMove(at.X, at.Y);
+        }
         if (entryPop is not null)
         {
             entryPop.Driven = true;
@@ -77,6 +88,10 @@ internal sealed partial class PresenterShell
         SyncPicker(d);
         SyncEntryPop(d);
         SyncModals(d);
+        if (toasts is not null && d["toastContainer"] is { } container)
+        {
+            toasts.Sync(container);
+        }
     }
 
     /// <summary>Shows or hides a view as its element's state flips, once per flip.</summary>

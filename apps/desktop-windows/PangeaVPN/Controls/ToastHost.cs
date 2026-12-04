@@ -28,6 +28,7 @@ public sealed class ToastHost : UserControl
     };
 
     private readonly List<Toast> toasts = [];
+    private readonly Dictionary<long, Toast> byNid = [];
     private UIElement? pointerSource;
 
     public ToastHost()
@@ -41,6 +42,61 @@ public sealed class ToastHost : UserControl
             pointerSource?.AddHandler(PointerMovedEvent, new PointerEventHandler(OnPointerMoved), true);
         };
         Unloaded += (_, _) => pointerSource?.RemoveHandler(PointerMovedEvent, new PointerEventHandler(OnPointerMoved));
+    }
+
+    /// <summary>
+    /// Shown, dismissed and removed by the presenter (#toastContainer's .toast
+    /// children, .toast-out on the way out): the host only animates, and
+    /// reports where each toast is and where the pointer moves, which
+    /// index.ts hit-tests to dismiss a toast the pointer rests on.
+    /// </summary>
+    public bool Driven { get; set; }
+
+    /// <summary>The pointer moved while toasts show (driven only), in the window's content coordinates.</summary>
+    public event Action<Windows.Foundation.Point>? PointerMovedOver;
+
+    /// <summary>A toast was laid out (driven only): its element's nid and its box.</summary>
+    public event Action<long, Windows.Foundation.Rect>? Placed;
+
+    /// <summary>The toasts of #toastContainer: new ones drop in, .toast-out ones rise out, removed ones go.</summary>
+    public void Sync(Core.UiNode container)
+    {
+        var present = new HashSet<long>();
+        foreach (var n in container.Elements.Where(e => e.Has("toast")))
+        {
+            present.Add(n.Nid);
+            if (!byNid.TryGetValue(n.Nid, out var toast))
+            {
+                toast = new Toast(this, n.TextContent, n.Has("toast-success"));
+                byNid[n.Nid] = toast;
+                toasts.Add(toast);
+                stack.Children.Add(toast.Element);
+                var nid = n.Nid;
+                toast.Element.SizeChanged += (_, _) => Report(nid, toast);
+                toast.Enter(null);
+            }
+            if (n.Has("toast-out"))
+            {
+                toast.Dismiss();
+            }
+        }
+        foreach (var (nid, toast) in byNid.ToList())
+        {
+            if (!present.Contains(nid))
+            {
+                byNid.Remove(nid);
+                Remove(toast);
+            }
+        }
+    }
+
+    private void Report(long nid, Toast toast)
+    {
+        if (XamlRoot?.Content is UIElement root && toast.Pill.ActualWidth > 0)
+        {
+            Placed?.Invoke(nid, toast.Pill.TransformToVisual(root).TransformBounds(
+                new Windows.Foundation.Rect(0, 0, toast.Pill.ActualWidth, toast.Pill.ActualHeight)));
+        }
     }
 
     /// <summary>showToast(message, durationMs, success).</summary>
@@ -65,6 +121,11 @@ public sealed class ToastHost : UserControl
             return;
         }
         var at = e.GetCurrentPoint(root).Position;
+        if (Driven)
+        {
+            PointerMovedOver?.Invoke(at);
+            return;
+        }
         foreach (var toast in toasts.ToArray())
         {
             toast.Track(at, root);
@@ -116,6 +177,7 @@ public sealed class ToastHost : UserControl
                 RenderTransform = drop,
                 Children = { shadow, pill },
             };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(text, "toast");
             autoTimer = host.DispatcherQueue.CreateTimer();
             autoTimer.IsRepeating = false;
             autoTimer.Tick += (_, _) => Dismiss();
@@ -127,14 +189,19 @@ public sealed class ToastHost : UserControl
 
         public Grid Element { get; }
 
-        /// <summary>toast-in: opacity 0 → 1 and translateY(-20px) → 0, 0.35s ease.</summary>
-        public void Enter(int durationMs)
+        public Border Pill => pill;
+
+        /// <summary>toast-in: opacity 0 → 1 and translateY(-20px) → 0, 0.35s ease. Null: no timer of its own.</summary>
+        public void Enter(int? durationMs)
         {
             Motion.Play(null,
                 Motion.Tween(Element, "Opacity", 1, 350, Motion.Ease, from: 0),
                 Motion.Tween(drop, "Y", 0, 350, Motion.Ease, from: -20));
-            autoTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
-            autoTimer.Start();
+            if (durationMs is { } ms)
+            {
+                autoTimer.Interval = TimeSpan.FromMilliseconds(ms);
+                autoTimer.Start();
+            }
         }
 
         public void Track(Windows.Foundation.Point at, UIElement root)

@@ -24,7 +24,11 @@ internal static class LayoutDump
         }
         var file = arg["--dump-layout=".Length..];
         timer = window.DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(2500);
+        // A preview's click=a,b,… runs one click every 700ms first.
+        var preview = args.FirstOrDefault(a => a.StartsWith("--preview=", StringComparison.Ordinal) || a.StartsWith("--ui-preview=", StringComparison.Ordinal)) ?? "";
+        var click = preview.Split('&').FirstOrDefault(p => p.StartsWith("click=", StringComparison.Ordinal) || p.Contains("preview=click=", StringComparison.Ordinal));
+        var clicks = click is null ? 0 : click[(click.IndexOf("click=", StringComparison.Ordinal) + 6)..].Split(',', StringSplitOptions.RemoveEmptyEntries).Length;
+        timer.Interval = TimeSpan.FromMilliseconds(2500 + 700 * clicks);
         timer.IsRepeating = false;
         timer.Tick += (_, _) =>
         {
