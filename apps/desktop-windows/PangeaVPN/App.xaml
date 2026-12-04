@@ -11,6 +11,7 @@
                 <ResourceDictionary Source="Theme/Styles.xaml" />
                 <ResourceDictionary Source="Theme/LoginStyles.xaml" />
                 <ResourceDictionary Source="Theme/SettingsStyles.xaml" />
+                <ResourceDictionary Source="Theme/OverlayStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

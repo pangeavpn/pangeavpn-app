@@ -80,6 +80,34 @@
     serverId: live ? "us-east-1" : undefined
   });
 
+  // ?devices=<n> lists that many devices on the account, this one first.
+  const deviceNames = ["Swift Fox", "Calm Owl", "Iron Stag", "Pale Wren", "Bold Hawk"];
+  const devices = deviceNames.slice(0, Number(q.get("devices") || 0)).map((friendlyName, i) => ({
+    id: `dev-${i + 1}`,
+    friendlyName,
+    createdAt: `2026-0${9 - i}-1${i}T12:00:00Z`,
+    status: "active",
+    isCurrentDevice: i === 0
+  }));
+  // ?logs=1 fills the debug log pane.
+  const logs =
+    q.get("logs") === "1"
+      ? [
+          ["info", "daemon", "service started (pid 4120)"],
+          ["info", "hub", "provisioned via directIp in 182ms"],
+          ["warn", "transport", "reality handshake slow (1.9s), keeping it"],
+          ["info", "wireguard", "tunnel up on utun4, mtu 1280"],
+          ["error", "dns", "resolver 10.64.0.1 timed out, retrying"],
+          ["info", "killswitch", "armed: 3 rules installed"]
+        ].map(([level, source, msg], i) => ({ ts: Date.UTC(2026, 10, 6, 9, 41, i * 7), level, source, msg }))
+      : [];
+  // ?update=available announces a release on load; ?update=progress also reports a download under way.
+  const update = q.get("update");
+  const events = {
+    onUpdateAvailable: (cb) => update && setTimeout(() => cb({ version: "0.12.0" }), 400),
+    onUpdateProgress: (cb) => update === "progress" && setTimeout(() => cb({ percent: 42, phase: "downloading" }), 900)
+  };
+
   const hubMethods = { directIp: true, reality: true, shadowsocks: true, fronted: true, normal: true };
   // ?daemon=down fails every status poll; ?daemon=setup also reports a Mac account outside the group.
   const daemon = q.get("daemon");
@@ -89,9 +117,11 @@
     needsAccountSetup: daemon === "setup",
     getAppVersion: "0.0.0-preview",
     getConfig: { profiles: [] },
-    getLogs: [],
+    getLogs: (since) => logs.filter((e) => e.ts >= (since || 0)),
     login: () => {
       if (loginScenario === "fail") return { authenticated: false, user: null, error: "INVALID_ACCOUNT_NUMBER" };
+      // ?login=limit: the account already has its maximum number of devices.
+      if (loginScenario === "limit") return { authenticated: false, user: null, error: "DEVICE_LIMIT_REACHED" };
       authenticated = true;
       return { authenticated: true, user: { email: "", name: "" } };
     },
@@ -124,7 +154,7 @@
     getGamingMode: false,
     getAccountNumber: () => (browserSignIn ? { kind: "browser" } : { kind: "number", value: "ABCD-EFGH-JKMN-PQRS" }),
     getRememberedAccountNumber: null,
-    listDevices: [],
+    listDevices: devices,
     getIsPackaged: false,
     getDoh: true
   };
@@ -136,7 +166,12 @@
       {
         get(_target, method) {
           if (typeof method !== "string" || method === "then") return undefined;
-          if (method.startsWith("on")) return () => () => {};
+          if (method.startsWith("on")) {
+            return (cb) => {
+              if (api === "autoUpdater") events[method]?.(cb);
+              return () => {};
+            };
+          }
           return async (...args) => {
             calls.push({ api, method, args });
             const answer = answers[method];
