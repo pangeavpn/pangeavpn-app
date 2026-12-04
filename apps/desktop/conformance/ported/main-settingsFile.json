@@ -1,0 +1,12 @@
+{
+  "module": "src/main/settingsFile.ts",
+  "adapter": "adapters/main/settingsFile.ts",
+  "go": "daemon/desktopcore/store/settingsfile.go",
+  "goMethods": [
+    "readSettings",
+    "writeSettings"
+  ],
+  "tests": [
+    "src/main/settingsFile.test.ts"
+  ]
+}
