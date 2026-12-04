@@ -22,6 +22,9 @@ public sealed record RegionRow(
 {
     /// <summary>The flag as the presenter drew it (an &lt;svg&gt; element); wins over <see cref="Country"/>.</summary>
     public string? FlagSvg { get; init; }
+
+    /// <summary>The element's key in the presenter's tree, which a click is sent back to.</summary>
+    public string? DomKey { get; init; }
 }
 
 /// <summary>buildLoadIndicator(): a clamped, rounded percentage and its level.</summary>
@@ -48,6 +51,7 @@ public sealed class RegionTile : Button
         Template = BareTemplate();
         Tag = "region-row";
         AutomationProperties.SetName(this, row.Name);
+        AutomationProperties.SetAutomationId(this, "region-tile-" + row.Key);
 
         // .region-row: padding 12px, radius 14px, surface over a subtle hairline.
         card.Padding = new Thickness(12);

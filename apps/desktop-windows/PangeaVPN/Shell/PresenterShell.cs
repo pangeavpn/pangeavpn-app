@@ -100,6 +100,7 @@ internal sealed partial class PresenterShell : IDisposable
                     }
                 };
             }
+            BindOverlays(root);
             root.Loaded += (_, _) => Wire(root);
             root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: false);
         }
@@ -181,6 +182,7 @@ internal sealed partial class PresenterShell : IDisposable
         window.Render(Views.MainFromDom.Build(d));
         SyncMenu(d);
         SyncSettings(d);
+        SyncOverlays(d);
         if (window.Content is FrameworkElement content && content.FindName("Login") is FrameworkElement login)
         {
             // The sign-in screen's moving parts; the rest is static text.

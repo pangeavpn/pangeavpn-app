@@ -70,7 +70,7 @@ internal static class MainFromDom
     }
 
     // buildLoadIndicator: div.load-{level}[title] > span.load-bar > span.load-fill[width], span.load-pct.
-    private static LoadInfo? Load(UiNode? el)
+    internal static LoadInfo? Load(UiNode? el)
     {
         if (el is null)
         {

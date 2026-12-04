@@ -17,6 +17,7 @@ public sealed partial class MultihopPopoverView : UserControl
 {
     private FrameworkElement? anchor;
     private UIElement? pointerSource;
+    private IReadOnlyList<EntryChip> chipsShown = [];
 
     public MultihopPopoverView()
     {
@@ -27,8 +28,20 @@ public sealed partial class MultihopPopoverView : UserControl
         AutomationProperties.SetName(MultihopEntryChips, Strings.T("multihop.entry"));
     }
 
+    /// <summary>
+    /// Opened and closed by the presenter (#multihopEntryPop[hidden]): chips,
+    /// presses outside and Escape only report.
+    /// </summary>
+    public bool Driven { get; set; }
+
     /// <summary>A chip was chosen: the entry region's key, or null for Auto.</summary>
     public event Action<string?>? EntryChosen;
+
+    /// <summary>A chip was clicked (driven only).</summary>
+    public event Action<EntryChip>? ChipClicked;
+
+    /// <summary>The pointer went down outside the popover and its anchor (driven only).</summary>
+    public event Action? OutsidePressed;
 
     public event Action? Closed;
 
@@ -37,6 +50,13 @@ public sealed partial class MultihopPopoverView : UserControl
     /// <summary>renderMultihopControls: the chips and the hint (empty hides it).</summary>
     public void Render(IReadOnlyList<EntryChip> chips, string hint)
     {
+        MultihopEntryHint.Text = hint;
+        MultihopEntryHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
+        if (chips.SequenceEqual(chipsShown))
+        {
+            return;
+        }
+        chipsShown = chips;
         MultihopEntryChips.Children.Clear();
         foreach (var chip in chips)
         {
@@ -51,7 +71,7 @@ public sealed partial class MultihopPopoverView : UserControl
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
         if (chip.Country is { } country)
         {
-            content.Children.Add(PickerRow.Flag(country, 20, 14, 2, "multihop-chip-flag"));
+            content.Children.Add(PickerRow.Flag(country, 20, 14, 2, "multihop-chip-flag", chip.FlagSvg));
         }
         else
         {
@@ -101,7 +121,16 @@ public sealed partial class MultihopPopoverView : UserControl
             ToolTipService.SetToolTip(button, title);
         }
         AutomationProperties.SetName(button, chip.Name);
-        button.Click += (_, _) => EntryChosen?.Invoke(chip.Country is null ? null : chip.Key);
+        AutomationProperties.SetAutomationId(button, "multihop-chip-" + (chip.Country is null ? "auto" : chip.Name));
+        button.Click += (_, _) =>
+        {
+            if (Driven)
+            {
+                ChipClicked?.Invoke(chip);
+                return;
+            }
+            EntryChosen?.Invoke(chip.Country is null ? null : chip.Key);
+        };
         return button;
     }
 
@@ -157,13 +186,19 @@ public sealed partial class MultihopPopoverView : UserControl
     {
         if (!Hits(MultihopEntryPop, e) && !Hits(anchor, e))
         {
+            if (Driven)
+            {
+                OutsidePressed?.Invoke();
+                return;
+            }
             Close();
         }
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Escape)
+        // Driven: the window sends Escape to the presenter, which closes it.
+        if (!Driven && e.Key == Windows.System.VirtualKey.Escape)
         {
             e.Handled = true;
             Close();
