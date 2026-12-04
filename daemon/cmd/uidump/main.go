@@ -2,7 +2,9 @@
 // an indented outline (tag#id.classes [attrs] "text"), for building and
 // checking native views against what the presenter sends.
 //
-//	go run ./cmd/uidump 'state=CONNECTED' [subtree-id] [settle-ms]
+//	go run ./cmd/uidump 'state=CONNECTED' [subtree-id] [settle-ms] [click-id,…]
+//
+// Clicks go to the elements in turn, 500ms apart, before the settle wait.
 package main
 
 import (
@@ -38,6 +40,32 @@ func main() {
 	if err := json.Unmarshal(c.Call("ui.start", args), &start); err != nil || !start.OK {
 		fmt.Fprintf(os.Stderr, "ui.start failed: %s\n", start.Error)
 		os.Exit(1)
+	}
+	if len(os.Args) > 4 {
+		ids := map[string]int64{}
+		for _, n := range start.Result.Nodes {
+			if n.ID != "" {
+				ids[n.ID] = n.NID
+			}
+		}
+		for _, id := range strings.Split(os.Args[4], ",") {
+			time.Sleep(500 * time.Millisecond)
+			nid, ok := ids[id]
+			if !ok {
+				// Built after start: look it up in a fresh snapshot.
+				var s struct {
+					Result dom.Patch `json:"result"`
+				}
+				_ = json.Unmarshal(c.Call("ui.snapshot", nil), &s)
+				for _, n := range s.Result.Nodes {
+					if n.ID == id {
+						nid = n.NID
+					}
+				}
+			}
+			ev, _ := json.Marshal(map[string]any{"type": "click", "nid": nid})
+			fmt.Fprintf(os.Stderr, "click %s (nid %d): %s\n", id, nid, c.Call("ui.event", ev))
+		}
 	}
 	time.Sleep(time.Duration(settle) * time.Millisecond)
 	var snap struct {

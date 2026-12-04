@@ -10,6 +10,12 @@ namespace PangeaVPN;
 /// </summary>
 internal sealed record Preview(MainViewState? State, bool Light, string? Accent, string? Locale)
 {
+    /// <summary>The query, for views that set themselves up from it (open=settings|menu, section=, pane=).</summary>
+    public IReadOnlyDictionary<string, string> Query { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The running preview, or null outside --preview.</summary>
+    public static Preview? Current { get; private set; }
+
     public static Preview FromArgs(string[] args)
     {
         var arg = args.FirstOrDefault(a => a.StartsWith("--preview", StringComparison.Ordinal));
@@ -36,7 +42,7 @@ internal sealed record Preview(MainViewState? State, bool Light, string? Accent,
             new("us-east", "US", "New Jersey", "us-east-1", true, false, new LoadInfo(20, "low", "20%", "Load 20%"), null),
             new("eu-west", "GB", "London", "2 servers · auto", false, false, new LoadInfo(10, "low", "10%", "Load 10%"), null),
         };
-        return new Preview(new MainViewState
+        return Current = new Preview(new MainViewState
         {
             State = state,
             PostQuantum = live,
@@ -52,6 +58,6 @@ internal sealed record Preview(MainViewState? State, bool Light, string? Accent,
             ShowLogin = login,
             ShowConnect = state is not ("CONNECTED" or "CONNECTING"),
             Message = live ? "Connected." : "",
-        }, q.GetValueOrDefault("theme") == "light", q.GetValueOrDefault("accent"), q.GetValueOrDefault("lang"));
+        }, q.GetValueOrDefault("theme") == "light", q.GetValueOrDefault("accent"), q.GetValueOrDefault("lang")) { Query = q };
     }
 }
