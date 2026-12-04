@@ -1,0 +1,12 @@
+{
+  "module": "src/shared/wireguardEndpoint.ts",
+  "adapter": "adapters/shared/wireguardEndpoint.ts",
+  "go": "daemon/internal/clientkit/profile/wireguard_endpoint.go",
+  "goMethods": [
+    "parseNodeWireGuardEndpoint",
+    "directWireGuardEndpoint"
+  ],
+  "tests": [
+    "src/shared/wireguardEndpoint.test.ts"
+  ]
+}
