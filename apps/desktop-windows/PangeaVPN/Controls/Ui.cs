@@ -154,9 +154,23 @@ internal static class Ui
     /// <summary>The CSS text-transform: uppercase plus letter-spacing in em, with the trailing space CSS adds.</summary>
     public static TextBlock Tracked(this TextBlock tb, double em)
     {
-        // Chromium drops letter-spacing on cursive (Arabic) script.
+        // Chromium drops letter-spacing on cursive (Arabic) script, all but
+        // the spaces': those runs keep it.
         if (string.IsNullOrEmpty(tb.Text) ? Cursive : tb.Text.Any(c => c is >= '؀' and <= 'ۿ'))
         {
+            if (tb.Text.Contains(' '))
+            {
+                var spacing = (int)Math.Round(em * 1000);
+                var text = tb.Text;
+                tb.Inlines.Clear();
+                foreach (var part in System.Text.RegularExpressions.Regex.Split(text, "( +)"))
+                {
+                    if (part.Length > 0)
+                    {
+                        tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = part, CharacterSpacing = part[0] == ' ' ? spacing : 0 });
+                    }
+                }
+            }
             return tb;
         }
         tb.CharacterSpacing = (int)Math.Round(em * 1000);
