@@ -39,12 +39,31 @@ function run(cmd, args, env = {}) {
   }
 }
 
+// A cgo build needs a C compiler for the target arch, not the host's: on an
+// arm64 machine the amd64 gcc cannot build an arm64 DLL, and the reverse.
+// CC wins when set; otherwise the llvm-mingw or mingw-w64 cross compiler
+// for the target is used if it is on PATH.
+function windowsCC(goarch) {
+  if (process.env.CC) return process.env.CC;
+  const candidates =
+    goarch === "arm64"
+      ? ["aarch64-w64-mingw32-clang", "aarch64-w64-mingw32-gcc"]
+      : ["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-clang", "gcc"];
+  for (const cc of candidates) {
+    const probe = spawnSync(cc, ["--version"], { stdio: "ignore", shell: false });
+    if (!probe.error && probe.status === 0) return cc;
+  }
+  console.error(`no C compiler for windows/${goarch}: install llvm-mingw or set CC`);
+  process.exit(1);
+}
+
 if (process.platform === "win32") {
   const outDir = path.join(rootDir, "apps", "desktop-windows", "native", arch);
   fs.mkdirSync(outDir, { recursive: true });
   run("go", ["build", ...tags, "-buildmode=c-shared", "-trimpath", "-o", path.join(outDir, "pangeacore.dll"), pkg], {
     GOOS: "windows",
-    GOARCH: arch
+    GOARCH: arch,
+    CC: windowsCC(arch)
   });
   console.log(`built ${path.join(outDir, "pangeacore.dll")}`);
 } else if (process.platform === "darwin") {
