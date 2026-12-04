@@ -504,6 +504,18 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			}
 		}
 	}
+	if w.sw != nil && l.Scroll {
+		// An empty overflow-y: auto box is 0px tall; GTK's scroller
+		// otherwise keeps its scrollbar's minimum height (the device
+		// limit screen's empty list took 54px).
+		vp := gtk.PolicyAutomatic
+		if len(it.Children) == 0 {
+			vp = gtk.PolicyNever
+		}
+		if hp, cur := w.sw.Policy(); cur != vp {
+			w.sw.SetPolicy(hp, vp)
+		}
+	}
 	if slices.Equal(nids, w.kids) {
 		return
 	}
