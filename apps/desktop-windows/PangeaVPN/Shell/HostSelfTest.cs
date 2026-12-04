@@ -54,6 +54,7 @@ internal static class HostSelfTest
                 ("fileIcon", JsonSerializer.Serialize(new[] { Environment.ProcessPath!, "normal" })),
                 ("readShortcutLink", JsonSerializer.Serialize(new[] { lnk })),
                 ("locale", "[]"),
+                ("installSecurityGuards", "[]"),
                 ("destroyTray", "[]"),
             };
             foreach (var (method, json) in steps)
