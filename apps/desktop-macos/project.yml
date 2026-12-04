@@ -1,0 +1,56 @@
+name: PangeaVPNMac
+
+options:
+  deploymentTarget:
+    # 14 for @Observable, so the iOS app's stores can be shared as-is. The
+    # Electron app supports 12; see docs/native-desktop.md (open decisions).
+    macOS: "14.0"
+  developmentLanguage: en
+  knownRegions: [en, es, fr, ru, uk, zh-Hans, ar, fa, Base]
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  PangeaVPN:
+    type: application
+    platform: macOS
+    sources:
+      - path: PangeaVPN
+    preBuildScripts:
+      # libpangeacore.a is the Go control plane (daemon/desktopcore) behind a
+      # C ABI; rebuild it whenever the Go side changed.
+      - name: Build pangeacore
+        script: |
+          cd "$SRCROOT/../.." && node scripts/build-core.mjs
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Core/build/libpangeacore.a
+          - $(SRCROOT)/Core/build/pangeacore.h
+    dependencies:
+      - sdk: libresolv.tbd
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pangea.pangeavpn
+        PRODUCT_NAME: PangeaVPN
+        SWIFT_OBJC_BRIDGING_HEADER: PangeaVPN/Core/PangeaCore-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Core/build
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/Core/build
+        OTHER_LDFLAGS: -lpangeacore
+        ENABLE_HARDENED_RUNTIME: YES
+        # The app itself needs no sandbox exceptions: it only reaches the hub
+        # and the daemon on 127.0.0.1. The daemon stays a launchd service.
+        ENABLE_APP_SANDBOX: NO
+    info:
+      path: Generated/PangeaVPN-Info.plist
+      properties:
+        CFBundleDisplayName: PangeaVPN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
