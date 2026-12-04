@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>PangeaVPN</RootNamespace>
+    <AssemblyName>PangeaVPN</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <!-- Unpackaged: the NSIS installer keeps installing the daemon service, so
+         the app ships as a plain exe beside a self-contained Windows App SDK. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- LibraryImport's generated marshalling needs it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
+  </ItemGroup>
+
+  <!-- pangeacore.dll comes from `node scripts/build-core.mjs --arch <goarch>`. -->
+  <PropertyGroup>
+    <PangeaCoreArch Condition="'$(Platform)' == 'ARM64'">arm64</PangeaCoreArch>
+    <PangeaCoreArch Condition="'$(PangeaCoreArch)' == ''">amd64</PangeaCoreArch>
+    <PangeaCoreDll>$(MSBuildThisFileDirectory)..\native\$(PangeaCoreArch)\pangeacore.dll</PangeaCoreDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(PangeaCoreDll)" Link="pangeacore.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(PangeaCoreDll)')" />
+  </ItemGroup>
+  <Target Name="RequirePangeaCore" BeforeTargets="Build" Condition="!Exists('$(PangeaCoreDll)')">
+    <Error Text="$(PangeaCoreDll) is missing. Run: node scripts/build-core.mjs --arch $(PangeaCoreArch)" />
+  </Target>
+
+</Project>
