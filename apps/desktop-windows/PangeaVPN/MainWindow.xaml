@@ -154,6 +154,7 @@
         <!-- #loginScreen covers the shell until the user is signed in. -->
         <v:HeaderMenu x:Name="HeaderMenu" />
         <v:LoginView x:Name="Login" Visibility="Collapsed" />
+        <v:DeviceLimitView x:Name="DeviceLimitView" />
         <!-- Overlays, in the renderer's z-order: settings covers the main
              view's popovers, and the modals settings opens sit above it. -->
         <v:MultihopPopoverView x:Name="MultihopPopover" />

@@ -125,6 +125,13 @@ internal sealed partial class PresenterShell : IDisposable
             {
                 if (clicks.TryDequeue(out var id))
                 {
+                    // id=value types the value into the field, as the oracle's --eval sets it.
+                    if (id.Split('=', 2) is [var field, var value] && session.Document[field] is { } input)
+                    {
+                        UiLog.Write($"ui: preview input {field}");
+                        session.Input(input, value, value.Length);
+                        return;
+                    }
                     // An id, or .class for the first element with that class.
                     var node = id.StartsWith('.') ? session.Document.Root?.FindClass(id[1..]) : session.Document[id];
                     UiLog.Write($"ui: preview click {id} (nid {node?.Nid})");

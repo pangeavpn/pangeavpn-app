@@ -31,6 +31,7 @@ internal sealed partial class PresenterShell
     private string? loadingState;
     private bool? recoveryShown;
     private bool? recoveryWorking;
+    private DeviceLimitView? deviceLimit;
 
     private void BindOverlays(FrameworkElement root)
     {
@@ -63,6 +64,7 @@ internal sealed partial class PresenterShell
             devicesView.Driven = true;
             devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
+        deviceLimit = root.FindName("DeviceLimitView") as DeviceLimitView;
         loading = root.FindName("LoadingView") as LoadingView;
         recovery = root.FindName("DaemonRecoveryView") as DaemonRecoveryView;
         toasts = root.FindName("ToastContainer") as ToastHost;
@@ -100,6 +102,22 @@ internal sealed partial class PresenterShell
             toasts.Sync(container);
         }
         SyncBoot(d);
+        SyncScreens(d);
+    }
+
+    // The screens that cover the window: #deviceLimitScreen[hidden].
+    private void SyncScreens(UiDocument d)
+    {
+        if (deviceLimit is not null && d["deviceLimitScreen"] is { } limit)
+        {
+            deviceLimit.Visibility = limit.Hidden ? Visibility.Collapsed : Visibility.Visible;
+            if (!limit.Hidden)
+            {
+                deviceLimit.Render(limit, ui);
+                Mirror(deviceLimit, d, "deviceLimitTitle", "deviceLimitSubtitle", "deviceLimitContinueBtn",
+                    "deviceLimitLogoutBtn", "deviceLimitMessage");
+            }
+        }
     }
 
     // #loadingScreen until display: none (animateOut fades it first), and #daemonRecoveryScreen[hidden].
