@@ -107,6 +107,14 @@ func TestPreviewTreeFollowsThePresenter(t *testing.T) {
 		m := s.Document().Get("menuDropdown")
 		return m != nil && m.Has("open")
 	})
+
+	// A "." id clicks the first element with the class (the sign-in
+	// screen's theme toggle comes first in index.html).
+	u.sync(func() { s.ClickID(".theme-toggle") })
+	u.until(t, "light theme", func() bool {
+		b := s.Document().Body()
+		return b != nil && b.Attr("data-theme") == "light"
+	})
 }
 
 func TestOnChangeSeesEverySnapshotAndPatch(t *testing.T) {
