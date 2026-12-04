@@ -1,0 +1,11 @@
+{
+  "module": "src/main/loginError.ts",
+  "adapter": "adapters/main/loginError.ts",
+  "go": "daemon/desktopcore/app/loginerror.go",
+  "goMethods": [
+    "classifyLoginError"
+  ],
+  "tests": [
+    "src/main/loginError.test.ts"
+  ]
+}
