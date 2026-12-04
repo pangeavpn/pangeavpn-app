@@ -490,7 +490,8 @@ function verifyBom(bomPath) {
     }
     entries.set(file.replace(/^\.\/?/, ""), { mode: parseInt(mode, 8), uid });
   }
-  const notRoot = [...entries].filter(([, entry]) => entry.uid !== "0").map(([file]) => file);
+  // "" is the payload root, /Applications itself, which Installer leaves alone.
+  const notRoot = [...entries].filter(([file, entry]) => file !== "" && entry.uid !== "0").map(([file]) => file);
   if (notRoot.length > 0) {
     problems.push(`not root-owned in the payload: ${notRoot.slice(0, 5).join(", ")}${notRoot.length > 5 ? ` and ${notRoot.length - 5} more` : ""}`);
   }
