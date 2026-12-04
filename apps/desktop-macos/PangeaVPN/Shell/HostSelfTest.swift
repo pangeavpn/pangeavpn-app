@@ -52,6 +52,24 @@ enum HostSelfTest {
             ("setDockVisible", [false]),
             ("setDockVisible", [true]),
             ("destroyTray", []),
+            ("dockVisible", []),
+            ("installSecurityGuards", []),
+            ("setApplicationMenu", [[
+                ["label": "PangeaVPN", "enabled": true, "submenu": [
+                    ["role": "about", "enabled": true], ["separator": true, "enabled": true],
+                    ["id": "hide", "label": "Hide Window", "accelerator": "CmdOrCtrl+H", "enabled": true],
+                    ["id": "quit", "label": "Quit", "accelerator": "CmdOrCtrl+Q", "enabled": true],
+                ]],
+                ["label": "Edit", "enabled": true, "submenu": [
+                    ["role": "undo", "enabled": true], ["role": "redo", "enabled": true],
+                    ["role": "copy", "enabled": true], ["role": "paste", "enabled": true],
+                    ["role": "selectAll", "enabled": true],
+                ]],
+            ]]),
+            // setOpenAtLogin is left out: it would add a real login item.
+            ("openAtLogin", []),
+            ("openedAtLogin", []),
+            ("destroyWindow", []),
             ("unknownMethod", []),
         ]
         var results: [[String: Any]] = []

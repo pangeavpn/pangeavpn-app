@@ -77,13 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        do {
-            try session.start(preview: preview, osLocale: HostService.locale())
-        } catch {
-            ShellLog.write("app: ui.start failed: \(error.localizedDescription)")
-        }
-
         if launch.preview != nil {
+            startSession(preview: preview)
             showPreviewWindow()
             for (i, id) in clicks.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(i + 1)) { [weak session] in
@@ -92,10 +87,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         } else {
-            // main.ts creates the window; until the Go port of it drives the
-            // host, nothing will, so show a plain window rather than nothing.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-                self?.fallbackWindowIfNeeded()
+            // main.ts, in Go: it registers the IPC handlers the page calls
+            // and creates the window and tray through the host, so the page
+            // starts once it has answered. Async: boot asks the host things
+            // (openedAtLogin) that are answered on this thread.
+            LoginItem.captureLaunch()
+            core.callAsync("app.ready", Self.readyArgs(launch.argv)) { [weak self] result in
+                var started = false
+                if case .success(let r) = result {
+                    started = JSON.bool(JSON.object(r)?["started"]) == true
+                }
+                ShellLog.write("app: main process \(started ? "started" : "did not start")")
+                self?.startSession(preview: nil)
+                if !started {
+                    self?.fallbackWindowIfNeeded()
+                }
             }
         }
 
@@ -104,6 +110,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+    }
+
+    private func startSession(preview: String?) {
+        do {
+            try session?.start(preview: preview, osLocale: HostService.locale())
+        } catch {
+            ShellLog.write("app: ui.start failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// app.ready's arguments: process.argv, process.execPath and os.release()
+    /// (the Darwin kernel's version, as Node reports it).
+    private static func readyArgs(_ argv: [String]) -> [String: Any] {
+        var size = 0
+        sysctlbyname("kern.osrelease", nil, &size, nil, 0)
+        var buf = [CChar](repeating: 0, count: max(size, 1))
+        sysctlbyname("kern.osrelease", &buf, &size, nil, 0)
+        return [
+            "argv": argv,
+            "isPackaged": true,
+            "execPath": Bundle.main.executablePath ?? CommandLine.arguments.first ?? "",
+            "osRelease": String(cString: buf),
+        ]
     }
 
     private func makeContent() -> NSView {
@@ -165,11 +194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: NSApplicationDelegate
 
-    /// Electron's "activate" (a Dock click) showed the window. host.go has
-    /// no such event; "app.secondInstance" is what main.ts answers the same
-    /// way (showMainWindow), so a reopen is reported as one with no argv.
+    /// Electron's "activate" (a Dock click); main decides what it shows.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        host?.send("app.secondInstance", ["argv": [String]()])
+        host?.send("app.activate")
         return false
     }
 
