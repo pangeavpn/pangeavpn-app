@@ -324,7 +324,9 @@ func (v *mainView) newTile() *tile {
 	t := &tile{}
 	body := box(true, 10)
 	body.SetVAlign(gtk.AlignEnd)
-	t.flag = newFlag(38, 27, 5)
+	// Named like the picker's flags, so the parity dump counts .region-flag
+	// in document order across both.
+	t.flag = named(newFlag(38, 27, 5), "region-flag")
 	body.Append(t.flag)
 	text := named(box(true, 0, "region-text"), "region-text")
 	t.name = named(ellipsize(label("", "region-name")), "region-name")

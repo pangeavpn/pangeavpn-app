@@ -10,8 +10,9 @@
 #
 # A query may end in click=<step>,<step>: the oracle runs those steps in
 # the renderer (--eval), the app runs them itself (it strips click=),
-# both 700ms apart; README.md lists the steps. Writes <out-dir>/<name>/{oracle,native,diff}.png and
-# .json, the app's log, compare.txt, and <out-dir>/summary.md.
+# both 700ms apart; README.md lists the steps. Writes
+# <out-dir>/<name>/{oracle,native,diff}.png and .json, the app's log,
+# compare.txt, and <out-dir>/summary.md.
 set -u
 app=$1; out=$2; shift 2
 here=$(cd "$(dirname "$0")" && pwd)
