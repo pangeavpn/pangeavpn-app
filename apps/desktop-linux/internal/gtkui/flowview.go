@@ -420,18 +420,31 @@ func flowName(it flow.Item) string {
 func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 	l := it.Layout
 	row := l.IsRow()
+	pl := l
+	for _, c := range it.Children {
+		if c.Layout.Grow && !c.Layout.Abs {
+			// A growing item takes the free space: justify-content has
+			// none left to place.
+			pl.Justify = flow.Stretch
+		}
+	}
 	outs := make([]gtk.Widgetter, len(it.Children))
 	nids := make([]int64, len(it.Children))
 	for i, c := range it.Children {
 		outs[i] = f.render(c)
 		nids[i] = c.NID
 		cw := f.nodes[c.NID]
-		f.placeChild(gtk.BaseWidget(outs[i]), c, l, row, i, len(it.Children))
+		f.placeChild(gtk.BaseWidget(outs[i]), c, pl, row, i, len(it.Children))
 		if cw.lbl != nil && c.Kind == flow.Text && !c.Layout.NoWrap && !c.Layout.Ellipsis {
 			// In a row a paragraph asks for its unwrapped width (flex items
-			// start at max-content); in a column it takes the column's.
+			// start at max-content); in a column it takes the column's, or
+			// shrinks to fit when the column aligns it (align-items: center).
+			cross := l.Align
+			if c.Layout.AlignSelf != 0 {
+				cross = c.Layout.AlignSelf
+			}
 			want := 1
-			if row {
+			if row || (cross != flow.Stretch && cross != flow.Fill) {
 				want = -1
 			}
 			if cw.lbl.MaxWidthChars() != want {

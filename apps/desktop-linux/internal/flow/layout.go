@@ -31,6 +31,9 @@ const (
 	Center
 	End
 	Between // justify-content: space-between
+	// Fill is an explicit stretch across the parent (align-self: stretch,
+	// or width: 100% in a column that centres its items).
+	Fill
 )
 
 // Layout is what styles.css says about a box's layout. Zero fields are
