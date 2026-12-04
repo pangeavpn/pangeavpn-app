@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 )
 
 // Error codes a front end can switch on. Messages are for logs, not users:
@@ -23,6 +26,9 @@ const (
 	CodeTransportsFailed  = "transport_exhausted"
 	CodeHostOffline       = "host_offline"
 	CodeInternal          = "internal"
+	// CodeRemote is a rejected IPC channel invoke; the message is the
+	// main process's error, as the renderer's promise rejection carried it.
+	CodeRemote = "remote"
 )
 
 const (
@@ -55,6 +61,11 @@ type Core struct {
 	closed      bool
 	lastStatus  []byte
 	methodTable map[string]method
+
+	// bus carries the Electron IPC channels (bridge.Ch*): the main-process
+	// port handles them, and every push is forwarded as an event named
+	// after its channel.
+	bus *bridge.Bus
 }
 
 type method func(ctx context.Context, args json.RawMessage) (any, error)
@@ -78,8 +89,10 @@ func New(opts Options) *Core {
 		}),
 		version: opts.Version,
 		events:  make(chan []byte, eventQueueSize),
+		bus:     bridge.NewBus(),
 	}
 	c.methodTable = c.methods()
+	c.bus.Tap(func(channel string, payload json.RawMessage) { c.emit(channel, payload) })
 	return c
 }
 
@@ -93,6 +106,9 @@ func readTokens(paths []string) []string {
 	}
 	return tokens
 }
+
+// Bus is the IPC bus the main-process port registers its handlers on.
+func (c *Core) Bus() *bridge.Bus { return c.bus }
 
 // Close stops background work. Pending NextEvent calls return at timeout.
 func (c *Core) Close() {
@@ -126,6 +142,25 @@ func (e *callError) Error() string { return e.Code + ": " + e.Message }
 // It blocks for as long as the method takes (a connect can take minutes), so
 // front ends must never call it on their UI thread.
 func (c *Core) Call(name string, args []byte) []byte {
+	// An IPC channel ("pangea:getServers") takes its arguments as a JSON
+	// array, as ipcRenderer.invoke(channel, ...args) did.
+	if strings.Contains(name, ":") {
+		var list []json.RawMessage
+		if len(args) > 0 {
+			if err := json.Unmarshal(args, &list); err != nil {
+				return encodeReply(nil, &callError{Code: CodeBadArguments, Message: "channel arguments must be a JSON array"})
+			}
+		}
+		result, err := c.bus.InvokeRaw(context.Background(), name, list)
+		if err != nil {
+			var re *bridge.RemoteError
+			if errors.As(err, &re) {
+				return encodeReply(nil, &callError{Code: CodeRemote, Message: re.Message})
+			}
+			return encodeReply(nil, err)
+		}
+		return encodeReply(result, nil)
+	}
 	m, ok := c.methodTable[name]
 	if !ok {
 		if source, planned := plannedMethods[name]; planned {

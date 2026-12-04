@@ -1,7 +1,9 @@
 package desktopcore
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/auth"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
@@ -209,5 +212,35 @@ func TestAFullQueueDropsTheOldestEvent(t *testing.T) {
 	}
 	if got := string(c.NextEvent(0)); got != `{"type":"n","data":5}` {
 		t.Fatalf("oldest kept event = %s", got)
+	}
+}
+
+func TestCallRoutesChannels(t *testing.T) {
+	c := New(Options{TokenPaths: []string{}})
+	defer c.Close()
+	c.Bus().MustHandle(bridge.ChSetWireguardMtu, func(_ context.Context, args []json.RawMessage) (any, error) {
+		var mtu int
+		if err := json.Unmarshal(args[0], &mtu); err != nil {
+			return nil, err
+		}
+		if mtu < 1280 {
+			return nil, errors.New("too small")
+		}
+		return mtu, nil
+	})
+	if got := string(c.Call(bridge.ChSetWireguardMtu, []byte(`[1400]`))); got != `{"ok":true,"result":1400}` {
+		t.Fatalf("ok: %s", got)
+	}
+	if got := string(c.Call(bridge.ChSetWireguardMtu, []byte(`[1]`))); got != `{"ok":false,"error":{"code":"remote","message":"too small"}}` {
+		t.Fatalf("rejected: %s", got)
+	}
+	if got := string(c.Call(bridge.ChSetWireguardMtu, []byte(`{}`))); !strings.Contains(got, CodeBadArguments) {
+		t.Fatalf("bad args: %s", got)
+	}
+	if err := c.Bus().Send(bridge.ChUpdateError, "offline"); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(c.NextEvent(time.Second)); got != `{"type":"app:updateError","data":"offline"}` {
+		t.Fatalf("event: %s", got)
 	}
 }
