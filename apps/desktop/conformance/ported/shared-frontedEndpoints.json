@@ -1,0 +1,17 @@
+{
+  "module": "src/shared/frontedEndpoints.ts",
+  "adapter": "adapters/shared/frontedEndpoints.ts",
+  "go": "daemon/internal/clientkit/hub/fronted.go",
+  "goMethods": [
+    "DEFAULT_FRONTED_ENDPOINTS",
+    "normalizeFrontedEndpoint",
+    "isFrontedEndpoint",
+    "restoreFrontedEndpoints",
+    "seedFrontedEndpoints",
+    "mergeFrontedEndpoints",
+    "promoteFrontedEndpoint"
+  ],
+  "tests": [
+    "src/shared/frontedEndpoints.test.ts"
+  ]
+}
