@@ -382,6 +382,30 @@ window.pangea button.region-row:disabled {
   color: @text_secondary;
 }
 
+/* Multihop: Entry → Exit. .region-role is 0.5rem 700, 0.14em, uppercase
+   (the text arrives uppercased), muted; the entry slot is dashed and its
+   name turns the warning colour when the entry is missing; the arrow is
+   the slots' ::after, 1rem in the accent. */
+.region-role {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1.12px;
+  color: @text_muted;
+}
+
+window.pangea button.region-row.region-entry-slot {
+  border-style: dashed;
+}
+
+window.pangea button.region-row.region-entry-slot.is-missing .region-name {
+  color: @warning;
+}
+
+.region-hop-arrow {
+  font-size: 16px;
+  color: @accent;
+}
+
 window.pangea button.region-more {
   padding: 6px 4px;
   border-radius: 11px;
