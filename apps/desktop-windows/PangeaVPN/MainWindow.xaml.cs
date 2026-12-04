@@ -73,6 +73,13 @@ public sealed partial class MainWindow : Window
 
         ApplyStaticText();
         BuildFacts();
+        // The header menu opens Settings; so does the sign-in screen's gear.
+        HeaderMenu.Attach(MenuBtn, Root);
+        HeaderMenu.SettingsRequested += () => SettingsView.Open();
+        if (Login.FindName("LoginSettingsBtn") is Button loginSettings)
+        {
+            loginSettings.Click += (_, _) => SettingsView.Open();
+        }
         ThemeManager.Changed += SyncBrand;
         SyncBrand();
 
