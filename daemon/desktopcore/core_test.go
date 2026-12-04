@@ -167,22 +167,10 @@ func TestConnectNeedsAProfile(t *testing.T) {
 	}
 }
 
-func TestUnknownAndPlannedMethodsAreTold(t *testing.T) {
+func TestUnknownMethodsAreTold(t *testing.T) {
 	c := newTestCore(t, "http://127.0.0.1:1", true, goodToken)
 	if _, _, cerr := decodeReply(t, c.Call("nope", nil)); cerr == nil || cerr.Code != CodeUnknownMethod {
 		t.Fatalf("want unknown_method, got %+v", cerr)
-	}
-	if _, _, cerr := decodeReply(t, c.Call("account.login", nil)); cerr == nil || cerr.Code != CodeNotPorted {
-		t.Fatalf("want not_ported, got %+v", cerr)
-	}
-}
-
-func TestPlannedMethodsDoNotShadowPortedOnes(t *testing.T) {
-	c := newTestCore(t, "http://127.0.0.1:1", true, goodToken)
-	for name := range plannedMethods {
-		if _, ported := c.methodTable[name]; ported {
-			t.Errorf("%s is ported; drop it from plannedMethods", name)
-		}
 	}
 }
 

@@ -145,37 +145,6 @@ func (c *Core) methods() map[string]method {
 	}
 }
 
-// plannedMethods are the rest of the Electron main process's surface. Each
-// names where the logic lives today, so the port pulls it out of the mobile
-// core (daemon/mobile, android||ios only) rather than rewriting it. Calling
-// one returns not_ported until it moves into methods().
-var plannedMethods = map[string]string{
-	"account.login":          "daemon/mobile/login.go",
-	"account.logout":         "daemon/mobile/account.go Deregister",
-	"account.delete":         "daemon/mobile/account.go DeleteAccount",
-	"account.subscription":   "daemon/mobile/subscription.go",
-	"account.wipe":           "daemon/mobile/account.go Wipe",
-	"devices.list":           "daemon/mobile/devicelist.go",
-	"devices.rename":         "daemon/mobile/devicename.go",
-	"servers.list":           "daemon/mobile/servercache.go",
-	"session.prepare":        "daemon/mobile/profile.go + multihop.go",
-	"session.switch":         "apps/desktop/src/main/main.ts switchServer",
-	"userRoots.share":        "apps/desktop/src/main/userTrustedRoots.ts",
-	"hub.status":             "daemon/mobile/hubstate.go",
-	"hub.test":               "daemon/mobile/hubtest.go",
-	"settings.get":           "apps/desktop/src/main/settingsFile.ts",
-	"settings.set":           "apps/desktop/src/main/settingsFile.ts",
-	"splitTunnel.get":        "apps/desktop/src/main/daemonClient.ts getSplitTunnel",
-	"splitTunnel.set":        "apps/desktop/src/main/daemonClient.ts setSplitTunnel",
-	"splitTunnel.apps":       "apps/desktop/src/main/appCatalog.ts",
-	"diagnostics.send":       "daemon/mobile/diagnostics_send.go + apps/desktop/src/main/hostSnapshot.ts",
-	"signin.browser.start":   "apps/desktop/src/main/loopbackCallback.ts + desktopLink.ts",
-	"update.check":           "apps/desktop/src/main/autoUpdater.ts + updatePolicy.ts",
-	"killswitch.clear":       "apps/desktop/src/main/daemonClient.ts clearKillSwitch",
-	"panicWipe.run":          "apps/desktop/src/main/panicWipe.ts",
-	"transportMemory.forget": "apps/desktop/src/main/daemonClient.ts clearTransportMemory",
-}
-
 // watchStatus polls the daemon and emits a "status" event whenever the reply
 // changes, and a "daemon" event when it becomes reachable or unreachable.
 // Calling it again replaces the running watcher.
