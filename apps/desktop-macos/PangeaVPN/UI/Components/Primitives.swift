@@ -36,7 +36,7 @@ struct CSSText: View {
         let extra = max(0, target - natural)
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
-            .tracking(tracking)
+            .tracking(tracking + Fonts.trakCompensation(font))
             .underline(underline)
             .foregroundStyle(color)
             .lineLimit(lines)
@@ -47,8 +47,11 @@ struct CSSText: View {
             // A line box tighter than the font's natural height: CSS
             // centres the glyphs in it (negative half-leading); SwiftUI
             // has no negative line spacing, so one line takes the box's
-            // height and the glyphs stay centred in it.
-            .frame(height: lines == 1 && target < natural ? target : nil)
+            // height and the glyphs stay centred in it. A set line-height
+            // pins one line to it either way: Text's own line height runs
+            // a little over ascender + descender + leading, which put ~1px
+            // on every row of the settings rail.
+            .frame(height: lines == 1 && (lineHeight != nil || target < natural) ? target : nil)
     }
 }
 

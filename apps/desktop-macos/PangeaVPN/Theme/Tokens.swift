@@ -280,6 +280,46 @@ enum Fonts {
         .system(size: size, weight: weight, design: .monospaced)
     }
 
+    private static var trackCache: [String: CGFloat] = [:]
+
+    /// The tracking that undoes CoreText's size-specific tracking (the
+    /// font's 'trak' table) on the monospaced system font. Chrome lays SF
+    /// Mono out on the bare glyph advances; CoreText adds ~0.17px a letter
+    /// at the rail's 0.68rem, enough to truncate values the renderer fit.
+    /// Solved on a line of zeros, so it holds whether an explicit tracking
+    /// adds to the table's or replaces it. 0 for proportional fonts, whose
+    /// widths already match.
+    static func trakCompensation(_ font: NSFont) -> CGFloat {
+        guard font.fontDescriptor.symbolicTraits.contains(.monoSpace) else { return 0 }
+        let key = "\(font.fontName)@\(font.pointSize)"
+        if let cached = trackCache[key] { return cached }
+        let count = 20
+        let sample = String(repeating: "0", count: count)
+        var chars: [UniChar] = [0x30]
+        var glyph = CGGlyph()
+        CTFontGetGlyphsForCharacters(font as CTFont, &chars, &glyph, 1)
+        let advance = CTFontGetAdvancesForGlyphs(font as CTFont, .horizontal, &glyph, nil, 1)
+        let bare = CGFloat(advance) * CGFloat(count)
+        func width(_ tracking: CGFloat?) -> CGFloat {
+            var attrs: [NSAttributedString.Key: Any] = [.font: font]
+            if let tracking { attrs[.tracking] = tracking }
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: sample, attributes: attrs))
+            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }
+        var result: CGFloat = 0
+        if advance > 0, abs(width(nil) - bare) > 0.05 {
+            // Linear in the tracking once one is set: two samples fix it.
+            let t1: CGFloat = -0.1, t2: CGFloat = -0.3
+            let w1 = width(t1), w2 = width(t2)
+            let slope = (w1 - w2) / (t1 - t2)
+            if slope > 0 {
+                result = t1 + (bare - w1) / slope
+            }
+        }
+        trackCache[key] = result
+        return result
+    }
+
     /// rem in px.
     static func rem(_ r: Double) -> Double { r * 16 }
 }
