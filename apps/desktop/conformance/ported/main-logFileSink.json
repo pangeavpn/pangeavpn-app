@@ -1,0 +1,13 @@
+{
+  "module": "src/main/logFileSink.ts",
+  "adapter": "adapters/main/logFileSink.ts",
+  "go": "daemon/desktopcore/store/logfilesink.go",
+  "goMethods": [
+    "LOG_FILE_NAME",
+    "formatLogLine",
+    "createLogWriter"
+  ],
+  "tests": [
+    "src/main/logFileSink.test.ts"
+  ]
+}
