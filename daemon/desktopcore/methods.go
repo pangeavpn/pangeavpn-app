@@ -11,6 +11,7 @@ import (
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/driftmap"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/i18n"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/vectors"
 )
 
 func (c *Core) methods() map[string]method {
@@ -22,6 +23,9 @@ func (c *Core) methods() map[string]method {
 		// same coastline the Electron renderer drew.
 		"view.driftMap": func(context.Context, json.RawMessage) (any, error) {
 			return driftmap.Build(), nil
+		},
+		"view.vectors": func(context.Context, json.RawMessage) (any, error) {
+			return vectors.JSON(), nil
 		},
 		"i18n.locales": func(context.Context, json.RawMessage) (any, error) {
 			return i18n.Locales, nil
