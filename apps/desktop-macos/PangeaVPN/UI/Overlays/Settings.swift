@@ -237,7 +237,9 @@ struct SettingsBlock: View {
                         SettingsBlock(node: child)
                     }
                 }
-                .padding(bar ? EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4) : EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+                // The padding plus the 1px border, which CSS lays out and
+                // strokeBorder (drawn over the frame) does not.
+                .padding(bar ? EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5) : EdgeInsets(top: 13, leading: 15, bottom: 13, trailing: 15))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 14).fill(p.bgSurface.color))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.borderSubtle.color, lineWidth: 1))
@@ -396,8 +398,9 @@ struct SettingsPicker: View {
                 Spacer(minLength: 0)
                 NodeIcon(node: node.findClass("settings-picker-chevron"), size: 15, color: p.textMuted.color)
             }
-            .padding(.vertical, 9)
-            .padding(.horizontal, 12)
+            // 9px 12px inside the 1px border (strokeBorder takes no room).
+            .padding(.vertical, 10)
+            .padding(.horizontal, 13)
             .background(RoundedRectangle(cornerRadius: 10).fill(p.bgBase.color))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((hover ? look.accent : p.border).color, lineWidth: 1))
             .cssTransition(hover, 0.14)
@@ -501,8 +504,9 @@ struct OptionRow: View {
                         .opacity(toggle.disabled ? 0.5 : 1)
                 }
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 12)
+            // 10px 12px inside the 1px border.
+            .padding(.vertical, 11)
+            .padding(.horizontal, 13)
             .background(RoundedRectangle(cornerRadius: 12).fill(checked ? look.accentGlow.color : (hover ? p.bgElevated.color : p.bgSurface.color)))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder((selected ? look.accent : p.borderSubtle).color, lineWidth: 1))
             .cssTransition(hover, 0.14)
@@ -519,8 +523,9 @@ struct HubTestButton: View {
         let p = look.p
         NodeButton(node) { hover in
             CSSText(node.textContent, Fonts.bodyNS(12, .semibold), (hover ? look.accent : p.textSecondary).color)
-                .padding(.vertical, 4)
-                .padding(.horizontal, 11)
+                // 4px 11px inside the 1px border.
+                .padding(.vertical, 5)
+                .padding(.horizontal, 12)
                 .overlay(Capsule().strokeBorder((hover ? look.accent : p.border).color, lineWidth: 1))
                 .opacity(node.disabled ? 0.5 : 1)
                 .cssTransition(hover, 0.14)
@@ -568,7 +573,8 @@ struct RegionStyleOption: View {
                     .frame(width: 40, height: 28)
                 CSSText(node.findClass("region-style-name")?.textContent ?? "", Fonts.bodyNS(11.2, .semibold), p.textPrimary.color, align: .center)
             }
-            .padding(EdgeInsets(top: 10, leading: 6, bottom: 8, trailing: 6))
+            // 10px 6px 8px inside the 1px border.
+            .padding(EdgeInsets(top: 11, leading: 7, bottom: 9, trailing: 7))
             .frame(maxWidth: .infinity)
             .background(RoundedRectangle(cornerRadius: 10).fill(checked ? look.accentGlow.color : p.bgBase.color))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((checked ? look.accent : (hover ? p.textMuted : p.border)).color, lineWidth: 1))
@@ -647,8 +653,9 @@ struct SettingsInput: View {
             .onSubmit {
                 session.change(node, value: node.value ?? "")
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 14)
+            // 10px 14px inside the 1px border.
+            .padding(.vertical, 11)
+            .padding(.horizontal, 15)
             .background(RoundedRectangle(cornerRadius: 10).fill(p.bgSurface.color))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.border.color, lineWidth: 1))
             .opacity(node.disabled ? 0.5 : 1)
@@ -680,8 +687,9 @@ struct SelectMenu: View {
                     NodeIcon(node: chevron, size: 15, color: p.textMuted.color)
                 }
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 14)
+            // 10px 14px inside the 1px border.
+            .padding(.vertical, 11)
+            .padding(.horizontal, 15)
             .background(RoundedRectangle(cornerRadius: 10).fill(p.bgBase.color))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.border.color, lineWidth: 1))
             .contentShape(Rectangle())
