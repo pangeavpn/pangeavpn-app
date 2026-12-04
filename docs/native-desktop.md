@@ -54,7 +54,7 @@ Status: ✅ ported and passing its old tests through conformance, ⏳ not yet.
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| ipLiteral, mtu, dns | ⏳ | batch 1: on the profile path, pure |
+| ipLiteral, mtu, dns | ✅ | batch 1 |
 | wireguardEndpoint, naiveEndpoint, multihop, hubHosts | ⏳ | |
 | shadowsocksProfile, anytlsProfile, cdnProfile, tectonicProfile, tuicProfile | ⏳ | profile builders; `tuicProfile` has no test |
 | hubCredList, hubRealityCreds, hubShadowsocksCreds, frontedEndpoints | ⏳ | |

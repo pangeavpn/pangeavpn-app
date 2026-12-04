@@ -19,6 +19,27 @@ export class GoCallError extends Error {
   }
 }
 
+/** JSON plus tags for what JSON cannot carry, so Go sees the value the test passed. */
+export function toWire(value: unknown): unknown {
+  if (value === undefined) return { $js: "undefined" };
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) return { $js: "NaN" };
+    if (value === Infinity) return { $js: "Infinity" };
+    if (value === -Infinity) return { $js: "-Infinity" };
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(toWire);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toWire(v)]));
+  }
+  return value;
+}
+
+/** Calls a ported pure function, "<module>.<export>", with positional arguments. */
+export function goPure<T>(fn: string, ...args: unknown[]): T {
+  return goCallSync<T>(fn, args.map(toWire));
+}
+
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 function binary(): string {

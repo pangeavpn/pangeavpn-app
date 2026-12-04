@@ -45,7 +45,7 @@ type ConformanceError struct {
 // ConformanceReply is one line back.
 type ConformanceReply struct {
 	ID     int               `json:"id"`
-	Result any               `json:"result,omitempty"`
+	Result any               `json:"result"`
 	Error  *ConformanceError `json:"error,omitempty"`
 }
 
@@ -88,6 +88,9 @@ func (s *Conformance) Handle(req ConformanceRequest) ConformanceReply {
 }
 
 func (s *Conformance) dispatch(ctx context.Context, req ConformanceRequest) (any, error) {
+	if result, ok, err := callPure(req.Op, req.Args); ok {
+		return result, err
+	}
 	switch req.Op {
 	case "daemonTokenPaths.daemonTokenCandidatePaths":
 		var a struct {
