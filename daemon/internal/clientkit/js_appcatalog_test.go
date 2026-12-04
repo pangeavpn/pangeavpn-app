@@ -2,7 +2,7 @@ package clientkit
 
 import "testing"
 
-func TestJSToLower(t *testing.T) {
+func TestJSToLowerFromAppCatalog(t *testing.T) {
 	r := func(codes ...rune) string { return string(codes) }
 	const (
 		alpha, delta, omicron, sigma          = 0x0391, 0x0394, 0x039f, 0x03a3
