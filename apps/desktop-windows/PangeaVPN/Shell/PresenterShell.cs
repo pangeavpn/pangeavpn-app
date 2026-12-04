@@ -197,7 +197,16 @@ internal sealed partial class PresenterShell : IDisposable
         if (window.Content is FrameworkElement content && content.FindName("Login") is FrameworkElement login)
         {
             // The sign-in screen's moving parts; the rest is static text.
-            Mirror(login, d, "loginChooser", "browserSignInBtn", "cachedTokenBtn", "loginScreenBtn", "loginScreenMessage");
+            Mirror(login, d, "loginChooser", "browserSignInBtn", "cachedTokenBtn", "loginScreenBtn", "loginScreenMessage",
+                "browserSignInPanel", "browserSignInStatus", "browserSignInPairCode", "browserSignInCodeForm",
+                "browserSignInCodeBtn", "browserSignInEnterCodeBtn", "browserSignInCancelBtn");
+            // .browser-signin-pair:empty is not drawn, nor its frame.
+            if (login.FindName("BrowserSignInPairBox") is FrameworkElement pair)
+            {
+                pair.Visibility = d["browserSignInPairCode"] is { Hidden: false } code && code.TextContent.Length > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
         }
         foreach (var (id, box) in fields)
         {
