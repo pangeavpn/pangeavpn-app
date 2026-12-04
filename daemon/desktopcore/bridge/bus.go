@@ -25,14 +25,20 @@ import (
 type Handler func(ctx context.Context, args []json.RawMessage) (any, error)
 
 // RemoteError is a rejected invoke, worded as Electron's renderer saw it:
-// "Error invoking remote method 'ch': Error: msg".
+// "Error invoking remote method 'ch': Error: msg". Name is the thrown
+// error's class name where it was not plain Error ("TypeError: msg").
 type RemoteError struct {
 	Channel string
 	Message string
+	Name    string
 }
 
 func (e *RemoteError) Error() string {
-	return fmt.Sprintf("Error invoking remote method '%s': Error: %s", e.Channel, e.Message)
+	name := e.Name
+	if name == "" {
+		name = "Error"
+	}
+	return fmt.Sprintf("Error invoking remote method '%s': %s: %s", e.Channel, name, e.Message)
 }
 
 // Bus carries invokes to handlers and pushes to listeners. The zero value

@@ -141,6 +141,36 @@ func (r *Remote) Quit()                                 { r.send("quit") }
 func (r *Remote) Relaunch(args []string)                { r.send("relaunch", args) }
 func (r *Remote) SetDockVisible(visible bool)           { r.send("setDockVisible", visible) }
 func (r *Remote) SetDockIcon(iconPath string)           { r.send("setDockIcon", iconPath) }
+func (r *Remote) DestroyWindow()                        { r.send("destroyWindow") }
+func (r *Remote) InstallSecurityGuards()                { r.send("installSecurityGuards") }
+
+// SetApplicationMenu sends null for no menu.
+func (r *Remote) SetApplicationMenu(items []MenuItem) {
+	if items == nil {
+		r.send("setApplicationMenu", nil)
+		return
+	}
+	r.send("setApplicationMenu", items)
+}
+
+func (r *Remote) DockVisible() (ok bool) {
+	_ = r.ask(&ok, "dockVisible")
+	return ok
+}
+
+func (r *Remote) SetOpenAtLogin(enabled bool) error {
+	return r.ask(nil, "setOpenAtLogin", enabled)
+}
+
+func (r *Remote) OpenAtLogin() (enabled bool, err error) {
+	err = r.ask(&enabled, "openAtLogin")
+	return enabled, err
+}
+
+func (r *Remote) OpenedAtLogin() (opened bool) {
+	_ = r.ask(&opened, "openedAtLogin")
+	return opened
+}
 
 func (r *Remote) WindowPosition() (p Point) {
 	_ = r.ask(&p, "windowPosition")

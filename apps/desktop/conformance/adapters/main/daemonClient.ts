@@ -1,5 +1,5 @@
 // Go-backed stand-in for src/main/daemonClient.ts
-// (daemon/desktopcore/daemonclient.go). Every method goes to Go. Errors come
+// (daemon/desktopcore/daemonclient/client.go). Every method goes to Go. Errors come
 // back as the original module's classes, so the old test's instanceof
 // checks see the real thing.
 //

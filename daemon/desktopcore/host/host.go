@@ -61,13 +61,19 @@ type WindowState struct {
 	Minimized bool `json:"minimized"`
 }
 
-// MenuItem is one entry of a tray context menu. ID comes back in a
-// "tray.menu" event when the item is clicked.
+// MenuItem is one entry of a tray context menu or the application menu. ID
+// comes back in a "tray.menu" (or "app.menu") event when the item is
+// clicked. Role is an Electron menu role ("about", "undo", "copy", ...)
+// the shell carries out itself; Accelerator is an Electron accelerator
+// string; Submenu nests (application menu only).
 type MenuItem struct {
-	ID        string `json:"id,omitempty"`
-	Label     string `json:"label,omitempty"`
-	Enabled   bool   `json:"enabled"`
-	Separator bool   `json:"separator,omitempty"`
+	ID          string     `json:"id,omitempty"`
+	Label       string     `json:"label,omitempty"`
+	Enabled     bool       `json:"enabled"`
+	Separator   bool       `json:"separator,omitempty"`
+	Role        string     `json:"role,omitempty"`
+	Accelerator string     `json:"accelerator,omitempty"`
+	Submenu     []MenuItem `json:"submenu,omitempty"`
 }
 
 // Notification is an OS notification. ID comes back in a
@@ -126,6 +132,14 @@ type Host interface {
 	RestoreWindow()
 	WindowState() WindowState
 	SetVisibleOnAllWorkspaces(visible bool)
+	// DestroyWindow closes the window for good (a close main did not prevent).
+	DestroyWindow()
+	// InstallSecurityGuards is the web-contents lockdown main.ts installed:
+	// deny new windows (sending "window.open" {url} instead, which main may
+	// open externally), block navigation away from the app's own pages,
+	// refuse embedded webviews, deny every permission request, and reject
+	// certificate errors.
+	InstallSecurityGuards()
 
 	// screen.
 	CursorScreenPoint() Point
@@ -167,6 +181,20 @@ type Host interface {
 	// SetDockVisible and SetDockIcon are macOS's app.dock; elsewhere no-ops.
 	SetDockVisible(visible bool)
 	SetDockIcon(iconPath string)
+	// DockVisible is app.dock.isVisible(); false where there is no dock.
+	DockVisible() bool
+	// SetOpenAtLogin and OpenAtLogin are the macOS login item (SMAppService
+	// .mainApp), what app.setLoginItemSettings / getLoginItemSettings
+	// reached there: platform.MacLoginService. Windows and Linux keep their
+	// login item in the core and never call them.
+	SetOpenAtLogin(enabled bool) error
+	OpenAtLogin() (bool, error)
+	// OpenedAtLogin is app.getLoginItemSettings().wasOpenedAtLogin: the
+	// launch was the login item's. macOS only (elsewhere --hidden says so).
+	OpenedAtLogin() bool
+	// SetApplicationMenu is Menu.setApplicationMenu; nil removes the menu.
+	// Item clicks arrive as "app.menu" {id}.
+	SetApplicationMenu(items []MenuItem)
 }
 
 // Event kinds the shell sends through "host.event".
@@ -188,6 +216,9 @@ const (
 	EventPowerResume       = "power.resume"       // {}
 	EventPowerSuspend      = "power.suspend"      // {}
 	EventBeforeQuit        = "app.beforeQuit"     // {}
+	EventActivate          = "app.activate"       // {}: macOS re-activation (a Dock click)
+	EventAppMenu           = "app.menu"           // {id}: an application menu item
+	EventWindowOpen        = "window.open"        // {url}: the page asked for a new window
 )
 
 // Event is something the OS did, as the shell reports it.

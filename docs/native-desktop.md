@@ -69,13 +69,25 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
   connectAttempt, statusNotifications, loginItem, appCatalogParse,
   windowAnchor, trayHint.
 
+### Ported and proven differentially
+
+- **`main.ts`** → `daemon/desktopcore/mainproc`, function by function under
+  main.ts's names. The shell starts it with the core method `app.ready`
+  once its HostService answers (`desktopcore/mainprocess.go`); tests and
+  `--preview` never start it. `mainproc/testdata/differential/record.mjs`
+  runs the real main.ts under Node against recording fakes of Electron and
+  of every module that reaches outside the process, and
+  `mainproc/differential_test.go` replays the same scenarios against Go:
+  every host call, dependency call, push, IPC reply, console line and file
+  written must match. Re-record after changing main.ts:
+  `node --no-warnings --import ./daemon/desktopcore/mainproc/testdata/differential/register.mjs daemon/desktopcore/mainproc/testdata/differential/record.mjs`.
+
 ### In progress
 
 - pangeaApiClient, deadDropKeys, appCatalog, autoUpdater.
 - `index.ts` → `desktopcore/ui`, with a Go port of the preview's mock
   bridge, so `--preview=<query>` shows exactly what the renderer's preview
   shows.
-- main.ts, onto `bridge.Bus` and `host.Host`.
 - Windows: the main and sign-in screens are at parity; settings, the
   picker, popovers, modals, toasts, logs and the remaining full screens
   are being built. `Shell/HostService.cs` implements every `host.Host` call
