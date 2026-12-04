@@ -66,7 +66,7 @@ func New(opts Options) *Core {
 		url = DefaultDaemonURL
 	}
 	host := currentHost()
-	tokens := func(context.Context) ([]string, error) { return host.readDaemonTokens() }
+	tokens := func(context.Context) ([]string, error) { return host.ReadDaemonTokens() }
 	if opts.TokenPaths != nil {
 		paths := opts.TokenPaths
 		tokens = func(context.Context) ([]string, error) { return readTokens(paths), nil }
