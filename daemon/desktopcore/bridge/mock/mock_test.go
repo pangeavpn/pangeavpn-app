@@ -17,7 +17,7 @@ import (
 )
 
 // pushOnly are the channels preload.ts only listens on (ipcRenderer.on);
-// the renderer never invokes them and the mock never pushes.
+// the renderer never invokes them (the mock pushes some, see Pushes).
 var pushOnly = []string{
 	bridge.ChHubStatusChanged,
 	bridge.ChUpdateAvailable,
@@ -271,6 +271,70 @@ func TestLoginFail(t *testing.T) {
 	}
 	if got := invoke(t, bus, bridge.ChAuthGetState); got != `{"authenticated":false,"user":null}` {
 		t.Fatalf("state %s", got)
+	}
+}
+
+func TestLoginLimit(t *testing.T) {
+	_, bus := newPreview(t, "auth=0&login=limit")
+	if got := invoke(t, bus, bridge.ChAuthLogin, "x"); got != `{"authenticated":false,"user":null,"error":"DEVICE_LIMIT_REACHED"}` {
+		t.Fatalf("login %s", got)
+	}
+}
+
+// mock-bridge.js: ?devices=<n> names that many devices, this one first,
+// createdAt `2026-0${9 - i}-1${i}T12:00:00Z`.
+func TestDevices(t *testing.T) {
+	_, bus := newPreview(t, "devices=3")
+	want := `[{"id":"dev-1","friendlyName":"Swift Fox","createdAt":"2026-09-10T12:00:00Z","status":"active","isCurrentDevice":true},` +
+		`{"id":"dev-2","friendlyName":"Calm Owl","createdAt":"2026-08-11T12:00:00Z","status":"active","isCurrentDevice":false},` +
+		`{"id":"dev-3","friendlyName":"Iron Stag","createdAt":"2026-07-12T12:00:00Z","status":"active","isCurrentDevice":false}]`
+	if got := invoke(t, bus, bridge.ChListDevices); got != want {
+		t.Fatalf("devices=3 %s", got)
+	}
+	for q, n := range map[string]int{"devices=9": 5, "devices=-2": 3, "devices=x": 0, "devices=2.7": 2} {
+		_, bus := newPreview(t, q)
+		var got []json.RawMessage
+		if err := json.Unmarshal([]byte(invoke(t, bus, bridge.ChListDevices)), &got); err != nil || len(got) != n {
+			t.Errorf("%s: %d devices (%v), want %d", q, len(got), err, n)
+		}
+	}
+}
+
+// ?logs=1: six lines from Date.UTC(2026, 10, 6, 9, 41, i * 7), filtered by since.
+func TestLogs(t *testing.T) {
+	_, bus := newPreview(t, "logs=1")
+	var all []struct {
+		TS    int64  `json:"ts"`
+		Level string `json:"level"`
+		Msg   string `json:"msg"`
+	}
+	if err := json.Unmarshal([]byte(invoke(t, bus, bridge.ChGetLogs, 0)), &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 6 || all[0].TS != 1793958060000 || all[5].TS != 1793958095000 || all[4].Level != "error" {
+		t.Fatalf("logs %+v", all)
+	}
+	if got := invoke(t, bus, bridge.ChGetLogs, 1793958088000); !strings.HasPrefix(got, `[{"ts":1793958088000,"level":"error","source":"dns",`) {
+		t.Fatalf("since %s", got)
+	}
+	if got := invoke(t, bus, bridge.ChGetLogs, 1793958095001); got != `[]` {
+		t.Fatalf("after the last %s", got)
+	}
+}
+
+func TestUpdatePushes(t *testing.T) {
+	for q, want := range map[string][]LoadPush{
+		"":                 {},
+		"update=available": {{Channel: bridge.ChUpdateAvailable, Payload: json.RawMessage(`{"version":"0.12.0"}`), DelayMs: 400}},
+		"update=progress": {
+			{Channel: bridge.ChUpdateAvailable, Payload: json.RawMessage(`{"version":"0.12.0"}`), DelayMs: 400},
+			{Channel: bridge.ChUpdateProgress, Payload: json.RawMessage(`{"percent":42,"phase":"downloading"}`), DelayMs: 900},
+		},
+	} {
+		p, _ := newPreview(t, q)
+		if len(p.Pushes) != len(want) || (len(want) > 0 && !reflect.DeepEqual(p.Pushes, want)) {
+			t.Errorf("%q: pushes %+v, want %+v", q, p.Pushes, want)
+		}
 	}
 }
 
