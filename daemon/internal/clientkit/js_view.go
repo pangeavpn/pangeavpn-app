@@ -15,6 +15,8 @@ import (
 	"math"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // jsUpperDiff maps each code point whose toUpperCase() differs from
@@ -339,4 +341,127 @@ func JSRound(x float64) float64 {
 		c--
 	}
 	return c
+}
+
+// JSSliceIndex is how String.prototype.slice reads an index for a string
+// of length code units: truncated toward zero (NaN is 0), counted from the
+// end when negative, and clamped to [0, length].
+func JSSliceIndex(n float64, length int) int {
+	if math.IsNaN(n) {
+		return 0
+	}
+	n = math.Trunc(n)
+	if n < 0 {
+		n += float64(length)
+		if n < 0 {
+			return 0
+		}
+	}
+	if n > float64(length) {
+		return length
+	}
+	return int(n)
+}
+
+// jsNFDDiff maps each code point whose NFD in Node differs from
+// golang.org/x/text/unicode/norm (Unicode 15) to its full NFD in Node:
+// decompositions added since.
+var jsNFDDiff = map[rune]string{
+	0x105C9: "\U000105d2\u0307",
+	0x105E4: "\U000105da\u0307",
+	0x11383: "\U00011382\U000113c9",
+	0x11385: "\U00011384\U000113bb",
+	0x1138E: "\U0001138b\U000113c2",
+	0x11391: "\U00011390\U000113c9",
+	0x113C5: "\U000113c2\U000113c2",
+	0x113C7: "\U000113c2\U000113b8",
+	0x113C8: "\U000113c2\U000113c9",
+	0x16121: "\U0001611e\U0001611e",
+	0x16122: "\U0001611e\U00016129",
+	0x16123: "\U0001611e\U0001611f",
+	0x16124: "\U00016129\U0001611f",
+	0x16125: "\U0001611e\U00016120",
+	0x16126: "\U0001611e\U0001611e\U0001611f",
+	0x16127: "\U0001611e\U00016129\U0001611f",
+	0x16128: "\U0001611e\U0001611e\U00016120",
+	0x16D68: "\U00016d67\U00016d67",
+	0x16D69: "\U00016d63\U00016d67",
+	0x16D6A: "\U00016d63\U00016d67\U00016d67",
+}
+
+// jsMarksDiff holds the code points JavaScript's /\p{M}/u matches that
+// Go's unicode.M (Unicode 15) does not: marks added since.
+var jsMarksDiff = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{0x0897, 0x0897, 1},
+		{0x1ACF, 0x1ADD, 1},
+		{0x1AE0, 0x1AEB, 1},
+	},
+	R32: []unicode.Range32{
+		{0x10D69, 0x10D6D, 1},
+		{0x10EFA, 0x10EFC, 1},
+		{0x113B8, 0x113C0, 1},
+		{0x113C2, 0x113C2, 1},
+		{0x113C5, 0x113C5, 1},
+		{0x113C7, 0x113CA, 1},
+		{0x113CC, 0x113D0, 1},
+		{0x113D2, 0x113D2, 1},
+		{0x113E1, 0x113E2, 1},
+		{0x11B60, 0x11B67, 1},
+		{0x11F5A, 0x11F5A, 1},
+		{0x1611E, 0x1612F, 1},
+		{0x1E5EE, 0x1E5EF, 1},
+		{0x1E6E3, 0x1E6E3, 1},
+		{0x1E6E6, 0x1E6E6, 1},
+		{0x1E6EE, 0x1E6EF, 1},
+		{0x1E6F5, 0x1E6F5, 1},
+	},
+}
+
+// IsJSMark is /\p{M}/u: the General_Category Mark.
+func IsJSMark(r rune) bool {
+	return unicode.Is(unicode.M, r) || unicode.Is(jsMarksDiff, r)
+}
+
+// JSStripMarks is s.normalize("NFD").replace(/\p{M}+/gu, ""): the text
+// with its accents taken off. The characters norm does not know
+// decompose by jsNFDDiff; norm sees them as starters, so it may order
+// the marks after them differently from Node, which cannot matter here as
+// every mark is then dropped (only marks have a nonzero combining class).
+func JSStripMarks(s string) string {
+	var pre strings.Builder
+	pre.Grow(len(s))
+	for _, r := range s {
+		if d, ok := jsNFDDiff[r]; ok {
+			pre.WriteString(d)
+		} else {
+			pre.WriteRune(r)
+		}
+	}
+	var b strings.Builder
+	for _, r := range norm.NFD.String(pre.String()) {
+		if !IsJSMark(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// jsTurkicLanguages are the language subtags toLocaleLowerCase applies the
+// Turkish and Azeri rules for (after Intl's alias replacement).
+var jsTurkicLanguages = map[string]bool{"tr": true, "tur": true, "az": true, "aze": true, "azj": true}
+
+// JSToLocaleLower is s.toLocaleLowerCase(locale) where s has no combining
+// marks (as JSStripMarks leaves it): toLowerCase, except that for Turkish
+// and Azeri "I" lowers to dotless "ı". "" stands for undefined, which this
+// reads as the root locale where JavaScript takes the host's default.
+// Lithuanian's rules only add a dot above "i" before another accent, so on
+// text without marks they change nothing; and an invalid tag, which makes
+// JavaScript throw a RangeError, reads as the root locale here too.
+func JSToLocaleLower(s, locale string) string {
+	language, _, _ := strings.Cut(locale, "-")
+	if jsTurkicLanguages[strings.ToLower(language)] {
+		s = strings.ReplaceAll(s, "I", "\u0131")
+	}
+	return JSToLower(s)
 }
