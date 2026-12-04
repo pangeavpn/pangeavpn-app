@@ -47,6 +47,8 @@ type Shell struct {
 	menu    *menuView
 	login   *loginView
 	loading *loadingView
+	flow    *flowView
+	screens []*screen
 
 	mapData   *mapdraw.Map
 	painter   *mapdraw.Painter
@@ -75,15 +77,21 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	s.bg.SetDrawFunc(s.drawBackground)
 	s.root.SetChild(s.bg)
 
+	s.flow = newFlowView(s)
 	s.main = newMainView(s)
-	s.root.AddOverlay(s.main.root)
-	s.root.AddOverlay(s.main.message)
 	s.menu = newMenuView(s)
-	s.root.AddOverlay(s.menu.root)
 	s.login = newLoginView(s)
-	s.root.AddOverlay(s.login.root)
 	s.loading = newLoadingView()
-	s.root.AddOverlay(s.loading.root)
+	// styles.css's z-indexes: the shell (1) with its message (5) and menu
+	// (100), the sign-in screen (900), loading (1000); the flow screens
+	// slot in between by theirs.
+	s.addLayers(
+		layer{1, s.main.root},
+		layer{5, s.main.message},
+		layer{100, s.menu.root},
+		layer{900, s.login.root},
+		layer{1000, s.loading.root},
+	)
 	win.SetChild(s.root)
 
 	if m != nil {
@@ -148,6 +156,7 @@ func (s *Shell) changed(c uitree.Change) {
 	s.main.update(d)
 	s.menu.update(d)
 	s.login.update(d)
+	s.updateScreens(d)
 	if s.painter != nil {
 		m := views.MainOf(d)
 		now := time.Now()
@@ -242,11 +251,15 @@ func (s *Shell) request(r dom.Request) {
 	case "focus":
 		if f != nil {
 			f.e.GrabFocus()
+		} else {
+			s.flow.focusNID(r.NID, false)
 		}
 	case "select":
 		if f != nil {
 			f.e.GrabFocus()
 			f.e.SelectRegion(0, -1)
+		} else {
+			s.flow.focusNID(r.NID, true)
 		}
 	case "setSelectionRange":
 		if f != nil {

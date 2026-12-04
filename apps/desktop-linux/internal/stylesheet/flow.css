@@ -1,0 +1,17 @@
+/*
+ * What the flow view (gtkui/flowview.go) adds to the widgets it builds for
+ * the renderer's elements: the containers it packs into are layout only.
+ */
+
+window.pangea flowboxchild {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: none;
+}
+
+window.pangea scrolledwindow > undershoot.top,
+window.pangea scrolledwindow > undershoot.bottom {
+  background: none;
+  box-shadow: none;
+}

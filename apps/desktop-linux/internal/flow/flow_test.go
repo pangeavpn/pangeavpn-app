@@ -1,0 +1,126 @@
+package flow
+
+import (
+	"testing"
+
+	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
+)
+
+// doc builds a document from nodes given parent-first: each entry is the
+// node and its parent's nid (0 for the root).
+func doc(t *testing.T, nodes ...dom.NodeJSON) *uitree.Document {
+	t.Helper()
+	d := uitree.New()
+	d.Apply(dom.Patch{Rev: 1, Root: nodes[0].NID, Nodes: nodes}, true)
+	return d
+}
+
+func el(nid int64, tag string, classes []string, children ...int64) dom.NodeJSON {
+	return dom.NodeJSON{NID: nid, Tag: tag, Classes: classes, Children: children}
+}
+
+func text(nid int64, s string) dom.NodeJSON { return dom.NodeJSON{NID: nid, Tag: "#text", Text: s} }
+
+func TestPlansBoxesTextButtonsAndIcons(t *testing.T) {
+	svg := "<path d='M0 0'/>"
+	d := doc(t,
+		el(1, "div", []string{"card"}, 2, 4, 7, 10),
+		el(2, "h2", nil, 3),
+		text(3, "  Update   ready "),
+		el(4, "p", []string{"note"}, 5, 6),
+		text(5, "Get it "),
+		dom.NodeJSON{NID: 6, Tag: "strong", Children: []int64{11}},
+		el(7, "button", []string{"btn-primary"}, 8),
+		text(8, "Install"),
+		dom.NodeJSON{NID: 10, Tag: "svg", Attrs: map[string]string{"viewBox": "0 0 24 24"}, SVG: &svg},
+		text(11, "now"),
+	)
+	it, ok := Build(d.Get("") /* no id */)
+	if ok {
+		t.Fatal("nil node built")
+	}
+	it, ok = Build(d.ByNID(1))
+	if !ok || it.Kind != Box || len(it.Children) != 4 {
+		t.Fatalf("card: %+v", it)
+	}
+	if h := it.Children[0]; h.Kind != Text || h.Plain() != "Update ready" {
+		t.Errorf("h2: %+v", h)
+	}
+	p := it.Children[1]
+	if p.Kind != Text || len(p.Runs) != 2 || p.Runs[0].Text != "Get it " || !p.Runs[1].Strong || p.Runs[1].Text != "now" {
+		t.Errorf("p: %+v", p.Runs)
+	}
+	if b := it.Children[2]; b.Kind != Button || b.Plain() != "Install" || !b.Has("btn-primary") {
+		t.Errorf("button: %+v", b)
+	}
+	if ic := it.Children[3]; ic.Kind != Icon || ic.SVG == "" {
+		t.Errorf("svg: %+v", ic)
+	}
+	if got := Markup(p.Runs, "700", false); got != `Get it <span weight="700">now</span>` {
+		t.Errorf("markup %q", got)
+	}
+}
+
+func TestRulesCascadeBySpecificityThenOrder(t *testing.T) {
+	saved := rules
+	defer func() { rules = saved }()
+	rules = nil
+	Register(
+		Rule{Sel: ".row", L: Layout{Display: Flex, Gap: 8, Align: Center}},
+		Rule{Sel: ".pane .row", L: Layout{Gap: 12}},
+		Rule{Sel: ".row", L: Layout{Gap: 4}},
+		Rule{Sel: "#only", L: Layout{Column: true}},
+		Rule{Sel: ".gone", L: Layout{Hidden: true}},
+		Rule{Sel: ".row:not(.wide)", L: Layout{MaxWidth: 200}},
+	)
+	d := doc(t,
+		el(1, "div", []string{"pane"}, 2, 4),
+		dom.NodeJSON{NID: 2, Tag: "div", ID: "only", Classes: []string{"row"}, Children: []int64{3}},
+		el(3, "span", []string{"gone"}),
+		el(4, "div", []string{"row", "wide"}),
+	)
+	l := LayoutOf(d.ByNID(2))
+	// .pane .row (20) beats both .row (10) whatever the order; #only adds Column.
+	if l.Display != Flex || l.Gap != 12 || l.Align != Center || !l.Column || l.IsRow() || l.MaxWidth != 200 {
+		t.Errorf("layout %+v", l)
+	}
+	if l := LayoutOf(d.ByNID(4)); l.MaxWidth != 0 || !l.IsRow() {
+		t.Errorf(":not(.wide) matched: %+v", l)
+	}
+	it, _ := Build(d.ByNID(2))
+	if len(it.Children) != 0 {
+		t.Errorf("hidden span built: %+v", it.Children)
+	}
+}
+
+func TestStateClassesAndLinks(t *testing.T) {
+	on := true
+	d := doc(t,
+		el(1, "p", nil, 2, 3),
+		text(2, "See "),
+		dom.NodeJSON{NID: 3, Tag: "a", Attrs: map[string]string{"href": "#"}, Children: []int64{4}},
+		text(4, "help"),
+		dom.NodeJSON{NID: 5, Tag: "button", Attrs: map[string]string{"aria-current": "true", "data-tone": "warn", "data-x": "has space"}},
+		dom.NodeJSON{NID: 6, Tag: "input", Attrs: map[string]string{"type": "checkbox"}, Checked: &on},
+	)
+	it, _ := Build(d.ByNID(1))
+	if it.Kind != Text || len(it.Runs) != 2 || it.Runs[1].Link != 3 {
+		t.Fatalf("link run: %+v", it.Runs)
+	}
+	if got := Markup(it.Runs, "700", false); got != `See <a href="nid:3">help</a>` {
+		t.Errorf("markup %q", got)
+	}
+	if nid, ok := LinkNID("nid:3"); !ok || nid != 3 {
+		t.Error("LinkNID")
+	}
+	d2 := doc(t, el(9, "div", nil, 5, 6), dom.NodeJSON{NID: 5, Tag: "button", Attrs: map[string]string{"aria-current": "true", "data-tone": "warn", "data-x": "has space"}}, dom.NodeJSON{NID: 6, Tag: "input", Attrs: map[string]string{"type": "checkbox"}, Checked: &on})
+	box, _ := Build(d2.ByNID(9))
+	b := box.Children[0]
+	if !b.Has("aria-current") || !b.Has("data-tone-warn") || b.Has("data-x-has space") {
+		t.Errorf("classes %v", b.Classes)
+	}
+	if c := box.Children[1]; c.Kind != Check || !c.Checked || !c.Has("checked") {
+		t.Errorf("check %+v", c)
+	}
+}
