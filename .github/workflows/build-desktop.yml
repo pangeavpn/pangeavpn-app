@@ -70,11 +70,18 @@ jobs:
         run: go test ./...
         working-directory: daemon
 
+  # The native app: WinUI 3 / .NET with the Go core (pangeacore.dll), packed
+  # by apps/desktop-windows/installer/pangeavpn.nsi. No Electron or Node ships;
+  # Node only runs the build scripts.
   build-windows:
     name: Windows (x64 + arm64)
     runs-on: windows-latest
     needs: test
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      # pinned in step "Install llvm-mingw"
+      LLVM_MINGW_VERSION: '20261117'
+      LLVM_MINGW_SHA256: '4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +90,11 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          cache: 'npm'
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -105,20 +116,59 @@ jobs:
           }
           & "C:\Program Files\LLVM\bin\clang-cl.exe" --version
 
-      - name: Install workspace dependencies
-        run: npm ci
+      # pangeacore.dll is a cgo c-shared DLL, which needs a mingw C compiler
+      # per target: llvm-mingw has both x86_64- and aarch64-w64-mingw32-clang.
+      # package-windows.mjs picks them up from PATH by triple.
+      - name: Install llvm-mingw (cgo for pangeacore.dll)
+        shell: pwsh
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-x86_64"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip" -OutFile $zip
+          $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($actual -ne $env:LLVM_MINGW_SHA256) { throw "llvm-mingw SHA-256 $actual does not match $env:LLVM_MINGW_SHA256" }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          $bin = Join-Path $env:RUNNER_TEMP "$name\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin "x86_64-w64-mingw32-clang.exe") --version
+          & (Join-Path $bin "aarch64-w64-mingw32-clang.exe") --version
 
+      # Builds the daemon and pangeacore.dll per arch, publishes the WinUI app
+      # self-contained, and compiles the NSIS installer with electron-builder's
+      # pinned NSIS 3.04 bundle. Each installer is verified as it is built.
       - name: Build Windows installers
-        run: npm run build-bin:windows
+        run: node scripts/package-windows.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Fail the build rather than quietly shipping the naive stub.
           PANGEA_REQUIRE_NAIVE: '1'
 
-      # A codec Nsis7z cannot decode makes the installer drop binaries in
-      # silence, so nothing downstream would notice the payload is unusable.
+      # Everything the installed app and the service steps need is in each
+      # installer, built for its arch, and no Electron, Chromium or Node file is.
       - name: Verify Windows installers
-        run: node scripts/verify-windows-installer.mjs
+        run: node scripts/verify-windows-package.mjs
+
+      # Starts the published x64 app (the staged install layout, not the
+      # installer): .NET and the Windows App SDK must start, load the Go
+      # pangeacore.dll and render a screen from it. --preview needs no daemon,
+      # and --dump-layout writes the window's layout and exits.
+      - name: Smoke-test the x64 app
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist\windows\x64\app\PangeaVPN.exe"
+          $out = Join-Path $env:RUNNER_TEMP "layout-x64.json"
+          $log = Join-Path $env:APPDATA "pangeavpn-desktop\logs\ui.log"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--preview=state=connected", "--dump-layout=$out" -PassThru
+          $exited = $proc.WaitForExit(120000)
+          if (Test-Path $log) { Get-Content $log }
+          if (-not $exited) {
+            Stop-Process -Id $proc.Id -Force
+            throw "PangeaVPN.exe did not exit within 120 s"
+          }
+          if (-not (Test-Path $out)) { throw "PangeaVPN.exe exited ($($proc.ExitCode)) without writing $out" }
+          $boxes = Get-Content $out -Raw | ConvertFrom-Json
+          if ($boxes.Count -lt 1) { throw "the layout dump is empty" }
+          Write-Output "x64 app started, loaded pangeacore.dll and laid out $($boxes.Count) elements"
 
       - name: Upload Windows NSIS installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
