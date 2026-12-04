@@ -1,0 +1,114 @@
+/*
+ * styles.css "Update modal": #updateOverlay, #devicesModal and
+ * #diagnosticsModal (.update-overlay > .update-modal). flow/rules_modal.go
+ * carries their layout.
+ *
+ * A modal that scrolls is a box in a scrolled window, and the scroller
+ * carries the element's classes too: the frame's shadow is drawn on it,
+ * outside the scroller's clip, and the box draws the card (its border box
+ * is styles.css's 340px, box-sizing: border-box).
+ */
+
+window.pangea .update-overlay.visible {
+  background-color: rgba(0, 0, 0, 0.55);
+}
+
+window.pangea scrolledwindow.update-modal {
+  border-radius: 20px;
+  box-shadow: 0 1px 3px @shadow_a, 0 8px 32px @shadow_b;
+}
+
+window.pangea box.update-modal {
+  padding: 32px 24px 24px;
+  background-color: @bg_surface;
+  border: 1px solid @border;
+  border-radius: 20px;
+}
+
+window.pangea button.update-close {
+  border-radius: 999px;
+  background-color: @accent;
+  color: @accent_text;
+  transition: background-color 150ms ease;
+}
+
+window.pangea button.update-close:hover {
+  background-color: @accent_hover;
+}
+
+/* "Sora", "Space Grotesk", sans-serif is Arial, at 1.1rem, where normal is 21px. */
+window.pangea label.update-title {
+  font-family: "Sora", "Space Grotesk", Arial, sans-serif;
+  font-size: 17.6px;
+  font-weight: 700;
+  line-height: 21px;
+  color: @text_primary;
+}
+
+/* 0.85rem in system-ui (DejaVu Sans): normal is 16px. */
+window.pangea .update-versions {
+  font-size: 13.6px;
+  color: @text_secondary;
+}
+
+window.pangea .update-versions > label {
+  line-height: 16px;
+}
+
+/* 0.7rem: normal is 13px; letter-spacing 0.08em. */
+window.pangea .update-versions > label.update-version-label {
+  font-size: 11.2px;
+  line-height: 13px;
+  letter-spacing: 0.9px;
+  color: @text_muted;
+}
+
+window.pangea label.update-version-value {
+  font-family: "SF Mono", "Fira Code", monospace;
+  font-weight: 600;
+  color: @text_primary;
+}
+
+window.pangea label.update-arrow {
+  font-weight: 700;
+  color: @accent;
+}
+
+/* 0.78rem: normal is 15px; min-height 16px. */
+window.pangea label.update-message {
+  font-size: 12.48px;
+  line-height: 15px;
+  min-height: 16px;
+  color: @text_muted;
+}
+
+/* .login-button outside the sign-in screen (#LoginScreen's are in
+ * style.css): an accent pill, 0.95rem 600, normal is 18px. */
+window.pangea button.login-button {
+  margin-top: 12px;
+  padding: 12px 56px;
+  font-size: 15.2px;
+  font-weight: 600;
+  border: none;
+  border-radius: 999px;
+  color: @accent_text;
+  background-color: @accent;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+window.pangea button.login-button > label {
+  line-height: 18px;
+}
+
+window.pangea button.login-button:hover:not(:disabled) {
+  background-color: @accent_hover;
+  box-shadow: 0 0 20px @accent_glow;
+}
+
+window.pangea button.login-button:disabled {
+  opacity: 0.5;
+}
+
+window.pangea button.update-download-btn {
+  margin-top: 2px;
+}
