@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
@@ -92,11 +93,30 @@ func Run(argv []string, opts Options) int {
 			h = attachHost(app, shell, sess)
 		}
 		watchWindow(win, sess, h)
-		if err := sess.Start(start); err != nil {
-			log.Printf("ui.start: %v", err)
+		if preview {
+			if err := sess.Start(start); err != nil {
+				log.Printf("ui.start: %v", err)
+			}
+			go sess.Run(stop)
+			win.Present()
+			return 0
 		}
+		// main.ts, in Go: it registers the IPC handlers the page calls and
+		// shows the window through the host (or not, with --hidden), so the
+		// page starts once it has answered. The pump runs first: boot asks
+		// the host things before app.ready returns.
 		go sess.Run(stop)
-		win.Present()
+		go func() {
+			started := appReady(core, argv)
+			coreglib.IdleAdd(func() {
+				if err := sess.Start(start); err != nil {
+					log.Printf("ui.start: %v", err)
+				}
+				if !started {
+					win.Present()
+				}
+			})
+		}()
 		return 0
 	})
 	app.ConnectShutdown(func() {
@@ -116,6 +136,44 @@ func Run(argv []string, opts Options) int {
 		h.relaunchNow()
 	}
 	return code
+}
+
+// appReady starts main (desktopcore's app.ready) with process.argv,
+// process.execPath and os.release(), and says whether it started.
+func appReady(core *desktopcore.Core, argv []string) bool {
+	exe, _ := os.Executable()
+	args, _ := json.Marshal(map[string]any{
+		"argv": argv, "isPackaged": true, "execPath": exe, "osRelease": osRelease(),
+	})
+	var reply struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Started bool `json:"started"`
+		} `json:"result"`
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(core.Call("app.ready", args), &reply); err != nil || !reply.OK {
+		log.Printf("app.ready failed: %s", reply.Error)
+		return false
+	}
+	log.Printf("app.ready: started=%v", reply.Result.Started)
+	return reply.Result.Started
+}
+
+// osRelease is os.release(): the kernel's release, as uname -r prints it.
+func osRelease() string {
+	var u syscall.Utsname
+	if syscall.Uname(&u) != nil {
+		return ""
+	}
+	b := make([]byte, 0, len(u.Release))
+	for _, c := range u.Release {
+		if c == 0 {
+			break
+		}
+		b = append(b, byte(c))
+	}
+	return string(b)
 }
 
 // attachHost answers the main-process port's host calls with the OS.
