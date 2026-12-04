@@ -100,7 +100,12 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
   path has not run yet, and the release workflow still ships
   `build-bin:mac`.
 - Linux: `apps/desktop-linux`, GTK 4 + libadwaita through gotk4. The main
-  and sign-in screens, the drift map (cairo) and the header menu are built;
+  and sign-in screens, the drift map (cairo) and the header menu are built
+  by hand; settings and its panes, the server picker and multihop popover,
+  the update, devices and diagnostics modals, device limit, expired,
+  service recovery, toasts and the logs panel are drawn by one flow view
+  from the element tree (`internal/flow` restates each class's layout,
+  `internal/stylesheet/*.css` its look), and await a CI parity run;
   `internal/gtkui/host.go` implements every `host.Host` call (tray over SNI
   and dbusmenu, org.freedesktop.Notifications, the GlobalShortcuts portal
   or XGrabKey, login1 sleep, GtkFileDialog, xdg-open, X11 placement). The
@@ -110,9 +115,6 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
 
 ### Not started
 
-- Linux packaging (deb and AppImage).
-- Linux: settings, the server picker, popovers, modals, toasts, logs and
-  the remaining full screens.
 - Removing Electron from the repository.
 
 ## Building
@@ -145,6 +147,13 @@ updater and an existing install see no difference.
   scripts/verify-windows-package.mjs).
 - **macOS:** `npm run package:macos` (scripts/package-macos.mjs, checked by
   scripts/verify-macos-package.mjs), on a Mac with Xcode, XcodeGen and Go.
+- **Linux:** `node scripts/package-linux.mjs --app <pangeavpn> --daemon <daemon>
+  --version <v>`: a .deb that keeps the Electron package's name and
+  /opt/PangeaVPN layout so it upgrades it in place, depending on GTK 4.22 and
+  libadwaita 1.9 instead of Electron's libraries, and an AppImage that does
+  not bundle GTK. CI builds both, installs and removes the .deb in its
+  container. Neither installs the daemon's systemd service, which
+  scripts/install-linux.sh still sets up, as with Electron.
 
 ### macOS pkg
 
@@ -200,5 +209,5 @@ that the installed app runs `--host-selftest`.
   Either keep 12 (drop `@Observable` on the Mac), or have the hub stop
   offering native releases to macOS 12/13 before the first one ships.
 - The release workflow (build-desktop.yml) still builds the Electron pkg
-  with `build-bin:mac`; switching it to `package:macos` is the cut-over.
-- Linux: AppImage and deb packaging is still driven by electron-builder.
+  with `build-bin:mac`, and the Electron deb and AppImage; switching it to
+  `package:macos` and `package-linux.mjs` is the cut-over.

@@ -1,0 +1,172 @@
+/*
+ * styles.css "Device limit / management screen" and "Devices modal": the
+ * device list #deviceLimitScreen and #devicesModal share, and the modal's
+ * subtitle and message. flow/rules_devices.go carries the layout.
+ *
+ * The rename and remove buttons fall under styles.css's long
+ * button:not(.btn-ghost):not(...) rule, whose :not() list makes it more
+ * specific than their own classes: they are accent pills with a
+ * transparent border, whatever .device-remove-btn says.
+ */
+
+/* 0.82rem in system-ui (DejaVu Sans): normal is 15px. */
+window.pangea label.devices-modal-subtitle {
+  font-size: 13.12px;
+  line-height: 15px;
+  color: @text_muted;
+}
+
+window.pangea label.devices-modal-message {
+  font-size: 13.12px;
+  line-height: 15px;
+  min-height: 18px;
+  color: @text_muted;
+}
+
+window.pangea .device-list {
+  margin-top: 4px;
+}
+
+window.pangea .device-item {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: @bg_surface;
+  border: 1px solid @border;
+}
+
+/* 0.88rem 600: normal is 16px. */
+window.pangea .device-name > label {
+  font-size: 14.08px;
+  font-weight: 600;
+  line-height: 16px;
+  color: @text_primary;
+}
+
+/* 0.65rem 600 uppercase, 0.04em; inline-block, padding 1px 8px. */
+window.pangea .device-name > label.device-current-badge {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.4px;
+  line-height: 12px;
+  letter-spacing: 0.42px;
+  background-color: @accent_glow;
+  color: @accent;
+}
+
+window.pangea.rtl .device-name > label.device-current-badge {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
+/* 0.75rem: normal is 14px. */
+window.pangea label.device-date {
+  font-size: 12px;
+  line-height: 14px;
+  color: @text_muted;
+}
+
+/* 0.78rem 600: normal is 15px; 27px with the padding and border. */
+window.pangea button.device-rename-btn,
+window.pangea button.device-remove-btn,
+window.pangea button.device-rename-save-btn {
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: @accent;
+  color: @accent_text;
+  font-size: 12.48px;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+
+window.pangea button.device-rename-btn > label,
+window.pangea button.device-remove-btn > label,
+window.pangea button.device-rename-save-btn > label {
+  line-height: 15px;
+}
+
+window.pangea button.device-rename-btn:hover:not(:disabled),
+window.pangea button.device-remove-btn:hover:not(:disabled),
+window.pangea button.device-rename-save-btn:hover:not(:disabled) {
+  background-color: @accent_hover;
+}
+
+window.pangea button.device-remove-btn:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+window.pangea button.device-rename-btn:disabled,
+window.pangea button.device-remove-btn:disabled,
+window.pangea button.device-rename-save-btn:disabled {
+  opacity: 0.4;
+}
+
+/* 26px: a 16px line, padding 4px 8px and the border; GTK centres the text. */
+window.pangea entry.device-rename-input {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid @field_border;
+  border-radius: 6px;
+  background-color: @field_bg;
+  color: @text_primary;
+  font-size: 14.08px;
+  font-weight: 600;
+}
+
+window.pangea entry.device-rename-input:focus-within {
+  border-color: @accent;
+  box-shadow: 0 0 0 2px @accent_glow;
+}
+
+/* ── #deviceLimitScreen ────────────────────────────────────── */
+
+window.pangea .device-limit-screen {
+  background-color: @bg_base;
+}
+
+window.pangea .device-limit-content {
+  padding: 20px 28px 24px;
+}
+
+/* The shield is an inline svg on the line's baseline: the line box adds
+   the 14px strut's 3px descent below it. */
+window.pangea .device-limit-content > .login-logo {
+  margin-bottom: 8px;
+  padding-bottom: 3px;
+  color: @accent;
+  opacity: 0.9;
+}
+
+/* "Sora", "Space Grotesk", sans-serif is Arial: 1.2rem 700, normal 22px. */
+window.pangea label.device-limit-title {
+  font-family: "Sora", "Space Grotesk", Arial, sans-serif;
+  font-size: 19.2px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+/* 0.82rem at 1.5. */
+window.pangea label.device-limit-subtitle {
+  font-size: 13.12px;
+  line-height: 19.68px;
+  color: @text_secondary;
+}
+
+window.pangea .device-limit-actions {
+  margin-top: 4px;
+}
+
+/* .btn-ghost at 0.82rem: normal is 15px. */
+window.pangea button.device-limit-logout {
+  font-size: 13.12px;
+  color: @text_muted;
+}
+
+window.pangea button.device-limit-logout > label {
+  line-height: 15px;
+}
+
+window.pangea .device-limit-content > label.login-message {
+  margin: 0;
+}

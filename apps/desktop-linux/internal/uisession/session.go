@@ -12,10 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
@@ -97,6 +99,30 @@ func PreviewArgs(query string) (string, map[string]string) {
 		}
 	}
 	return strings.Join(keep, "&"), storage
+}
+
+// PreviewClicks splits click=<id>,<id>… off a --ui-preview query: the
+// parity oracle's --eval clicks those elements in the renderer, and the
+// shell clicks them in turn after load (it is not a preview-server option).
+func PreviewClicks(query string) (string, []string) {
+	var keep, clicks []string
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, "click="); ok {
+			if u, err := url.QueryUnescape(v); err == nil {
+				v = u
+			}
+			for _, id := range strings.Split(v, ",") {
+				if id != "" {
+					clicks = append(clicks, id)
+				}
+			}
+			continue
+		}
+		if part != "" {
+			keep = append(keep, part)
+		}
+	}
+	return strings.Join(keep, "&"), clicks
 }
 
 // Session runs one presenter. Its Document belongs to the UI thread: read
@@ -303,8 +329,44 @@ func (s *Session) Click(n *uitree.Node) {
 	}
 }
 
-// ClickID clicks the element with that id, if the document holds it.
-func (s *Session) ClickID(id string) { s.Click(s.doc.Get(id)) }
+// ClickID clicks the element with that id, if the document holds it. An id
+// starting with "." is the first element with that class, in document
+// order (preview clicks on elements with no id).
+func (s *Session) ClickID(id string) {
+	if cls, ok := strings.CutPrefix(id, "."); ok {
+		if r := s.doc.Root(); r != nil {
+			s.Click(r.FindClass(cls))
+		}
+		return
+	}
+	s.Click(s.doc.Get(id))
+}
+
+// PreviewStep runs one click= entry, as the WinUI shell reads them
+// (scripts/parity/README.md): "id" clicks the element, ".class" the first
+// element with the class, "id .class" the first such element under the id,
+// "id=text" types text into the field, "_" waits. "scroll:<name>" is the
+// shell's to do: it comes back as scroll, with nothing sent.
+func (s *Session) PreviewStep(entry string) (scroll string) {
+	switch {
+	case entry == "_" || entry == "":
+		return ""
+	case strings.HasPrefix(entry, "scroll:"):
+		return strings.TrimPrefix(entry, "scroll:")
+	}
+	if field, value, ok := strings.Cut(entry, "="); ok && !strings.ContainsAny(field, " .") {
+		s.Input(s.doc.Get(field), value, len(utf16.Encode([]rune(value))))
+		return ""
+	}
+	if id, cls, ok := strings.Cut(entry, " "); ok {
+		if n := s.doc.Get(id); n != nil {
+			s.Click(n.FindClass(strings.TrimPrefix(cls, ".")))
+		}
+		return ""
+	}
+	s.ClickID(entry)
+	return ""
+}
 
 // Input sets a field's value and fires "input". selectionStart < 0 leaves
 // the caret unreported.

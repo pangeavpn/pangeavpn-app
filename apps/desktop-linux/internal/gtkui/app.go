@@ -47,6 +47,16 @@ func previewQuery(argv []string) (string, bool) {
 	return "", false
 }
 
+// argValue is --name=<value>.
+func argValue(argv []string, name string) string {
+	for _, a := range argv {
+		if v, ok := strings.CutPrefix(a, "--"+name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 // Run runs the application until it quits and returns its exit status.
 func Run(argv []string, opts Options) int {
 	query, preview := previewQuery(argv[1:])
@@ -84,8 +94,11 @@ func Run(argv []string, opts Options) int {
 		shell := newShell(win, sess, loadMap(core))
 
 		start := uisession.StartOptions{OSLocale: linuxos.Locale(os.Getenv), UserAgent: "Mozilla/5.0 (X11; Linux x86_64)"}
+		var clicks []string
 		if preview {
-			q, storage := uisession.PreviewArgs(query)
+			q, ids := uisession.PreviewClicks(query)
+			clicks = ids
+			q, storage := uisession.PreviewArgs(q)
 			start.Preview, start.Storage = &q, storage
 			// The renderer's 640x440 page, nothing around it.
 			win.SetDecorated(false)
@@ -99,6 +112,20 @@ func Run(argv []string, opts Options) int {
 			}
 			go sess.Run(stop)
 			win.Present()
+			// click=<step>,<step>…: in turn, 700ms apart, as the oracle's
+			// --eval (uisession.PreviewStep reads them).
+			for i, step := range clicks {
+				coreglib.TimeoutAdd(uint(700*(i+1)), func() bool {
+					log.Printf("ui: preview step %s", step)
+					if name := sess.PreviewStep(step); name != "" {
+						shell.scrollToEnd(name)
+					}
+					return false
+				})
+			}
+			if path := argValue(argv[1:], "dump-layout"); path != "" {
+				shell.dumpLayout(path)
+			}
 			return 0
 		}
 		// main.ts, in Go: it registers the IPC handlers the page calls and
@@ -207,6 +234,16 @@ func watchWindow(win *gtk.ApplicationWindow, sess *uisession.Session, h *linuxHo
 			sess.HostEvent(kind, map[string]any{})
 		}
 	}
+	// gtk_window_show focuses the first focusable widget; the page focuses
+	// nothing until index.ts or a click does (the token field would show
+	// its focus ring). Undone once, after the first show.
+	unfocused := false
+	unfocus := func() {
+		if !unfocused {
+			unfocused = true
+			coreglib.IdleAdd(func() { win.SetFocus(nil) })
+		}
+	}
 	win.NotifyProperty("is-active", func() {
 		if win.IsActive() {
 			sess.WindowFocus()
@@ -219,6 +256,7 @@ func watchWindow(win *gtk.ApplicationWindow, sess *uisession.Session, h *linuxHo
 		visible := win.Visible()
 		sess.Visibility(!visible)
 		if visible {
+			unfocus()
 			event(host.EventWindowShow)
 		} else {
 			event(host.EventWindowHide)

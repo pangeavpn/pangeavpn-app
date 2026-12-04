@@ -51,3 +51,16 @@ func TestThemesAndAccent(t *testing.T) {
 		}
 	}
 }
+
+// The current tile's first stop is the renderer's accent / 0.22 as it
+// lands on the page: (195, 86, 43) over #fbf9f2 is (238.7, 213.1, 198.2).
+func TestTileCurrentIsCompositedOverTheBase(t *testing.T) {
+	tk := Tokens(views.Theme{Light: true, Accent: views.DefaultAccent, AccentHover: views.DefaultAccentHover})
+	if got := tk["tile_current"].CSS(); got != "rgb(239,213,198)" {
+		t.Errorf("light tile_current = %s", got)
+	}
+	tk = Tokens(views.Theme{Accent: views.DefaultAccent, AccentHover: views.DefaultAccentHover})
+	if got := tk["tile_current"].CSS(); got != "rgb(59,34,24)" {
+		t.Errorf("dark tile_current = %s", got)
+	}
+}

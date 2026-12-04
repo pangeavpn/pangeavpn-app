@@ -21,12 +21,19 @@ on:
       - 'apps/desktop/src/renderer/**'
       - 'apps/desktop/scripts/preview/**'
       - 'scripts/parity/**'
+      - 'scripts/package-linux*'
+      - 'scripts/build-daemon.mjs'
+      - 'apps/desktop/build/PangeaVPN*.png'
       - '.github/workflows/build-desktop-linux-native.yml'
   workflow_dispatch:
     inputs:
       image:
         description: 'Container image: Ubuntu with GTK >= 4.22 and libadwaita >= 1.9'
         default: 'ubuntu:26.04'
+        type: string
+      previews:
+        description: 'Parity previews, name=query separated by spaces (default: all)'
+        default: ''
         type: string
 
 concurrency:
@@ -61,7 +68,8 @@ jobs:
             ca-certificates curl git tar xz-utils gcc libc6-dev \
             libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config \
             xvfb xauth xdotool x11-utils imagemagick dbus dbus-x11 \
-            fonts-dejavu-core fonts-liberation fontconfig python3 python3-pil
+            fonts-dejavu-core fonts-liberation fontconfig python3 python3-pil \
+            dpkg-dev file desktop-file-utils
           curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           apt-get install -y /tmp/chrome.deb
           # The container runs as root, where Chrome needs --no-sandbox.
@@ -101,6 +109,7 @@ jobs:
         run: dbus-run-session -- go test -p 2 -count=1 ./...
 
       - name: Build
+        id: build
         working-directory: apps/desktop-linux
         run: |
           # The checkout is owned by another user than the container's root, so
@@ -132,16 +141,42 @@ jobs:
       - name: Build shared types
         run: npm run build --workspace @pangeavpn/shared-types
 
+      # name=query; a query may end in click=<id>,<id> (the oracle clicks
+      # them in the renderer, the app in its window). The name picks the
+      # box map (scripts/parity/linux-parity.sh, map_for).
       - name: Parity
         shell: bash
         env:
           CHROME: /usr/local/bin/chrome-oracle
+          INPUT_PREVIEWS: ${{ inputs.previews }}
+          DEFAULT_PREVIEWS: >-
+            connected=state=CONNECTED
+            disconnected=state=DISCONNECTED
+            signin=auth=0
+            light=theme=light
+            connected-light=state=CONNECTED&theme=light
+            menu=state=CONNECTED&click=menuBtn
+            settings=state=CONNECTED&click=menuBtn,menuSettingsBtn
+            settings-transport=state=CONNECTED&click=menuBtn,menuSettingsBtn,transportPickerBtn
+            settings-provisioning=state=CONNECTED&click=menuBtn,menuSettingsBtn,provisioningPickerBtn
+            picker=state=CONNECTED&click=serverPickerBtn
+            picker-many=state=DISCONNECTED&servers=many&click=serverPickerBtn
+            picker-multihop=state=DISCONNECTED&click=multihopBtn,serverPickerBtn
+            multihop=state=DISCONNECTED&click=multihopBtn,.region-entry-slot
+            update=state=CONNECTED&update=available&click=menuBtn,menuUpdateBtn
+            devices=state=CONNECTED&devices=3&click=menuBtn,menuSettingsBtn,menuDevicesBtn
+            recovery=daemon=down
+            signin-browser=auth=0&login=browser
+            expired=state=DISCONNECTED&sub=expired
+            device-limit=auth=0&login=limit&click=loginTokenInput=ABCD-EFGH-JKMN-PQRS,loginScreenBtn
+            diagnostics=state=CONNECTED&click=menuBtn,menuSettingsBtn,settingsSendDiagnosticsBtn
+            diagnostics-result=state=CONNECTED&click=menuBtn,menuSettingsBtn,settingsSendDiagnosticsBtn,diagnosticsSendBtn
         run: |
           node apps/desktop/scripts/preview/serve.mjs --port=5199 > serve.log 2>&1 &
           for i in $(seq 90); do curl -sf http://127.0.0.1:5199/ > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:5199/ > /dev/null || { cat serve.log; exit 1; }
           xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" dbus-run-session -- \
-            sh scripts/parity/linux-parity.sh "$PWD/apps/desktop-linux/pangeavpn" parity
+            sh scripts/parity/linux-parity.sh "$PWD/apps/desktop-linux/pangeavpn" parity ${INPUT_PREVIEWS:-$DEFAULT_PREVIEWS}
           cat parity/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload parity images
@@ -160,3 +195,60 @@ jobs:
         with:
           name: pangeavpn-linux-gtk-amd64
           path: apps/desktop-linux/pangeavpn
+
+      # Packaging: the .deb and AppImage electron-builder made, now around
+      # the GTK binary (scripts/package-linux.mjs). It runs whether or not
+      # parity passed, once the binary built.
+      - name: Build the daemon
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/build-daemon.mjs
+
+      - name: Package the deb and AppImage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          node --test scripts/package-linux.test.mjs
+          node scripts/package-linux.mjs --app apps/desktop-linux/pangeavpn --daemon daemon/bin/daemon \
+            --version "0.0.0-ci.${GITHUB_RUN_NUMBER}" --arch amd64 --out dist/linux
+          ls -la dist/linux
+
+      - name: Check the deb
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          deb=$(ls dist/linux/*.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          # Every Depends resolves on this release (nothing is installed).
+          apt-get install --simulate "./$deb" > /tmp/simulate.txt
+          tail -n 5 /tmp/simulate.txt
+          # The maintainer scripts, on a throwaway container: install, check
+          # the link and the entry, remove, purge.
+          dpkg --force-depends -i "$deb"
+          readlink -f /usr/bin/pangeavpn
+          test "$(readlink -f /usr/bin/pangeavpn)" = /opt/PangeaVPN/pangeavpn
+          test -x /opt/PangeaVPN/resources/daemon/daemon
+          grep '^Exec=/opt/PangeaVPN/pangeavpn' /usr/share/applications/pangeavpn.desktop
+          desktop-file-validate /usr/share/applications/pangeavpn.desktop || true
+          ldd /opt/PangeaVPN/pangeavpn | grep -E 'not found' && exit 1 || true
+          dpkg -r pangeavpn
+          test ! -e /usr/bin/pangeavpn
+          dpkg --purge pangeavpn
+
+      - name: Check the AppImage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          img=$(ls "$PWD"/dist/linux/*.AppImage)
+          file "$img"
+          # Lists the image without FUSE: the runtime extracts it.
+          cd "$(mktemp -d)" && "$img" --appimage-extract > /dev/null
+          ls -la squashfs-root squashfs-root/resources/daemon squashfs-root/resources/build
+          test -x squashfs-root/AppRun && test -x squashfs-root/pangeavpn
+
+      - name: Upload the deb and AppImage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pangeavpn-linux-gtk-packages-amd64
+          path: |
+            dist/linux/*.deb
+            dist/linux/*.AppImage
+          if-no-files-found: error
