@@ -314,7 +314,9 @@ internal sealed class PresenterShell : IDisposable
                 var id = IdOf(fe.Name);
                 switch (fe)
                 {
-                    case ButtonBase button:
+                    // Settings switches report through SettingsView.Changed; wiring
+                    // their clicks too would flip the checkbox twice.
+                    case ButtonBase button when button is not SwitchBox:
                         button.Click += (_, _) => session.Click(id);
                         break;
                     case TextBox box:
