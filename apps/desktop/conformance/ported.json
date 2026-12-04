@@ -5,15 +5,67 @@
       "module": "src/main/daemonTokenPaths.ts",
       "adapter": "adapters/daemonTokenPaths.ts",
       "go": "daemon/desktopcore/tokenpaths.go",
-      "goMethods": ["daemonTokenCandidatePaths"],
-      "tests": ["src/main/daemonTokenPaths.test.ts"]
+      "goMethods": [
+        "daemonTokenCandidatePaths"
+      ],
+      "tests": [
+        "src/main/daemonTokenPaths.test.ts"
+      ]
     },
     {
       "module": "src/main/daemonClient.ts",
       "adapter": "adapters/daemonClient.ts",
       "go": "daemon/desktopcore/daemonclient.go",
-      "goMethods": ["getStatus", "connect", "switch", "disconnect", "ping"],
-      "tests": ["src/main/daemonClient.test.ts"]
+      "goMethods": [
+        "getStatus",
+        "connect",
+        "switch",
+        "disconnect",
+        "ping"
+      ],
+      "tests": [
+        "src/main/daemonClient.test.ts"
+      ]
+    },
+    {
+      "module": "src/shared/ipLiteral.ts",
+      "adapter": "adapters/ipLiteral.ts",
+      "go": "daemon/internal/clientkit/iplit.go",
+      "goMethods": [
+        "isIPv4Literal",
+        "isIPv6Literal",
+        "isIpLiteral"
+      ],
+      "tests": [
+        "src/shared/ipLiteral.test.ts"
+      ]
+    },
+    {
+      "module": "src/shared/mtu.ts",
+      "adapter": "adapters/mtu.ts",
+      "go": "daemon/internal/clientkit/mtu.go",
+      "goMethods": [
+        "MTU_MIN",
+        "MTU_MAX",
+        "MTU_DEFAULT",
+        "normalizeMtu",
+        "normalizeMtuOrDefault"
+      ],
+      "tests": [
+        "src/shared/mtu.test.ts"
+      ]
+    },
+    {
+      "module": "src/shared/dns.ts",
+      "adapter": "adapters/dns.ts",
+      "go": "daemon/internal/clientkit/dns.go",
+      "goMethods": [
+        "normalizeCustomDns",
+        "resolveWireGuardDns"
+      ],
+      "tests": [
+        "src/shared/dns.test.ts"
+      ]
     }
   ]
 }
