@@ -33,6 +33,13 @@
     <Content Include="..\..\desktop\build\PangeaVPN_linux.png" Link="Assets\logo-africa.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Window and tray icons, where the core's resource lookup
+       (platform.Host.WindowsAppIconPath) finds them: <resources>\build. -->
+  <ItemGroup>
+    <Content Include="..\..\desktop\build\PangeaVPN.ico" Link="build\PangeaVPN.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\desktop\build\PangeaVPN_connected.ico" Link="build\PangeaVPN_connected.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- pangeacore.dll comes from scripts/build-core.mjs, built for the matching arch. -->
   <PropertyGroup>
     <PangeaCoreArch Condition="'$(Platform)' == 'ARM64'">arm64</PangeaCoreArch>

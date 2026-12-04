@@ -8,6 +8,7 @@ public partial class App : Application
 {
     private MainWindow? window;
     private CoreClient? core;
+    private Shell.HostService? host;
 
     public App()
     {
@@ -31,9 +32,20 @@ public partial class App : Application
             Vectors.Load(core);
             Controls.DriftMapView.Load(core);
             window = new MainWindow(core, preview.State);
-            window.Closed += (_, _) => core.Dispose();
+            window.Closed += (_, _) =>
+            {
+                host?.Dispose();
+                core.Dispose();
+            };
+            if (preview.State is null)
+            {
+                // The OS surface main.ts drove through Electron (tray, hotkeys,
+                // notifications, window placement), now driven by the core.
+                host = new Shell.HostService(core, window);
+            }
             window.Activate();
             LayoutDump.Schedule(window, Environment.GetCommandLineArgs());
+            Shell.HostSelfTest.Schedule(window, core, Environment.GetCommandLineArgs());
             UiLog.Write("app: window activated");
         }
         catch (Exception ex)
