@@ -102,6 +102,8 @@
       brushes in place (accentThemes.ts restyled accent-rgb at boot), so
       every StaticResource reference follows the chosen accent.
     -->
+    <!-- Chromium's ::placeholder colour, the same in both themes. -->
+    <SolidColorBrush x:Key="Placeholder" Color="#757575" />
     <SolidColorBrush x:Key="Accent" Color="#C3562B" />
     <SolidColorBrush x:Key="AccentHover" Color="#A84A25" />
     <SolidColorBrush x:Key="AccentGlow" Color="#26C3562B" />

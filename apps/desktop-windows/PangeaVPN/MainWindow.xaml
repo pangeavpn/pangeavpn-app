@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:PangeaVPN.Controls"
+    xmlns:v="using:PangeaVPN.Views"
     Title="PangeaVPN">
 
     <!--
@@ -150,5 +151,7 @@
         <TextBlock x:Name="UiMessage" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,12" MaxWidth="260"
                    FontFamily="{StaticResource BodyFont}" FontSize="10.88" Foreground="{ThemeResource TextMuted}" TextWrapping="Wrap"
                    IsHitTestVisible="False" />
+        <!-- #loginScreen covers the shell until the user is signed in. -->
+        <v:LoginView x:Name="Login" Visibility="Collapsed" />
     </Grid>
 </Window>

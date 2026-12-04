@@ -22,6 +22,12 @@ internal sealed record Preview(MainViewState? State, bool Light, string? Accent,
             .Select(kv => kv.Split('=', 2))
             .ToDictionary(kv => kv[0], kv => kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : "");
         var state = (q.GetValueOrDefault("state") ?? "disconnected").ToUpperInvariant();
+        // auth=0 (mock-bridge.js) signs out, so the login screen covers the shell.
+        var login = q.GetValueOrDefault("auth") == "0" || state == "LOGIN";
+        if (login)
+        {
+            state = "DISCONNECTED";
+        }
         var live = state is "CONNECTED";
         // mock-bridge.js: New Jersey (us-east-1, 20%) is the last server; the
         // London tile is the eu-west group; one region is left for the picker.
@@ -43,6 +49,7 @@ internal sealed record Preview(MainViewState? State, bool Light, string? Accent,
             // canRotate(): connected, with another server left to try.
             CanRotate = live,
             Version = "0.0.0-preview",
+            ShowLogin = login,
             ShowConnect = state is not ("CONNECTED" or "CONNECTING"),
             Message = live ? "Connected." : "",
         }, q.GetValueOrDefault("theme") == "light", q.GetValueOrDefault("accent"), q.GetValueOrDefault("lang"));

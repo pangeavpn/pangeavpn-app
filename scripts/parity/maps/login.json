@@ -1,0 +1,20 @@
+{
+  "LoginScreen": "#loginScreen",
+  "LoginAside": ".login-aside",
+  "LoginMapHost": "#loginMapHost",
+  "LoginWordmark": ".login-wordmark",
+  "LoginBrand": ".login-brand",
+  "LoginWordmarkTitle": "~div.login-wordmark > h1",
+  "LoginThemeToggleBtn": "#loginThemeToggleBtn",
+  "LoginSettingsBtn": "#loginSettingsBtn",
+  "LoginContent": ".login-content",
+  "LoginChooser": "#loginChooser",
+  "BrowserSignInBtn": "#browserSignInBtn",
+  "LoginNote": ".login-note",
+  "LoginOr": ".login-or",
+  "LoginOrText": "~div.login-or > span",
+  "LoginSubtitle": ".login-subtitle",
+  "LoginTokenInput": "#loginTokenInput",
+  "LoginScreenBtn": "#loginScreenBtn",
+  "LoginScreenMessage": "#loginScreenMessage"
+}
