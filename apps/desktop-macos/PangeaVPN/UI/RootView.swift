@@ -17,6 +17,9 @@ struct RootView: View {
         let look = Look.from(doc)
         Screens(doc: doc)
             .frame(minWidth: 640, minHeight: 440)
+            // The page runs under the hidden title bar, as Electron's
+            // frameless window drew it, not below its safe area.
+            .ignoresSafeArea()
             .environment(\.look, look)
             .environment(\.layoutDirection, look.rtl ? .rightToLeft : .leftToRight)
             .environment(session)
