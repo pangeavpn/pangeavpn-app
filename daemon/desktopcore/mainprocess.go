@@ -46,6 +46,8 @@ import (
 //	          (default this executable); osRelease os.release().
 //	          Returns {started: bool}: false when Options.NoMainProcess is
 //	          set, the presenter runs in preview mode, or it already ran.
+//	          On macOS the core asks the shell openedAtLogin and, when it
+//	          was, starts hidden as --hidden would (Electron never did).
 //
 // From then on the IPC channels ("pangea:*") are answered by the port, the
 // OS surface goes out as "host.call" events, and the renderer's pushes come
