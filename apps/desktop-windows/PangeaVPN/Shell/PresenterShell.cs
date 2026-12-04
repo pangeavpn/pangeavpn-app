@@ -151,6 +151,11 @@ internal sealed class PresenterShell : IDisposable
         window.Render(Views.MainFromDom.Build(d));
         SyncMenu(d);
         SyncSettings(d);
+        if (window.Content is FrameworkElement content && content.FindName("Login") is FrameworkElement login)
+        {
+            // The sign-in screen's moving parts; the rest is static text.
+            Mirror(login, d, "loginChooser", "browserSignInBtn", "cachedTokenBtn", "loginScreenBtn", "loginScreenMessage");
+        }
         foreach (var (id, box) in fields)
         {
             if (d[id]?.Value is { } value && box.Text != value)
@@ -162,6 +167,35 @@ internal sealed class PresenterShell : IDisposable
         {
             Wire(root);
             WireRegionTiles(root);
+        }
+    }
+
+    /// <summary>
+    /// Plain one-to-one elements: [hidden] collapses, a button's label and
+    /// disabled state and a text block's text are the element's.
+    /// </summary>
+    private static void Mirror(FrameworkElement scope, UiDocument d, params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            if (d[id] is not { } node || scope.FindName(NameOf(id)) is not FrameworkElement el)
+            {
+                continue;
+            }
+            el.Visibility = node.Hidden ? Visibility.Collapsed : Visibility.Visible;
+            switch (el)
+            {
+                case ButtonBase button:
+                    button.IsEnabled = !node.Disabled;
+                    if (button.Content is null or string)
+                    {
+                        button.Content = node.TextContent.Trim();
+                    }
+                    break;
+                case TextBlock text:
+                    text.Text = node.TextContent;
+                    break;
+            }
         }
     }
 

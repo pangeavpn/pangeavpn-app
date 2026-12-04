@@ -1,0 +1,18 @@
+{
+  "DaemonRecoveryScreen": "#daemonRecoveryScreen",
+  "daemon-recovery-visual": ".daemon-recovery-visual",
+  "daemon-recovery-brand": ".daemon-recovery-brand",
+  "Signal": ".daemon-recovery-signal",
+  "Shield": "~div.daemon-recovery-signal > svg",
+  "RecoveryCode": ".daemon-recovery-code",
+  "RecoveryContent": ".daemon-recovery-content",
+  "RecoveryKicker": ".daemon-recovery-kicker",
+  "DaemonRecoveryTitle": "#daemonRecoveryTitle",
+  "DaemonRecoveryDescription": "#daemonRecoveryDescription",
+  "Permission": ".daemon-recovery-permission",
+  "PermissionIcon": "~div.daemon-recovery-permission > svg",
+  "PermissionText": "~div.daemon-recovery-permission > span",
+  "DaemonRecoveryBtn": "#daemonRecoveryBtn",
+  "DaemonRecoveryButtonLabel": ".daemon-recovery-button-label",
+  "DaemonRecoveryMessage": "#daemonRecoveryMessage"
+}

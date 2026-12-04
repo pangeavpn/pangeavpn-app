@@ -1,0 +1,6 @@
+{
+  "LoadingScreen": "#loadingScreen",
+  "loading-content": ".loading-content",
+  "LoadingBrand": "~div.loading-content > h1",
+  "LoadingMessage": "#loadingMessage"
+}

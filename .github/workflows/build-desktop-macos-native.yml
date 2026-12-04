@@ -1,0 +1,279 @@
+name: Build macOS native shell
+
+# The SwiftUI/AppKit shell in apps/desktop-macos on the Go core
+# (daemon/desktopcore). Nobody on the team builds it locally yet, so this
+# job is its compiler and its eyes: it builds, runs the host self-test,
+# and screenshots the app's own window next to the Electron renderer.
+
+on:
+  push:
+    branches: [feat/native-desktop]
+    paths:
+      - 'apps/desktop-macos/**'
+      - 'apps/desktop/src/renderer/**'
+      - 'apps/desktop/build/**'
+      - 'daemon/**'
+      - 'scripts/build-core.mjs'
+      - 'scripts/parity/**'
+      - '.github/workflows/build-desktop-macos-native.yml'
+  workflow_dispatch:
+    inputs:
+      queries:
+        description: 'Preview queries to compare, space separated'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, self-test and parity
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      OUT: ${{ github.workspace }}/out
+      APP_DIR: ${{ github.workspace }}/apps/desktop-macos
+      # A query may end in click=<id>,<id>: the oracle clicks those elements
+      # in the renderer, and the app (which strips it) clicks them too.
+      DEFAULT_QUERIES: >-
+        state=CONNECTED
+        state=DISCONNECTED
+        auth=0
+        theme=light
+        state=CONNECTED&theme=light
+        state=CONNECTED&click=menuBtn
+        state=CONNECTED&click=menuBtn,menuSettingsBtn
+        state=CONNECTED&click=serverPickerBtn
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: daemon/go.mod
+          cache: true
+          cache-dependency-path: daemon/go.sum
+
+      - name: Tool versions
+        run: |
+          mkdir -p "$OUT"
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun swift --version
+          go version
+          node --version
+          system_profiler SPDisplaysDataType | sed -n '1,40p' || true
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build the core archive
+        run: |
+          node scripts/build-core.mjs
+          ls -la apps/desktop-macos/Core/build
+          lipo -info apps/desktop-macos/Core/build/libpangeacore.a
+          grep -n "PangeaCore" apps/desktop-macos/Core/build/pangeacore.h
+
+      - name: Generate the Xcode project
+        working-directory: apps/desktop-macos
+        run: |
+          xcodegen generate --spec project.yml
+          xcodebuild -list -project PangeaVPNMac.xcodeproj
+
+      - name: Build the app
+        working-directory: apps/desktop-macos
+        env:
+          PANGEA_CORE_PREBUILT: '1'
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project PangeaVPNMac.xcodeproj \
+            -target PangeaVPN \
+            -configuration Release \
+            ARCHS="$(uname -m)" \
+            ONLY_ACTIVE_ARCH=YES \
+            SYMROOT="$APP_DIR/build" \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= \
+            build 2>&1 | tee "$OUT/xcodebuild.log"
+          ls -la build/Release/PangeaVPN.app/Contents/MacOS build/Release/PangeaVPN.app/Contents/Resources
+
+      - name: Compiler errors
+        if: failure()
+        run: |
+          # Every error with the lines around it, before the log's noise.
+          grep -n -B2 -A6 -E "error:|fatal error" "$OUT/xcodebuild.log" | head -400 || true
+          echo "---- warnings (first 100) ----"
+          grep -n "warning:" "$OUT/xcodebuild.log" | grep -v "/Core/build/" | head -100 || true
+
+      - name: Warnings in the Swift sources
+        if: success()
+        run: |
+          grep "warning:" "$OUT/xcodebuild.log" | grep "/PangeaVPN/" | sort -u | head -200 || true
+
+      - name: Host self-test
+        run: |
+          APP="$APP_DIR/build/Release/PangeaVPN.app"
+          set +e
+          "$APP/Contents/MacOS/PangeaVPN" --host-selftest="$OUT/host-selftest.json" > "$OUT/selftest.stdout.log" 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            kill -0 $pid 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $pid 2>/dev/null; then
+            echo "::warning::self-test still running after 60s; killing it"
+            kill $pid
+          fi
+          wait $pid
+          echo "exit: $?"
+          tail -50 "$OUT/selftest.stdout.log"
+          if [ -f "$OUT/host-selftest.json" ]; then
+            cat "$OUT/host-selftest.json"
+            # Steps that answered with an error, other than the expected ones.
+            python3 - "$OUT/host-selftest.json" <<'PY'
+          import json, sys
+          steps = json.load(open(sys.argv[1]))
+          items = steps if isinstance(steps, list) else steps.get("steps", [])
+          # readShortcutLink is Windows-only and unknownMethod probes the error path.
+          expected = {"readShortcutLink", "unknownMethod"}
+          bad = [s for s in items if isinstance(s, dict) and s.get("error") and s.get("method") not in expected]
+          for s in bad:
+              print(f"::warning::host self-test: {s.get('method')} -> {s.get('error')}")
+          print(f"{len(items)} steps, {len(bad)} unexpected errors")
+          PY
+          else
+            echo "::error::the self-test wrote no report"
+          fi
+
+      - name: Start the renderer preview
+        run: |
+          node apps/desktop/scripts/preview/serve.mjs --port=5199 > "$OUT/preview-server.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:5199/renderer/index.html"; then
+              echo "preview server is up"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$OUT/preview-server.log"
+          echo "::error::preview server did not start"
+          exit 1
+
+      - name: Parity screenshots
+        env:
+          CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          INPUT_QUERIES: ${{ github.event.inputs.queries }}
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          APP="$APP_DIR/build/Release/PangeaVPN.app"
+          queries="${INPUT_QUERIES:-$DEFAULT_QUERIES}"
+          echo "## macOS native parity" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| query | pixels off | native window |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          failures=0
+          for q in $queries; do
+            name=$(echo "$q" | tr '=&' '-_')
+            dir="$OUT/parity/$name"
+            mkdir -p "$dir"
+            echo "::group::$q"
+            base="$q"
+            evaljs=""
+            case "$q" in
+              *click=*)
+                ids="${q##*click=}"
+                base="${q%&click=*}"
+                [ "$base" = "$q" ] && base=""
+                for id in $(echo "$ids" | tr ',' ' '); do
+                  evaljs="$evaljs document.getElementById('$id').click(); await new Promise(r => setTimeout(r, 700));"
+                done
+                ;;
+            esac
+            if [ -n "$evaljs" ]; then
+              node scripts/parity/oracle.mjs "$base" "$dir/ref" --eval="$evaljs" || echo "::warning::oracle failed for $q"
+            else
+              node scripts/parity/oracle.mjs "$q" "$dir/ref" || echo "::warning::oracle failed for $q"
+            fi
+
+            rm -f "$dir/window-id"
+            "$APP/Contents/MacOS/PangeaVPN" --ui-preview="$q" --window-id-file="$dir/window-id" --quit-after=40 \
+              > "$dir/app.log" 2>&1 &
+            pid=$!
+            for i in $(seq 1 30); do
+              [ -s "$dir/window-id" ] && break
+              kill -0 $pid 2>/dev/null || break
+              sleep 0.5
+            done
+            # The oracle waits 3.5s for fonts, the first poll and the drift.
+            # Clicks go out 0.7s apart after load.
+            sleep $((4 + $(echo "$q" | grep -o ',' | wc -l | tr -d ' ') + 1))
+            wid=$(cat "$dir/window-id" 2>/dev/null || true)
+            shot="missing"
+            if [ -n "$wid" ] && kill -0 $pid 2>/dev/null; then
+              # Only the app's own window (-l), without its shadow (-o).
+              if screencapture -x -o -l "$wid" "$dir/native.png"; then
+                sips -g pixelWidth -g pixelHeight "$dir/native.png" || true
+                shot="ok"
+              else
+                echo "::warning::screencapture failed for $q (window $wid)"
+              fi
+            else
+              echo "::warning::no window id for $q (app exited or never showed a window)"
+            fi
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
+            tail -40 "$dir/app.log"
+
+            pct="n/a"
+            if [ -f "$dir/ref.png" ] && [ -f "$dir/native.png" ]; then
+              line=$(python3 scripts/parity/pixeldiff.py "$dir/ref.png" "$dir/native.png" "$dir/diff.png" | tail -1)
+              echo "$q: $line"
+              pct=$(echo "$line" | sed -n 's/.*(\(.*\)).*/\1/p')
+            else
+              failures=$((failures + 1))
+            fi
+            echo "| \`$q\` | $pct | $shot |" >> "$GITHUB_STEP_SUMMARY"
+            echo "::endgroup::"
+          done
+          echo "parity runs without both images: $failures"
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p "$OUT/logs"
+          cp "$HOME/Library/Application Support/pangeavpn-desktop/logs/ui.log" "$OUT/logs/" 2>/dev/null || true
+          cp "$HOME"/Library/Logs/DiagnosticReports/PangeaVPN* "$OUT/logs/" 2>/dev/null || true
+          ls -R "$OUT" | head -100
+          if ls "$OUT"/logs/PangeaVPN* >/dev/null 2>&1; then
+            echo "::warning::the app crashed; crash reports are in the artifact"
+            head -80 "$OUT"/logs/PangeaVPN* || true
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-native-parity
+          path: out/**
+          if-no-files-found: warn
+          retention-days: 14

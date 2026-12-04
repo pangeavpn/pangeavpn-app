@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #daemonRecoveryScreen: a 230px visual column (the surface,
+  a hairline on its inline end, two faint rings of 270px and 350px, the
+  brand mark at 22px, the 104px signal disc with its shield and the mono
+  SERVICE / OFFLINE code, gap 24px) beside the content, centred and
+  scrolling (padding 40px 48px): kicker, title (12ch), description (38ch),
+  the permission note (40ch), the restart button and the message (42ch).
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.DaemonRecoveryView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    Visibility="Collapsed">
+
+    <Grid x:Name="DaemonRecoveryScreen" Background="{ThemeResource BgBase}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border Tag="daemon-recovery-visual" Background="{ThemeResource BgSurface}"
+                BorderThickness="0,0,1,0" BorderBrush="{ThemeResource Border}">
+            <Grid x:Name="Visual" UseLayoutRounding="False">
+                <Ellipse Width="270" Height="270" Stroke="{ThemeResource Border}" StrokeThickness="1" Opacity="0.55"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Ellipse Width="350" Height="350" Stroke="{ThemeResource Border}" StrokeThickness="1" Opacity="0.3"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <BitmapIcon Tag="daemon-recovery-brand" Width="28" Height="28" Margin="22,22,0,0"
+                            HorizontalAlignment="Left" VerticalAlignment="Top" ShowAsMonochrome="True"
+                            UriSource="ms-appx:///Assets/logo-africa.png" Foreground="{StaticResource Accent}" />
+                <StackPanel Spacing="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid x:Name="Signal" Tag="daemon-recovery-signal" Width="104" Height="104">
+                        <c:BoxShadow UseAccent="False" OffsetY="18" Blur="44" ShadowOpacity="0.24" ShapeRadius="52" />
+                        <!-- [data-state=working]: a 9px accent-glow ring pulses in and out every 1.5s. -->
+                        <Ellipse x:Name="Pulse" Width="122" Height="122" Margin="-9" Opacity="0"
+                                 Fill="{StaticResource AccentGlow}" />
+                        <Ellipse Fill="{ThemeResource BgBase}" />
+                        <c:VectorIcon x:Name="Shield" Width="72" Height="72" Foreground="{StaticResource Accent}" />
+                    </Grid>
+                    <TextBlock x:Name="RecoveryCode" Tag="daemon-recovery-code" HorizontalAlignment="Center"
+                               FontFamily="{StaticResource MonoFont}" FontSize="9.28"
+                               LineHeight="11" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer x:Name="RecoveryContent" Tag="daemon-recovery-content" Grid.Column="1" VerticalAlignment="Center"
+                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
+            <StackPanel Padding="48,40" UseLayoutRounding="False">
+                <TextBlock x:Name="RecoveryKicker" Tag="daemon-recovery-kicker" Margin="0,0,0,10"
+                           FontFamily="{StaticResource BodyFont}" FontSize="9.6" FontWeight="Bold"
+                           LineHeight="12" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource Danger}" />
+                <TextBlock x:Name="DaemonRecoveryTitle" HorizontalAlignment="Left" TextWrapping="Wrap"
+                           FontFamily="{StaticResource DisplayFont}" FontSize="32" FontWeight="Bold" CharacterSpacing="-30"
+                           LineHeight="33.6" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+                <TextBlock x:Name="DaemonRecoveryDescription" Margin="0,16,0,0" HorizontalAlignment="Left" TextWrapping="Wrap"
+                           FontFamily="{StaticResource BodyFont}" FontSize="14.4"
+                           LineHeight="22.32" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+                <Grid x:Name="Permission" Tag="daemon-recovery-permission" Margin="0,20,0,0" HorizontalAlignment="Left" ColumnSpacing="9">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="17" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <c:VectorIcon x:Name="PermissionIcon" Width="17" Height="17" VerticalAlignment="Top" Foreground="{StaticResource Accent}" />
+                    <TextBlock x:Name="PermissionText" Grid.Column="1" TextWrapping="Wrap"
+                               FontFamily="{StaticResource BodyFont}" FontSize="11.84"
+                               LineHeight="17.17" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
+                </Grid>
+                <Button x:Name="DaemonRecoveryBtn" Style="{StaticResource RecoveryButton}" Margin="0,24,0,0" Click="OnRestart">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock x:Name="DaemonRecoveryButtonLabel" Tag="daemon-recovery-button-label"
+                                   LineHeight="19" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" />
+                        <c:Spinner x:Name="ButtonSpinner" Tag="daemon-recovery-spinner" Width="16" Height="16"
+                                   VerticalAlignment="Center" Visibility="Collapsed" />
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="DaemonRecoveryMessage" Margin="0,12,0,0" HorizontalAlignment="Left" TextWrapping="Wrap"
+                           FontFamily="{StaticResource BodyFont}" FontSize="11.84"
+                           LineHeight="16.58" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource Danger}" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>
