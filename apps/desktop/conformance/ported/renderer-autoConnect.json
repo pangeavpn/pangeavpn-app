@@ -1,0 +1,18 @@
+{
+  "module": "src/renderer/autoConnect.ts",
+  "adapter": "adapters/renderer/autoConnect.ts",
+  "go": "daemon/internal/clientkit/view/auto_connect.go",
+  "goMethods": [
+    "initAutoConnect",
+    "getUserIntent",
+    "notifyUserConnected",
+    "notifyConnectRequested",
+    "notifyUserDisconnected",
+    "notifyToggleChanged",
+    "notifyStatusTick",
+    "attemptInitialAutoConnect"
+  ],
+  "tests": [
+    "src/renderer/autoConnect.test.ts"
+  ]
+}

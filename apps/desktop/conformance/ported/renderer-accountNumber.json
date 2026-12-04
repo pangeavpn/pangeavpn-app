@@ -1,0 +1,13 @@
+{
+  "module": "src/renderer/accountNumber.ts",
+  "adapter": "adapters/renderer/accountNumber.ts",
+  "go": "daemon/internal/clientkit/view/account_number.go",
+  "goMethods": [
+    "normalizeAccountNumber",
+    "formatSignInCodeInput",
+    "formatAccountNumberInput"
+  ],
+  "tests": [
+    "src/renderer/accountNumber.test.ts"
+  ]
+}
