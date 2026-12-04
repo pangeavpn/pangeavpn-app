@@ -283,7 +283,7 @@ func (c *Client) DeregisterDevice(ctx context.Context, identityPubkey string) er
 }
 
 // ListDevices is the account's devices with their names opened
-// (deviceName.ts shownDevices). Each row is a clientkit.JSObject.
+// (deviceName.ts shownDevices). Each row is a *clientkit.OrderedJSObject.
 func (c *Client) ListDevices(ctx context.Context) ([]any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -291,7 +291,22 @@ func (c *Client) ListDevices(ctx context.Context) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return app.ShownDevices(data, c.licenseKey, c.namesWrapKey)
+	shown, err := app.ShownDevices(data, c.licenseKey, c.namesWrapKey)
+	if err != nil {
+		return nil, err
+	}
+	// ShownDevices speaks clientkit.JSObject; hand back the ordered objects
+	// the rest of the client returns, which encoding/json writes as the TS did.
+	text, ok := clientkit.JSONStringify(shown, "")
+	if !ok {
+		return []any{}, nil
+	}
+	ordered, err := clientkit.DecodeOrderedJSON([]byte(text))
+	if err != nil {
+		return nil, err
+	}
+	list, _ := ordered.([]any)
+	return list, nil
 }
 
 // RemoveDevice removes another device from the account.
