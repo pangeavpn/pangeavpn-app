@@ -40,6 +40,8 @@ public sealed record MainViewState
     public string Up { get; init; } = "—";
     public string Via { get; init; } = "—";
     public IReadOnlyList<RegionRow> Regions { get; init; } = [];
+    /// <summary>.region-slots.is-multihop: Entry → Exit.</summary>
+    public bool MultihopSlots { get; init; }
     public string MoreCount { get; init; } = "";
     public bool MultihopVisible { get; init; } = true;
     public bool MultihopOn { get; init; }
@@ -242,10 +244,11 @@ public sealed partial class MainWindow : Window
 
         // Patches arrive every second while connected (the session clock);
         // rebuild the tiles only when a region row actually changed.
-        if (!s.Regions.SequenceEqual(renderedRegions))
+        if (!s.Regions.SequenceEqual(renderedRegions) || s.MultihopSlots != renderedMultihop)
         {
             renderedRegions = s.Regions;
-            RenderRegions(s.Regions);
+            renderedMultihop = s.MultihopSlots;
+            RenderRegions(s.Regions, s.MultihopSlots);
         }
         HeroServerLabel.Text = Strings.Upper(s.ServerLabel);
         ServerPickerLabel.Text = s.PickerLabel;
@@ -279,11 +282,15 @@ public sealed partial class MainWindow : Window
 
     private IReadOnlyList<(string, bool)> renderedHeadline = [];
     private IReadOnlyList<RegionRow> renderedRegions = [];
+    private bool renderedMultihop;
 
-    private void RenderRegions(IReadOnlyList<RegionRow> regions)
+    private void RenderRegions(IReadOnlyList<RegionRow> regions, bool multihop)
     {
         RegionSlots.Children.Clear();
         RegionSlots.RowDefinitions.Clear();
+        // Tiles: .region-slots.is-multihop { column-gap: 22px } with an accent
+        // arrow (::after, 1rem) centred between the hops; dir=rtl points it left.
+        RegionSlots.ColumnSpacing = multihop ? 22 : 8;
         for (var i = 0; i < regions.Count; i++)
         {
             if (i % 2 == 0)
@@ -294,6 +301,23 @@ public sealed partial class MainWindow : Window
             Grid.SetRow(tile, i / 2);
             Grid.SetColumn(tile, i % 2);
             RegionSlots.Children.Add(tile);
+        }
+        if (multihop && RegionSlots.RowDefinitions.Count > 0)
+        {
+            // Centred on the whole box, across the gap; drawn over the tiles.
+            var arrow = new TextBlock
+            {
+                Text = Strings.IsRtl ? "←" : "→",
+                FontFamily = (FontFamily)Application.Current.Resources["BodyFont"],
+                FontSize = 16,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Foreground = (Brush)Application.Current.Resources["Accent"],
+            };
+            Grid.SetColumnSpan(arrow, 2);
+            Grid.SetRowSpan(arrow, RegionSlots.RowDefinitions.Count);
+            RegionSlots.Children.Add(arrow);
         }
     }
 

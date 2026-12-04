@@ -26,6 +26,15 @@ public sealed record RegionRow(
 
     /// <summary>The element's key in the presenter's tree, which a click is sent back to.</summary>
     public string? DomKey { get; init; }
+
+    /// <summary>Multihop's .region-role tag (Entry, Exit), where the load figure sat.</summary>
+    public string? Role { get; init; }
+
+    /// <summary>.region-entry-slot: the entry hop, drawn with a dashed border.</summary>
+    public bool EntrySlot { get; init; }
+
+    /// <summary>.is-missing: the entry region has no server left; its name turns to the warning colour.</summary>
+    public bool Missing { get; init; }
 }
 
 /// <summary>buildLoadIndicator(): a clamped, rounded percentage and its level.</summary>
@@ -40,6 +49,8 @@ public sealed class RegionTile : Button
 {
     private readonly Border card = new();
     private readonly TranslateTransform lift = new();
+    // .region-entry-slot { border-style: dashed }: a Border draws only solid lines.
+    private readonly Microsoft.UI.Xaml.Shapes.Rectangle? dash;
 
     public RegionTile(RegionRow row)
     {
@@ -58,7 +69,17 @@ public sealed class RegionTile : Button
         card.Padding = new Thickness(12);
         card.CornerRadius = new CornerRadius(14);
         card.BorderThickness = new Thickness(1);
-        card.RenderTransform = lift;
+        if (row.EntrySlot)
+        {
+            dash = new Microsoft.UI.Xaml.Shapes.Rectangle
+            {
+                RadiusX = 14,
+                RadiusY = 14,
+                StrokeThickness = 1,
+                StrokeDashArray = [3, 3],
+                IsHitTestVisible = false,
+            };
+        }
         card.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(140) };
 
         var grid = new Grid { RowSpacing = 10 };
@@ -110,7 +131,7 @@ public sealed class RegionTile : Button
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap,
-        }.WithThemeForeground("TextPrimary"));
+        }.WithThemeForeground(row.Missing ? "Warning" : "TextPrimary"));
         text.Children.Add(new TextBlock
         {
             Tag = "region-sub",
@@ -134,6 +155,32 @@ public sealed class RegionTile : Button
         {
             layers.Children.Add(LoadIndicator(load));
         }
+        if (row.Role is { } role)
+        {
+            // .region-role: 0.5rem/700, letter-spacing .14em (after the last
+            // letter too), uppercase, muted; top 12px, inset-inline-end 12px.
+            var tag = new TextBlock
+            {
+                Tag = "region-role",
+                Text = Strings.Upper(role),
+                FontFamily = (FontFamily)Application.Current.Resources["BodyFont"],
+                FontSize = 8,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                CharacterSpacing = 140,
+                Padding = new Thickness(0, 0, 1.12, 0),
+                Height = 11,
+                LineHeight = 11,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+            }.WithThemeForeground("TextMuted");
+            if (Ui.Cursive)
+            {
+                tag.CharacterSpacing = 0;
+                tag.Padding = new Thickness(0);
+            }
+            layers.Children.Add(tag);
+        }
         if (row.EntryBadge is { } badge)
         {
             layers.Children.Add(new TextBlock
@@ -146,7 +193,13 @@ public sealed class RegionTile : Button
             }.WithThemeForeground("TextSecondary"));
         }
         card.Child = layers;
-        Content = card;
+        var shell = new Grid { RenderTransform = lift };
+        shell.Children.Add(card);
+        if (dash is not null)
+        {
+            shell.Children.Add(dash);
+        }
+        Content = shell;
 
         Paint(hover: false);
         PointerEntered += (_, _) => Paint(hover: true);
@@ -225,6 +278,11 @@ public sealed class RegionTile : Button
             card.Background = new SolidColorBrush(Theme.ThemeManager.Token("BgSurface"));
             // .region-row:hover:not(:disabled) { border-color: var(--text-muted); }
             card.BorderBrush = new SolidColorBrush(Theme.ThemeManager.Token(hover && IsEnabled ? "TextMutedColor" : "BorderSubtle"));
+        }
+        if (dash is not null)
+        {
+            dash.Stroke = card.BorderBrush;
+            card.BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
         // Tiles lift a pixel on hover.
         lift.Y = hover && IsEnabled ? -1 : 0;
