@@ -1,0 +1,177 @@
+//go:build linux
+
+// Package gtkui is the Linux shell: an Adw.Application whose one window
+// mirrors the presenter's element tree with GTK widgets, and the host.Host
+// the main-process port drives. Everything here runs on GTK's thread
+// unless it says otherwise; the logic lives in the GTK-free packages.
+package gtkui
+
+import (
+	"encoding/json"
+	"log"
+	"os"
+	"strings"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/hostcall"
+	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/linuxos"
+	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uisession"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
+)
+
+// AppID is the application's D-Bus name, Electron's build.appId.
+const AppID = "com.pangea.pangeavpn"
+
+// Options are the shell's start-up choices.
+type Options struct {
+	Version string
+	// DaemonURL overrides the daemon's address (development).
+	DaemonURL string
+}
+
+// previewQuery is --ui-preview=<query>: the presenter on the Go mock
+// bridge, with the renderer preview server's query.
+func previewQuery(argv []string) (string, bool) {
+	for _, a := range argv {
+		if q, ok := strings.CutPrefix(a, "--ui-preview="); ok {
+			return q, true
+		}
+	}
+	return "", false
+}
+
+// Run runs the application until it quits and returns its exit status.
+func Run(argv []string, opts Options) int {
+	query, preview := previewQuery(argv[1:])
+	flags := gio.ApplicationHandlesCommandLine
+	if preview {
+		// A preview is a throwaway window: never hand it to a running app.
+		flags |= gio.ApplicationNonUnique
+	}
+	app := adw.NewApplication(AppID, flags)
+
+	var (
+		core *desktopcore.Core
+		sess *uisession.Session
+		h    *linuxHost
+		stop = make(chan struct{})
+	)
+	app.ConnectCommandLine(func(cmd *gio.ApplicationCommandLine) int {
+		if sess != nil {
+			// app.requestSingleInstanceLock's second-instance: main decides.
+			args := cmd.Arguments()
+			if h != nil && h.active.Load() {
+				sess.HostEvent(host.EventSecondInstance, map[string]any{"argv": args})
+			} else if w := app.ActiveWindow(); w != nil {
+				w.Present()
+			}
+			return 0
+		}
+		core = desktopcore.New(desktopcore.Options{Version: opts.Version, DaemonURL: opts.DaemonURL})
+		sess = uisession.New(core, func(f func()) { coreglib.IdleAdd(f) })
+		sess.SetLogger(log.Printf)
+
+		win := gtk.NewApplicationWindow(&app.Application)
+		win.SetTitle("PangeaVPN")
+		win.SetIconName("pangeavpn")
+		shell := newShell(win, sess, loadMap(core))
+
+		start := uisession.StartOptions{OSLocale: linuxos.Locale(os.Getenv), UserAgent: "Mozilla/5.0 (X11; Linux x86_64)"}
+		if preview {
+			q, storage := uisession.PreviewArgs(query)
+			start.Preview, start.Storage = &q, storage
+			// The renderer's 640x440 page, nothing around it.
+			win.SetDecorated(false)
+		} else {
+			h = attachHost(app, shell, sess)
+		}
+		watchWindow(win, sess, h)
+		if err := sess.Start(start); err != nil {
+			log.Printf("ui.start: %v", err)
+		}
+		go sess.Run(stop)
+		win.Present()
+		return 0
+	})
+	app.ConnectShutdown(func() {
+		close(stop)
+		if sess != nil {
+			_ = sess.Close()
+		}
+		if h != nil {
+			h.close()
+		}
+		if core != nil {
+			core.Close()
+		}
+	})
+	code := app.Run(argv)
+	if h != nil {
+		h.relaunchNow()
+	}
+	return code
+}
+
+// attachHost answers the main-process port's host calls with the OS.
+func attachHost(app *adw.Application, shell *Shell, sess *uisession.Session) *linuxHost {
+	events := func(kind string, data map[string]any) { sess.HostEvent(kind, data) }
+	h := newLinuxHost(app, shell, events)
+	d := hostcall.New(h, sess.Reply)
+	d.SetLogger(log.Printf)
+	sess.OnHostCall(func(raw json.RawMessage) {
+		h.active.Store(true)
+		d.Handle(raw)
+	})
+	shell.onKey = func(key string, ctrl, shift, alt, meta bool) {
+		if h.active.Load() {
+			events(host.EventWindowKey, map[string]any{"key": key, "control": ctrl, "shift": shift, "alt": alt, "meta": meta})
+		}
+	}
+	gdk.DisplayGetDefault().Monitors().ConnectItemsChanged(func(_, _, _ uint) {
+		if h.active.Load() {
+			events(host.EventDisplaysChanged, map[string]any{})
+		}
+	})
+	return h
+}
+
+// watchWindow reports the window's focus, visibility and close button to
+// the presenter (document visibility, window focus) and to main (window.*).
+func watchWindow(win *gtk.ApplicationWindow, sess *uisession.Session, h *linuxHost) {
+	event := func(kind string) {
+		if h != nil && h.active.Load() {
+			sess.HostEvent(kind, map[string]any{})
+		}
+	}
+	win.NotifyProperty("is-active", func() {
+		if win.IsActive() {
+			sess.WindowFocus()
+			event(host.EventWindowFocus)
+		} else {
+			event(host.EventWindowBlur)
+		}
+	})
+	win.NotifyProperty("visible", func() {
+		visible := win.Visible()
+		sess.Visibility(!visible)
+		if visible {
+			event(host.EventWindowShow)
+		} else {
+			event(host.EventWindowHide)
+		}
+	})
+	win.ConnectCloseRequest(func() bool {
+		if h != nil && h.active.Load() {
+			// main.ts hides to the tray or quits; the window stays.
+			event(host.EventWindowClose)
+			return true
+		}
+		return false
+	})
+}

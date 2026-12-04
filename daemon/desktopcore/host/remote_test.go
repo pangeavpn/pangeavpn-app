@@ -90,3 +90,58 @@ func TestEventsReachListenersInOrder(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestMacLoginItemCalls(t *testing.T) {
+	r, seen := shell(t, map[string]any{
+		"setOpenAtLogin": errors.New("requires approval"),
+		"openAtLogin":    true,
+		"openedAtLogin":  true,
+	})
+	if err := r.SetOpenAtLogin(true); err == nil || err.Error() != "requires approval" {
+		t.Fatalf("setOpenAtLogin %v", err)
+	}
+	if on, err := r.OpenAtLogin(); !on || err != nil {
+		t.Fatalf("openAtLogin %v %v", on, err)
+	}
+	if !r.OpenedAtLogin() {
+		t.Fatal("openedAtLogin")
+	}
+	raw, _ := json.Marshal((*seen)[0])
+	if string(raw) != `{"id":1,"method":"setOpenAtLogin","args":[true]}` {
+		t.Fatalf("wire %s", raw)
+	}
+}
+
+func TestMainProcessCallsOnTheWire(t *testing.T) {
+	r, seen := shell(t, map[string]any{"dockVisible": true})
+	r.DestroyWindow()
+	r.InstallSecurityGuards()
+	r.SetApplicationMenu(nil)
+	r.SetApplicationMenu([]MenuItem{{Label: "PangeaVPN", Enabled: true, Submenu: []MenuItem{
+		{Role: "about", Enabled: true},
+		{ID: "quit", Label: "Quit", Accelerator: "CmdOrCtrl+Q", Enabled: true},
+	}}})
+	if !r.DockVisible() {
+		t.Fatal("dockVisible")
+	}
+	var wire []string
+	for _, c := range *seen {
+		raw, _ := json.Marshal(c)
+		wire = append(wire, string(raw))
+	}
+	want := []string{
+		`{"method":"destroyWindow"}`,
+		`{"method":"installSecurityGuards"}`,
+		`{"method":"setApplicationMenu","args":[null]}`,
+		`{"method":"setApplicationMenu","args":[[{"label":"PangeaVPN","enabled":true,"submenu":[{"enabled":true,"role":"about"},{"id":"quit","label":"Quit","enabled":true,"accelerator":"CmdOrCtrl+Q"}]}]]}`,
+		`{"id":1,"method":"dockVisible"}`,
+	}
+	if len(wire) != len(want) {
+		t.Fatalf("wire %v", wire)
+	}
+	for i := range want {
+		if wire[i] != want[i] {
+			t.Fatalf("call %d: %s, want %s", i, wire[i], want[i])
+		}
+	}
+}
