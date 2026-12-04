@@ -12,6 +12,8 @@
     "build": "npm run build --workspace @pangeavpn/shared-types && npm run build --workspace @pangeavpn/desktop && node ./scripts/build-daemon.mjs",
     "build-bin:windows": "node ./scripts/build-bin/windows.mjs",
     "build-bin:windows:x64": "node ./scripts/build-bin/windows.mjs --arch x64",
+    "package:windows": "node ./scripts/package-windows.mjs",
+    "package:windows:x64": "node ./scripts/package-windows.mjs --arch x64",
     "build-bin:mac": "node ./scripts/build-bin/mac.mjs",
     "build-bin:mac:arm64": "node ./scripts/build-bin/mac.mjs --arch arm64",
     "build-bin:linux": "node ./scripts/build-bin/linux.mjs",

@@ -53,4 +53,14 @@
     <Error Text="$(PangeaCoreDll) is missing. Run: node scripts/build-core.mjs --arch $(PangeaCoreArch)" />
   </Target>
 
+  <!-- dotnet publish of this unpackaged app leaves out its resource index and
+       compiled XAML (PangeaVPN.pri, *.xbf), which the build output has; without
+       them the published app fails at launch (COMException 0x80004005). -->
+  <Target Name="PublishPriAndXbf" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_PangeaXamlOutput Include="$(OutDir)$(TargetName).pri;$(OutDir)**\*.xbf" />
+      <ResolvedFileToPublish Include="@(_PangeaXamlOutput)" RelativePath="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>
