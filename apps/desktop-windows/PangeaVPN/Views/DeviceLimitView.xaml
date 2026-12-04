@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #deviceLimitScreen: fixed over the whole window on the base
+  colour, scrolling when its column is taller (align-items: safe center).
+  .device-limit-content: at most 420px, padding 20px 28px 24px, a centred
+  column with gap 10px: the .login-logo shield (accent, 0.9, margin-bottom
+  8px, a 44px line), the title, the subtitle, the device list (margin-top
+  4px, gap 8px, at most 200px), the actions (margin-top 4px, gap 8px) and
+  the message line. Names follow the element ids; the presenter fills them.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.DeviceLimitView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    Visibility="Collapsed">
+
+    <ScrollViewer x:Name="DeviceLimitScreen" Background="{ThemeResource BgBase}"
+                  HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Tag="device-limit-content" Width="420" Padding="28,20,28,24" Spacing="10"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="False">
+            <Grid Tag="login-logo" Height="44" Margin="0,0,0,8" HorizontalAlignment="Center">
+                <c:VectorIcon x:Name="DeviceLimitLogo" Width="40" Height="40" VerticalAlignment="Top"
+                              Foreground="{StaticResource Accent}" Opacity="0.9" />
+            </Grid>
+            <TextBlock x:Name="DeviceLimitTitle" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center"
+                       FontFamily="{StaticResource DisplayFont}" FontSize="19.2" FontWeight="Bold"
+                       Foreground="{ThemeResource TextPrimary}" />
+            <!-- .device-limit-subtitle: 0.82rem, line-height 1.5, secondary -->
+            <TextBlock x:Name="DeviceLimitSubtitle" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource BodyFont}" FontSize="13.12" LineHeight="19.68"
+                       LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+            <ScrollViewer x:Name="DeviceList" Margin="0,4,0,0" MaxHeight="200"
+                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DeviceListItems" Spacing="8" UseLayoutRounding="False" />
+            </ScrollViewer>
+            <StackPanel Tag="device-limit-actions" Margin="0,4,0,0" Spacing="8">
+                <Button x:Name="DeviceLimitContinueBtn" Style="{StaticResource ModalPrimaryButton}"
+                        HorizontalAlignment="Center" Visibility="Collapsed" />
+                <!-- .btn-ghost.device-limit-logout: 0.82rem, padding 10px 14px -->
+                <Button x:Name="DeviceLimitLogoutBtn" Style="{StaticResource GhostButton}" FontSize="13.12"
+                        Height="39" CornerRadius="19.5" HorizontalAlignment="Center" />
+            </StackPanel>
+            <!-- .login-message: min-height 20px, 0.85rem muted -->
+            <TextBlock x:Name="DeviceLimitMessage" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource BodyFont}" FontSize="13.6" Foreground="{ThemeResource TextMuted}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
