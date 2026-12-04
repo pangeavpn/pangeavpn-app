@@ -1,0 +1,153 @@
+import Foundation
+import Observation
+
+/// What index.ts read back from layout for one element, in CSS pixels
+/// (ui.Geometry): its bounding rect and scroll metrics.
+struct UiGeometry {
+    var top: Double
+    var bottom: Double
+    var left: Double
+    var right: Double
+    var scrollTop: Double = 0
+    var scrollHeight: Double = 0
+    var clientHeight: Double = 0
+    var clientWidth: Double = 0
+    var scrollWidth: Double = 0
+    var offsetTop: Double = 0
+    var offsetHeight: Double = 0
+
+    var json: [String: Any] {
+        [
+            "top": top, "bottom": bottom, "left": left, "right": right,
+            "scrollTop": scrollTop, "scrollHeight": scrollHeight,
+            "clientHeight": clientHeight, "clientWidth": clientWidth,
+            "scrollWidth": scrollWidth, "offsetTop": offsetTop, "offsetHeight": offsetHeight,
+        ]
+    }
+}
+
+/// The shell's end of the presenter (desktopcore/ui): starts it, keeps
+/// `document` in step with its patches on the main thread, and sends input
+/// back as ui.event. Views read the tree by element id through `doc`, which
+/// registers them for redraw on every patch; they hold no logic of their own.
+@Observable
+final class UiSession {
+    /// Bumped after each snapshot or patch is applied; reading `doc` reads it.
+    private(set) var rev: Int = 0
+
+    @ObservationIgnored let document = UiDocument()
+    @ObservationIgnored private let core: PangeaCore
+    /// Called on the main thread after each patch, with its shell requests.
+    @ObservationIgnored var onChange: ((UiChange) -> Void)?
+
+    init(core: PangeaCore) {
+        self.core = core
+        core.onEvent { [weak self] event in
+            guard event.type == "ui.patch", let patch = event.data as? [String: Any] else { return }
+            DispatchQueue.main.async {
+                self?.apply(patch, replace: false)
+            }
+        }
+    }
+
+    /// The tree, for views: reading it makes the view redraw on each patch.
+    var doc: UiDocument {
+        _ = rev
+        return document
+    }
+
+    private func apply(_ patch: [String: Any], replace: Bool) {
+        let change = document.apply(patch, replace: replace)
+        rev += 1
+        onChange?(change)
+    }
+
+    /// ui.start. preview is a preview-server query ("state=CONNECTED"): the
+    /// presenter then runs against the Go mock bridge instead of the daemon.
+    func start(preview: String?, osLocale: String) throws {
+        var args: [String: Any] = ["platform": "darwin", "osLocale": osLocale]
+        if let preview {
+            args["preview"] = preview
+        }
+        let snap = try core.call("ui.start", args)
+        guard let patch = snap as? [String: Any] else {
+            throw CoreError(code: "internal", message: "ui.start returned no tree")
+        }
+        apply(patch, replace: true)
+        ShellLog.write("ui: started (\(document.count) nodes, preview=\(preview ?? "none"))")
+    }
+
+    /// ui.snapshot: the full tree again.
+    func resync() {
+        core.callAsync("ui.snapshot") { [weak self] result in
+            if case .success(let snap) = result, let patch = snap as? [String: Any] {
+                self?.apply(patch, replace: true)
+            }
+        }
+    }
+
+    func stop() {
+        _ = try? core.call("ui.stop")
+    }
+
+    // MARK: input
+
+    private func send(_ event: [String: Any]) {
+        // Input is applied on the presenter's loop and answered by a patch,
+        // so nothing waits for it here.
+        core.callAsync("ui.event", event)
+    }
+
+    func click(_ node: UiNode) { send(["type": "click", "nid": node.nid]) }
+
+    func click(id: String) {
+        if let n = document[id] {
+            click(n)
+        }
+    }
+
+    func input(_ node: UiNode, value: String, selectionStart: Int? = nil) {
+        var e: [String: Any] = ["type": "input", "nid": node.nid, "value": value]
+        if let selectionStart {
+            e["selectionStart"] = selectionStart
+        }
+        send(e)
+    }
+
+    func change(_ node: UiNode, value: String) {
+        send(["type": "change", "nid": node.nid, "value": value])
+    }
+
+    /// A key the user pressed, by its DOM name ("Enter", "Escape", "ArrowDown"…). Nil node = the focused element.
+    func keyDown(_ node: UiNode?, key: String) {
+        send(["type": "keydown", "nid": node?.nid ?? 0, "key": key])
+    }
+
+    func focus(_ node: UiNode?) { send(["type": "focus", "nid": node?.nid ?? 0]) }
+
+    func pointerDown(_ node: UiNode, x: Double, y: Double) {
+        send(["type": "pointerdown", "nid": node.nid, "clientX": x, "clientY": y])
+    }
+
+    func pointerEnter(_ node: UiNode) { send(["type": "pointerenter", "nid": node.nid]) }
+
+    func pointerMove(x: Double, y: Double) { send(["type": "pointermove", "clientX": x, "clientY": y]) }
+
+    func scroll(_ node: UiNode, geometry: UiGeometry) {
+        send(["type": "scroll", "nid": node.nid, "geometry": geometry.json])
+    }
+
+    func geometry(_ layout: [Int64: UiGeometry]) {
+        var m: [String: Any] = [:]
+        for (nid, g) in layout {
+            m[String(nid)] = g.json
+        }
+        send(["type": "geometry", "layout": m])
+    }
+
+    func visible(_ nids: [Int64]) { send(["type": "visible", "nids": nids]) }
+
+    func visibility(hidden: Bool) { send(["type": "visibility", "hidden": hidden]) }
+
+    func windowFocus() { send(["type": "windowFocus"]) }
+}
