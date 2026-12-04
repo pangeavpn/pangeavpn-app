@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #menuDropdown under the header's menu button: top
+  calc(100% + 6px) of the 30px button, flush with its inline end (the
+  shell's 14px padding plus the header's 18px), min-width 180px.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.HeaderMenu"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    HorizontalAlignment="Right"
+    VerticalAlignment="Top"
+    Margin="0,58,32,0">
+
+    <Grid x:Name="MenuDropdown" MinWidth="180" Visibility="Collapsed" UseLayoutRounding="False">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="Drop" />
+        </Grid.RenderTransform>
+        <!-- The card shadow: 0 1px 3px, 0 8px 32px (black at 0.12 and 0.24; 0.04 and 0.06 on cream). -->
+        <c:BoxShadow x:Name="ShadowNear" OffsetY="1" Blur="3" ShadowOpacity="0.12" UseAccent="False" />
+        <c:BoxShadow x:Name="ShadowFar" OffsetY="8" Blur="32" ShadowOpacity="0.24" UseAccent="False" />
+        <!-- backdrop-filter: blur(4px): what lies under the dropdown, blurred. -->
+        <Border x:Name="Backdrop" CornerRadius="16" />
+        <!-- color-mix(bg-surface 50%) and a border of color-mix(border 30%), radius 16px, padding 4px. -->
+        <Border x:Name="Surface" CornerRadius="16" BorderThickness="1" Padding="4">
+            <StackPanel>
+                <Button x:Name="MenuSettingsBtn" Style="{StaticResource MenuItemButton}" Content="{c:Tr Key=menu.settings}" />
+                <Button x:Name="MenuUpdateBtn" Style="{StaticResource MenuUpdateItemButton}" Visibility="Collapsed"
+                        Content="{c:Tr Key=menu.updateAvailable}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

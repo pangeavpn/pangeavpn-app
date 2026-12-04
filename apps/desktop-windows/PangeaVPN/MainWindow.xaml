@@ -152,6 +152,8 @@
                    FontFamily="{StaticResource BodyFont}" FontSize="10.88" Foreground="{ThemeResource TextMuted}" TextWrapping="Wrap"
                    IsHitTestVisible="False" />
         <!-- #loginScreen covers the shell until the user is signed in. -->
+        <v:HeaderMenu x:Name="HeaderMenu" />
         <v:LoginView x:Name="Login" Visibility="Collapsed" />
+        <v:SettingsView x:Name="SettingsView" />
     </Grid>
 </Window>
