@@ -95,7 +95,13 @@ enum WindowFactory {
         }
         // useContentSize: the size is the content area. A frameless window's
         // frame is its content, so both read the same there.
-        if s.useContentSize || !s.frame {
+        if !s.frame {
+            // setContentSize would add the (hidden) title bar's height: with
+            // .fullSizeContentView the frame is the content.
+            var f = window.frame
+            f.size = NSSize(width: s.width, height: s.height)
+            window.setFrame(f, display: false)
+        } else if s.useContentSize {
             window.setContentSize(NSSize(width: s.width, height: s.height))
         } else {
             var f = window.frame
