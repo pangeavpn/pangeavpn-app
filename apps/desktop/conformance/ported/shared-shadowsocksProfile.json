@@ -1,0 +1,12 @@
+{
+  "module": "src/shared/shadowsocksProfile.ts",
+  "adapter": "adapters/shared/shadowsocksProfile.ts",
+  "go": "daemon/internal/clientkit/profile/shadowsocks.go",
+  "goMethods": [
+    "isShadowsocksServerInfo",
+    "buildShadowsocksProfile"
+  ],
+  "tests": [
+    "src/shared/shadowsocksProfile.test.ts"
+  ]
+}
