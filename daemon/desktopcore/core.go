@@ -11,6 +11,8 @@ import (
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/mainproc"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/platform"
 )
 
 // Error codes a front end can switch on. Messages are for logs, not users:
@@ -51,6 +53,9 @@ type Options struct {
 	// UserData overrides app.getPath("userData"), where the presenter's
 	// localStorage is kept (tests, dev). Empty means platform.DetectHost's.
 	UserData string
+	// NoMainProcess keeps app.ready from starting the main-process port
+	// (tests, tools): the IPC channels then have no handlers.
+	NoMainProcess bool
 }
 
 // Core is one front end's handle on the control plane. Safe for concurrent
@@ -77,6 +82,16 @@ type Core struct {
 	// shell: calls go out as "host.call" events, answers come back through
 	// "host.reply", and OS events through "host.event".
 	host *host.Remote
+
+	// main is the main-process port once app.ready ran (see mainprocess.go).
+	main          *mainProcess
+	noMainProcess bool
+	// mainHost and mainDeps let a test point the main process at a temporary
+	// profile and fakes before it starts.
+	mainHost func(platform.Host) platform.Host
+	mainDeps func(*mainproc.Deps)
+	// preview: the presenter talks to the mock bridge, so no main process.
+	preview bool
 }
 
 type method func(ctx context.Context, args json.RawMessage) (any, error)
@@ -102,6 +117,8 @@ func New(opts Options) *Core {
 		userData: opts.UserData,
 		events:   make(chan []byte, eventQueueSize),
 		bus:      bridge.NewBus(),
+
+		noMainProcess: opts.NoMainProcess,
 	}
 	c.methodTable = c.methods()
 	for name, m := range c.uiMethods() {
@@ -132,6 +149,7 @@ func (c *Core) Bus() *bridge.Bus { return c.bus }
 // Close stops background work. Pending NextEvent calls return at timeout.
 func (c *Core) Close() {
 	c.stopUI()
+	c.stopMainProcess()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true

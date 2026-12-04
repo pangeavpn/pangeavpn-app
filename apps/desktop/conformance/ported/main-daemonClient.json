@@ -1,7 +1,7 @@
 {
   "module": "src/main/daemonClient.ts",
   "adapter": "adapters/main/daemonClient.ts",
-  "go": "daemon/desktopcore/daemonclient.go",
+  "go": "daemon/desktopcore/daemonclient/client.go",
   "goMethods": [
     "getStatus",
     "connect",
