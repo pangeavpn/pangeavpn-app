@@ -108,10 +108,12 @@ func main() {
 		tp, _ := conf.Check(p.ImportPath, fset, files, nil)
 		done[p.ImportPath] = tp
 		if target {
-			// Errors that only say a C name is unknown are FakeImportC's.
+			// Errors that only say a C name is unknown are FakeImportC's, as
+			// are uses of a dependency's constants defined from C values
+			// (gtk.AlignCenter = C.GTK_ALIGN_CENTER has no known value).
 			var real []string
 			for _, e := range errs {
-				if !strings.Contains(e, "C.") && !strings.Contains(e, "_Ctype_") {
+				if !strings.Contains(e, "C.") && !strings.Contains(e, "_Ctype_") && !strings.Contains(e, "constant unknown with invalid type") {
 					real = append(real, e)
 				}
 			}

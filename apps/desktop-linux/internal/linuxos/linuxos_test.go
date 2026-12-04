@@ -136,3 +136,15 @@ func TestIconSize(t *testing.T) {
 		t.Fatal("sizes")
 	}
 }
+
+func TestDOMKey(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		r    rune
+		want string
+	}{{"Return", 13, "Enter"}, {"Escape", 27, "Escape"}, {"Up", 0, "ArrowUp"}, {"a", 97, "a"}, {"A", 65, "A"}, {"F12", 0, "F12"}, {"space", 32, " "}, {"ISO_Left_Tab", 0, "Tab"}, {"XF86AudioMute", 0, ""}} {
+		if got := DOMKey(c.name, c.r); got != c.want {
+			t.Errorf("DOMKey(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

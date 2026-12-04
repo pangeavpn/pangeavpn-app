@@ -294,3 +294,13 @@ func TestHostCallsAndOtherEventsAreRouted(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewArgs(t *testing.T) {
+	q, st := PreviewArgs("state=CONNECTED&accent=ocean&theme=light")
+	if q != "state=CONNECTED&theme=light" || st["pangea-vpn-accent"] != "ocean" {
+		t.Fatalf("%q %v", q, st)
+	}
+	if q, st := PreviewArgs("auth=0"); q != "auth=0" || st != nil {
+		t.Fatalf("%q %v", q, st)
+	}
+}
