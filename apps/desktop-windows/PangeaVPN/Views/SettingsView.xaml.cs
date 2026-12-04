@@ -201,6 +201,44 @@ public sealed partial class SettingsView : UserControl
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
+    /// <summary>
+    /// Run by the presenter: opening, closing and the pickers follow the
+    /// element tree (<see cref="ShowSubpane"/>), and the controls only report.
+    /// </summary>
+    public bool Driven { get; set; }
+
+    private void Local(Action action)
+    {
+        if (!Driven)
+        {
+            action();
+        }
+    }
+
+    /// <summary>The picker whose pane the presenter shows (transportPane, provisioningPane, splitTunnelPane), or none.</summary>
+    public void ShowSubpane(string? paneId)
+    {
+        FrameworkElement? pane = paneId switch
+        {
+            "transportPane" => TransportPane,
+            "provisioningPane" => ProvisioningPane,
+            "splitTunnelPane" => SplitTunnelPane,
+            _ => null,
+        };
+        if (pane == activeSubpane)
+        {
+            return;
+        }
+        if (pane is null)
+        {
+            CloseSubpane(true);
+        }
+        else
+        {
+            OpenSubpane(pane);
+        }
+    }
+
     // ── Building the repeated rows ─────────────────────────────
 
     /// <summary>renderTransportOptions: one radio row per method, with its explanation.</summary>
@@ -520,19 +558,19 @@ public sealed partial class SettingsView : UserControl
 
     private void Wire()
     {
-        SettingsOverlayCloseBtn.Click += (_, _) => Close();
+        SettingsOverlayCloseBtn.Click += (_, _) => Local(Close);
         foreach (var item in navItems)
         {
             item.Click += (_, _) => JumpTo(item);
         }
         SettingsPane.ViewChanged += (_, _) => SyncNav();
         SettingsPane.SizeChanged += (_, _) => SizeTail();
-        TransportPickerBtn.Click += (_, _) => OpenSubpane(TransportPane);
-        ProvisioningPickerBtn.Click += (_, _) => OpenSubpane(ProvisioningPane);
-        SplitTunnelPickerBtn.Click += (_, _) => OpenSubpane(SplitTunnelPane);
-        TransportBackBtn.Click += (_, _) => CloseSubpane(true);
-        ProvisioningBackBtn.Click += (_, _) => CloseSubpane(true);
-        SplitTunnelBackBtn.Click += (_, _) => CloseSubpane(true);
+        TransportPickerBtn.Click += (_, _) => Local(() => OpenSubpane(TransportPane));
+        ProvisioningPickerBtn.Click += (_, _) => Local(() => OpenSubpane(ProvisioningPane));
+        SplitTunnelPickerBtn.Click += (_, _) => Local(() => OpenSubpane(SplitTunnelPane));
+        TransportBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
+        ProvisioningBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
+        SplitTunnelBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
         SettingsOverlay.KeyDown += OnKeyDown;
 
         DnsPresetSelect.SelectionChanged += value =>
@@ -634,7 +672,8 @@ public sealed partial class SettingsView : UserControl
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Windows.System.VirtualKey.Escape)
+        // Driven: Escape goes on to the presenter, which closes what index.ts would.
+        if (e.Key != Windows.System.VirtualKey.Escape || Driven)
         {
             return;
         }
@@ -979,6 +1018,12 @@ public sealed partial class SettingsView : UserControl
 
     public void Close()
     {
+        // Closing what never opened would leave the slide mid-state, and the
+        // next animated open would not show.
+        if (Visibility != Visibility.Visible)
+        {
+            return;
+        }
         HideAccountNumber();
         Animate(false, true);
     }

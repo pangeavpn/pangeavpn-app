@@ -23,7 +23,14 @@ internal sealed class PresenterShell : IDisposable
     private readonly UiSession session;
     private readonly HashSet<FrameworkElement> wired = [];
     private readonly Dictionary<string, TextBox> fields = [];
+    // Held: a collected DispatcherQueueTimer never fires.
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? clickTimer;
     private bool syncing;
+    private bool? settingsShown;
+    private bool? menuShown;
+    private string? accountShown;
+    private Views.SettingsView? settings;
+    private Views.HeaderMenu? menu;
 
     public UiDocument Document => session.Document;
 
@@ -36,6 +43,25 @@ internal sealed class PresenterShell : IDisposable
 
         if (window.Content is FrameworkElement root)
         {
+            settings = root.FindName("SettingsView") as Views.SettingsView;
+            menu = root.FindName("HeaderMenu") as Views.HeaderMenu;
+            if (settings is not null)
+            {
+                settings.Driven = true;
+                settings.Changed += OnSettingChanged;
+            }
+            if (menu is not null)
+            {
+                menu.Driven = true;
+                // index.ts closes the menu on a document click outside it.
+                menu.OutsidePressed += () =>
+                {
+                    if (session.Document.Body is { } body)
+                    {
+                        session.Click(body);
+                    }
+                };
+            }
             root.Loaded += (_, _) => Wire(root);
             root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: false);
         }
@@ -47,7 +73,42 @@ internal sealed class PresenterShell : IDisposable
             }
         };
         window.VisibilityChanged += (_, e) => session.Visibility(!e.Visible);
+        // click=<id>,<id>…: clicked in turn after load, as the parity
+        // oracle's --eval clicks the renderer (shell-side; not sent on).
+        var clicks = new Queue<string>();
+        if (preview is not null)
+        {
+            var parts = preview.Split('&').ToList();
+            var click = parts.FirstOrDefault(p => p.StartsWith("click=", StringComparison.Ordinal));
+            if (click is not null)
+            {
+                parts.Remove(click);
+                foreach (var id in Uri.UnescapeDataString(click["click=".Length..]).Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    clicks.Enqueue(id);
+                }
+                preview = string.Join('&', parts);
+            }
+        }
         session.Start(preview);
+        if (clicks.Count > 0)
+        {
+            clickTimer = window.DispatcherQueue.CreateTimer();
+            clickTimer.Interval = TimeSpan.FromMilliseconds(700);
+            clickTimer.Tick += (t, _) =>
+            {
+                if (clicks.TryDequeue(out var id))
+                {
+                    UiLog.Write($"ui: preview click {id} (nid {session.Document[id]?.Nid})");
+                    session.Click(id);
+                }
+                else
+                {
+                    t.Stop();
+                }
+            };
+            clickTimer.Start();
+        }
     }
 
     private static string IdOf(string name) => char.ToLowerInvariant(name[0]) + name[1..];
@@ -88,6 +149,8 @@ internal sealed class PresenterShell : IDisposable
             }
         }
         window.Render(Views.MainFromDom.Build(d));
+        SyncMenu(d);
+        SyncSettings(d);
         foreach (var (id, box) in fields)
         {
             if (d[id]?.Value is { } value && box.Text != value)
@@ -99,6 +162,125 @@ internal sealed class PresenterShell : IDisposable
         {
             Wire(root);
             WireRegionTiles(root);
+        }
+    }
+
+    // #menuDropdown.open
+    private void SyncMenu(UiDocument d)
+    {
+        if (menu is null || d["menuDropdown"] is not { } dropdown)
+        {
+            return;
+        }
+        menu.UpdateAvailable = d["menuUpdateBtn"] is { Hidden: false };
+        var open = dropdown.Has("open");
+        if (open == (menuShown ?? false))
+        {
+            return;
+        }
+        menuShown = open;
+        if (open)
+        {
+            _ = menu.OpenAsync();
+        }
+        else
+        {
+            menu.Close();
+        }
+    }
+
+    // #settingsOverlay.visible, the picker pane shown, and the revealed account number.
+    private void SyncSettings(UiDocument d)
+    {
+        if (settings is null || d["settingsOverlay"] is not { } overlay)
+        {
+            return;
+        }
+        settings.Render(Views.SettingsFromDom.Build(d));
+        var open = overlay.Has("visible");
+        if (open != (settingsShown ?? false))
+        {
+            settingsShown = open;
+            if (open)
+            {
+                settings.Open();
+            }
+            else
+            {
+                settings.Close();
+            }
+        }
+        if (open)
+        {
+            settings.ShowSubpane(Views.SettingsFromDom.OpenSubpane(d));
+        }
+        var revealed = d["accountNumberCopyBtn"] is { Hidden: false } ? d["accountNumberValue"]?.TextContent : null;
+        if (revealed != accountShown)
+        {
+            accountShown = revealed;
+            if (revealed is null)
+            {
+                settings.HideAccountNumber();
+            }
+            else
+            {
+                settings.RevealAccountNumber(revealed);
+            }
+        }
+    }
+
+    /// <summary>A settings control changed: the DOM event the same change makes in the renderer.</summary>
+    private void OnSettingChanged(string name, object? value)
+    {
+        var d = session.Document;
+        UiNode? Row(string hostId, string attr, string? v) =>
+            d[hostId]?.FindAll(n => n.Attr(attr) == v).FirstOrDefault();
+        switch (name)
+        {
+            case "AccentSwatches":
+                if (d.Root?.FindAll(n => n.Attr("data-accent") == value as string).FirstOrDefault() is { } swatch)
+                {
+                    session.Click(swatch);
+                }
+                break;
+            case "RegionStyleOptions":
+                if (Row("regionStyleOptions", "data-style", value as string) is { } style)
+                {
+                    session.Click(style);
+                }
+                break;
+            case "PreferredTransportSelect":
+                if (Row("transportOptions", "data-value", value as string) is { } option)
+                {
+                    session.Click(option);
+                }
+                else if (d["preferredTransportSelect"] is { } select)
+                {
+                    session.Change(select, value as string ?? "");
+                }
+                break;
+            case "SplitTunnelSearch":
+                // Its keystrokes already go out as input events.
+                break;
+            default:
+                if (d[IdOf(name)] is not { } node)
+                {
+                    break;
+                }
+                if (value is bool on)
+                {
+                    // A switch is a checkbox: clicking flips it and fires input and change.
+                    if (node.Checked != on)
+                    {
+                        session.Click(node);
+                    }
+                }
+                else
+                {
+                    // Selects, and fields committed on Enter or blur.
+                    session.Change(node, value as string ?? "");
+                }
+                break;
         }
     }
 
