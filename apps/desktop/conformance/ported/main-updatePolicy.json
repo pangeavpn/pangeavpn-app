@@ -1,0 +1,14 @@
+{
+  "module": "src/main/updatePolicy.ts",
+  "adapter": "adapters/main/updatePolicy.ts",
+  "go": "daemon/desktopcore/app/updatepolicy.go",
+  "goMethods": [
+    "compareVersions",
+    "isPrerelease",
+    "shouldOfferUpdate",
+    "latestReleaseRoute"
+  ],
+  "tests": [
+    "src/main/updatePolicy.test.ts"
+  ]
+}
