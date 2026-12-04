@@ -153,7 +153,7 @@ func TestDeviceItemPlan(t *testing.T) {
 		t.Errorf("item: %+v", item.Layout)
 	}
 	name := item.Children[0].Children[0]
-	if name.Kind != Box || !name.Layout.IsRow() || len(name.Children) != 2 {
+	if name.Kind != Box || !name.Layout.IsRow() || !name.Layout.InlineLine || len(name.Children) != 2 {
 		t.Fatalf("name: %+v", name)
 	}
 	if n := name.Children[0]; n.Kind != Text || !n.Layout.Ellipsis {
