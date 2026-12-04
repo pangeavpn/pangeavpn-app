@@ -272,58 +272,48 @@ enum Fonts {
         Font(displayNS(size, weight: weight) as CTFont)
     }
 
+    private static var monoCache: [String: NSFont] = [:]
+
+    /// SF Mono as Chrome draws the renderer's mono stack: on the design's
+    /// 0.6em advance. The monospaced system font sizes optically, which at
+    /// the rail's 0.68rem widens it to ~0.618em, enough to truncate values
+    /// the renderer fit. So the system font with optical sizing off, or SF
+    /// Mono by family, whichever is on 0.6em; the system font if neither.
     static func monoNS(_ size: Double, _ weight: NSFont.Weight = .regular) -> NSFont {
-        .monospacedSystemFont(ofSize: size, weight: weight)
+        let key = "\(size)@\(weight.rawValue)"
+        if let cached = monoCache[key] { return cached }
+        let system = NSFont.monospacedSystemFont(ofSize: size, weight: weight)
+        let opticalSize = NSFontDescriptor.AttributeName(rawValue: "NSCTFontOpticalSizeAttribute")
+        let candidates: [(String, NSFont?)] = [
+            ("optical-size none", NSFont(descriptor: system.fontDescriptor.addingAttributes([opticalSize: "none"]), size: size)),
+            ("SF Mono", NSFont(descriptor: NSFontDescriptor(fontAttributes: [
+                .family: "SF Mono",
+                .traits: [NSFontDescriptor.TraitKey.weight: weight.rawValue],
+            ]), size: size)),
+        ]
+        var chosen = system
+        var how = "system"
+        for (name, font) in candidates {
+            if let font, font.fontDescriptor.symbolicTraits.contains(.monoSpace), abs(zeroAdvance(font) / size - 0.6) < 0.004 {
+                chosen = font
+                how = name
+                break
+            }
+        }
+        ShellLog.write("fonts: mono \(key) \(how) (\(chosen.fontName), 0 advances \(String(format: "%.4f", zeroAdvance(chosen) / size))em; system \(String(format: "%.4f", zeroAdvance(system) / size))em)")
+        monoCache[key] = chosen
+        return chosen
+    }
+
+    private static func zeroAdvance(_ font: NSFont) -> Double {
+        var chars: [UniChar] = [0x30]
+        var glyph = CGGlyph()
+        CTFontGetGlyphsForCharacters(font as CTFont, &chars, &glyph, 1)
+        return CTFontGetAdvancesForGlyphs(font as CTFont, .horizontal, &glyph, nil, 1)
     }
 
     static func mono(_ size: Double, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
-    }
-
-    private static var trackCache: [String: CGFloat] = [:]
-
-    /// The tracking that undoes the size-specific tracking SwiftUI's Text
-    /// gives the monospaced system font (its 'trak' table). Chrome lays SF
-    /// Mono out on the bare glyph advances; Text adds ~0.17px a letter at
-    /// the rail's 0.68rem, enough to truncate values the renderer fit.
-    /// Measured on a real Text (CTLine does not apply the table), and
-    /// solved from two trackings, so it holds whether an explicit tracking
-    /// adds to the table's or replaces it. 0 for proportional fonts, whose
-    /// widths already match.
-    static func trakCompensation(_ font: NSFont) -> CGFloat {
-        guard font.fontDescriptor.symbolicTraits.contains(.monoSpace) else { return 0 }
-        let key = "\(font.fontName)@\(font.pointSize)"
-        if let cached = trackCache[key] { return cached }
-        let count = 40
-        let sample = String(repeating: "0", count: count)
-        var chars: [UniChar] = [0x30]
-        var glyph = CGGlyph()
-        CTFontGetGlyphsForCharacters(font as CTFont, &chars, &glyph, 1)
-        let advance = CTFontGetAdvancesForGlyphs(font as CTFont, .horizontal, &glyph, nil, 1)
-        let bare = CGFloat(advance) * CGFloat(count)
-        func width(_ tracking: CGFloat?) -> CGFloat {
-            var text = Text(sample).font(Font(font as CTFont))
-            if let tracking { text = text.tracking(tracking) }
-            return NSHostingView(rootView: text.fixedSize()).fittingSize.width
-        }
-        var result: CGFloat = 0
-        if advance > 0, width(0) - bare > 1 {
-            // Linear in the tracking: two samples fix it.
-            let t1: CGFloat = -0.1, t2: CGFloat = -0.3
-            let w1 = width(t1), w2 = width(t2)
-            let slope = (w1 - w2) / (t1 - t2)
-            if slope > 0 {
-                result = t1 + (bare - w1) / slope
-            }
-            // A tracking that replaces the table's solves to ~0, which
-            // would leave the table on: keep one set.
-            if abs(result) < 0.001 {
-                result = -0.001
-            }
-        }
-        ShellLog.write("fonts: \(key) tracking \(String(format: "%.3f", result)) (bare \(String(format: "%.1f", bare)), Text \(String(format: "%.1f", width(0))) over \(count))")
-        trackCache[key] = result
-        return result
     }
 
     /// rem in px.

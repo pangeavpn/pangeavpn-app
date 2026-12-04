@@ -36,7 +36,7 @@ struct CSSText: View {
         let extra = max(0, target - natural)
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
-            .tracking(tracking + Fonts.trakCompensation(font))
+            .tracking(tracking)
             .underline(underline)
             .foregroundStyle(color)
             .lineLimit(lines)
