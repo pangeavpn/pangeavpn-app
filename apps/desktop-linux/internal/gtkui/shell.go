@@ -49,6 +49,7 @@ type Shell struct {
 	loading *loadingView
 	flow    *flowView
 	screens []*screen
+	layers  []layer // the overlay's layers in z order
 
 	mapData   *mapdraw.Map
 	painter   *mapdraw.Painter

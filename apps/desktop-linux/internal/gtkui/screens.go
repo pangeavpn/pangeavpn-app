@@ -34,6 +34,9 @@ type screenSpec struct {
 	// Inline: the slot flows inside another view, where Place packs it,
 	// rather than on the window's overlay.
 	Inline bool
+	// Blur is the root's backdrop-filter: blur(px) while it shows. GTK has
+	// no backdrop filter, so everything beneath blurs itself instead.
+	Blur int
 }
 
 var screenSpecs []screenSpec
@@ -85,6 +88,34 @@ func (s *Shell) addLayers(own ...layer) {
 	sort.SliceStable(all, func(i, j int) bool { return all[i].z < all[j].z })
 	for _, l := range all {
 		s.root.AddOverlay(l.w)
+	}
+	s.layers = all
+}
+
+// blurClasses are the stylesheet's filter classes, by radius in px.
+var blurClasses = map[int]string{6: "backdrop-blur-6"}
+
+// applyBackdropBlur blurs the background and every layer under the
+// topmost shown screen that has a backdrop-filter, and nothing otherwise.
+func (s *Shell) applyBackdropBlur() {
+	z, cls := 0, ""
+	for _, sc := range s.screens {
+		if sc.spec.Blur > 0 && !sc.spec.Inline && sc.slot.Visible() && sc.spec.Z >= z {
+			z, cls = sc.spec.Z, blurClasses[sc.spec.Blur]
+		}
+	}
+	set := func(w gtk.Widgetter, on bool) {
+		for _, c := range blurClasses {
+			if on && c == cls {
+				gtk.BaseWidget(w).AddCSSClass(c)
+			} else {
+				gtk.BaseWidget(w).RemoveCSSClass(c)
+			}
+		}
+	}
+	set(s.bg, cls != "")
+	for _, l := range s.layers {
+		set(l.w, cls != "" && l.z < z)
 	}
 }
 
@@ -154,4 +185,5 @@ func (s *Shell) updateScreens(d *uitree.Document) {
 			sc.cur = nil
 		}
 	}
+	s.applyBackdropBlur()
 }
