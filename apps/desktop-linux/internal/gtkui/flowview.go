@@ -441,6 +441,13 @@ func flowName(it flow.Item) string {
 	return ""
 }
 
+// maxContentChars is a wrapping label's max-width-chars when it asks for
+// its unwrapped width, as a CSS max-content box does. Not -1: unset, GTK
+// guesses a narrower natural width for a long wrapping label (the device
+// limit subtitle took 321px of the 364 Chrome gave it, and wrapped a word
+// early).
+const maxContentChars = 10000
+
 // packChildren renders the children and packs them in order, moving
 // only when the list changed.
 func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
@@ -473,9 +480,11 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 		if !c.Layout.Abs {
 			flowIndex++
 		}
-		if cw.lbl != nil && c.Kind == flow.Text && !c.Layout.NoWrap && !c.Layout.Ellipsis {
+		if cw.lbl != nil && (c.Kind == flow.Text || c.Kind == flow.Button) && !c.Layout.NoWrap && !c.Layout.Ellipsis {
 			// In a row a paragraph asks for its unwrapped width (flex items
-			// start at max-content), and in a shrink-to-fit box; in a
+			// start at max-content), and in a shrink-to-fit box; so does a
+			// button's own line (Cancel and Send in .diagnostics-actions
+			// otherwise broke after every letter); in a
 			// column it takes the column's, or shrinks to fit when the
 			// column aligns it (align-items: center).
 			cross := l.Align
@@ -484,12 +493,12 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			}
 			want := 1
 			if row || l.FitWidth || (cross != flow.Stretch && cross != flow.Fill) {
-				want = -1
+				want = maxContentChars
 			}
 			if cross == flow.Stretch && l.Align == flow.Stretch && c.Layout.AlignSelf == 0 && (c.Layout.Width > 0 || c.Layout.MaxWidth > 0) {
 				// A block with a width sits at the start of its column
 				// (placeChild) at that width, or its text's if narrower.
-				want = -1
+				want = maxContentChars
 			}
 			if cw.lbl.MaxWidthChars() != want {
 				cw.lbl.SetMaxWidthChars(want)
