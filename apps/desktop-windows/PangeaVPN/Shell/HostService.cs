@@ -204,6 +204,14 @@ public sealed class HostService : IDisposable
             case "relaunch": Relaunch(Arg(args, 0)); return null;
             case "setDockVisible":
             case "setDockIcon": return null;
+            case "dockVisible": return false;
+            // Windows has no global menu bar; the core sends null here anyway.
+            case "setApplicationMenu": return null;
+            // TODO(main process): close the window for good; apply the web-contents
+            // lockdown (deny new windows as "window.open" {url}, block navigation off
+            // the app's pages, deny permissions and certificate errors).
+            case "destroyWindow":
+            case "installSecurityGuards": return null;
         }
         throw new InvalidOperationException($"unknown host call {method}");
     }
