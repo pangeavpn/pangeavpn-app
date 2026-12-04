@@ -1,4 +1,4 @@
-// Go-backed stand-in for src/main/daemonTokenPaths.ts (daemon/desktopcore/tokenpaths.go).
+// Go-backed stand-in for src/main/daemonTokenPaths.ts (daemon/desktopcore/platform/tokenpaths.go).
 import { goPure } from "../../goBridge.ts";
 
 export function daemonTokenCandidatePaths(

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,61 +209,5 @@ func TestAFullQueueDropsTheOldestEvent(t *testing.T) {
 	}
 	if got := string(c.NextEvent(0)); got != `{"type":"n","data":5}` {
 		t.Fatalf("oldest kept event = %s", got)
-	}
-}
-
-// The candidate list itself is checked by the unchanged daemonTokenPaths.test.ts
-// (apps/desktop/conformance). These cover the platformPaths.ts half.
-func TestTheTokenPathFollowsWhoOwnsTheDaemon(t *testing.T) {
-	none := func(string) bool { return false }
-	only := func(want ...string) func(string) bool {
-		return func(p string) bool {
-			for _, w := range want {
-				if filepath.Clean(p) == filepath.Clean(w) {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	cases := []struct {
-		name string
-		host hostPaths
-		want string
-	}{
-		{"windows uses SystemDrive, never %ProgramData%", hostPaths{goos: "windows", systemDrive: "D:", exists: none}, `D:\ProgramData\PangeaVPN\daemon-token.txt`},
-		{"windows defaults to C:", hostPaths{goos: "windows", exists: none}, `C:\ProgramData\PangeaVPN\daemon-token.txt`},
-		{"an installed mac app uses the system daemon", hostPaths{goos: "darwin", execPath: "/Applications/PangeaVPN.app/Contents/MacOS/PangeaVPN", userAppDataDir: "/Users/u/Library/Application Support", exists: only(macLaunchDaemonPlist)}, "/Library/Application Support/PangeaVPN/daemon-token.txt"},
-		{"a mac dev build uses the user dir", hostPaths{goos: "darwin", execPath: "/Users/u/DerivedData/PangeaVPN.app/Contents/MacOS/PangeaVPN", userAppDataDir: "/Users/u/Library/Application Support", exists: only(macLaunchDaemonPlist)}, "/Users/u/Library/Application Support/pangeavpn-desktop/daemon-token.txt"},
-		{"a mac app without the launch daemon uses the user dir", hostPaths{goos: "darwin", execPath: "/Applications/PangeaVPN.app/Contents/MacOS/PangeaVPN", userAppDataDir: "/Users/u/Library/Application Support", exists: none}, "/Users/u/Library/Application Support/pangeavpn-desktop/daemon-token.txt"},
-		{"a managed linux service owns /etc/pangeavpn", hostPaths{goos: "linux", userAppDataDir: "/home/u/.config", exists: only("/lib/systemd/system/pangea-daemon.service")}, "/etc/pangeavpn/daemon-token.txt"},
-		{"an unmanaged linux install uses the user dir", hostPaths{goos: "linux", userAppDataDir: "/home/u/.config", exists: none}, "/home/u/.config/pangeavpn-desktop/daemon-token.txt"},
-	}
-	for _, tc := range cases {
-		if got := tc.host.tokenPath(); filepath.ToSlash(got) != filepath.ToSlash(filepath.Clean(tc.want)) {
-			t.Errorf("%s: got %s, want %s", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestAnUnreadableDaemonTokenIsReportedNotSkipped(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("chmod cannot make a file unreadable on Windows")
-	}
-	dir := t.TempDir()
-	tok := filepath.Join(dir, "pangeavpn-desktop", "daemon-token.txt")
-	if err := os.MkdirAll(filepath.Dir(tok), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(tok, []byte(goodToken), 0o000); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.ReadFile(tok); err == nil {
-		t.Skip("running as root: every file is readable")
-	}
-	// Unmanaged: the user dir is the app's own, so an unreadable token is skipped.
-	h := hostPaths{goos: "linux", userAppDataDir: dir, exists: func(string) bool { return false }}
-	if _, err := h.readDaemonTokens(); err != nil {
-		t.Fatalf("unmanaged install: %v", err)
 	}
 }
