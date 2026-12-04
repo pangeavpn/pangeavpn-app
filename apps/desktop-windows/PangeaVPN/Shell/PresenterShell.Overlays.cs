@@ -32,6 +32,7 @@ internal sealed partial class PresenterShell
     private bool? recoveryShown;
     private bool? recoveryWorking;
     private DeviceLimitView? deviceLimit;
+    private FrameworkElement? logsSection;
     private ExpiredView? expired;
 
     private void BindOverlays(FrameworkElement root)
@@ -66,6 +67,17 @@ internal sealed partial class PresenterShell
             devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
         deviceLimit = root.FindName("DeviceLimitView") as DeviceLimitView;
+        logsSection = root.FindName("LogsSection") as FrameworkElement;
+        if (root.FindName("LogsToggle") is Button logsToggle)
+        {
+            logsToggle.Click += (_, _) =>
+            {
+                if (session.Document["logsSection"]?.FindClass("collapse-toggle") is { } toggle)
+                {
+                    session.Click(toggle);
+                }
+            };
+        }
         expired = root.FindName("ExpiredView") as ExpiredView;
         loading = root.FindName("LoadingView") as LoadingView;
         recovery = root.FindName("DaemonRecoveryView") as DaemonRecoveryView;
@@ -105,6 +117,39 @@ internal sealed partial class PresenterShell
         }
         SyncBoot(d);
         SyncScreens(d);
+        SyncLogs(d);
+    }
+
+    // #logsSection[hidden] below the stage, .is-open showing its content, and #logs's text.
+    private void SyncLogs(UiDocument d)
+    {
+        if (logsSection is null || window?.Content is not FrameworkElement root || d["logsSection"] is not { } section)
+        {
+            return;
+        }
+        logsSection.Visibility = section.Hidden ? Visibility.Collapsed : Visibility.Visible;
+        if (section.Hidden)
+        {
+            return;
+        }
+        var open = section.Has("is-open");
+        if (root.FindName("LogsSectionContent") is FrameworkElement content)
+        {
+            content.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (root.FindName("LogsArrowTurn") is Microsoft.UI.Xaml.Media.RotateTransform turn)
+        {
+            turn.Angle = open ? 180 : 0;
+        }
+        if (root.FindName("LogsTitle") is TextBlock title && section.FindClass("collapse-toggle")?.Elements.FirstOrDefault() is { } label)
+        {
+            title.Text = label.TextContent;
+        }
+        if (root.FindName("LogsText") is TextBlock text && d["logs"] is { } logs && text.Text != logs.TextContent)
+        {
+            text.Text = logs.TextContent;
+        }
+        Mirror(root, d, "copyDiagnosticsBtn", "copyLogsBtn", "openLogsFolderBtn", "sendDiagnosticsBtn", "clearLogsBtn");
     }
 
     // The screens that cover the window or the stage: #deviceLimitScreen[hidden], #expiredScreen[hidden].

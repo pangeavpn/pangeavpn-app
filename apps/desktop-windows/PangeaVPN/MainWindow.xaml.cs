@@ -66,6 +66,8 @@ public sealed partial class MainWindow : Window
         // so Chromium starts it at the column's edge: 58px bled off the left.
         // Vertically it is centred in the stage. Under dir=rtl the column's
         // start edge is its right, and the physical left margin bleeds nothing.
+        // .stage's min-height: the window less the shell's 14px padding and the header.
+        ShellScroll.SizeChanged += (_, e) => Stage.MinHeight = Math.Max(0, e.NewSize.Height - 28 - 46);
         MapStage.SizeChanged += (_, e) =>
         {
             Canvas.SetLeft(Map, Strings.IsRtl ? 0 : -58);
@@ -195,6 +197,9 @@ public sealed partial class MainWindow : Window
         BrandLogo.Foreground = ThemeManager.IsLight
             ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x84, 0x84, 0x7c))
             : (Brush)Application.Current.Resources["Accent"];
+        // .panel: color-mix(surface 45%, transparent) over color-mix(border 30%, transparent).
+        LogsSection.Background = new SolidColorBrush(ThemeManager.WithAlpha(ThemeManager.Token("BgSurface"), 0.45));
+        LogsSection.BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(ThemeManager.Token("Border"), 0.30));
     }
 
     public void Render(MainViewState s)

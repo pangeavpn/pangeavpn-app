@@ -132,8 +132,19 @@ internal sealed partial class PresenterShell : IDisposable
                         session.Input(input, value, value.Length);
                         return;
                     }
-                    // An id, or .class for the first element with that class.
-                    var node = id.StartsWith('.') ? session.Document.Root?.FindClass(id[1..]) : session.Document[id];
+                    // scroll:<Name> scrolls that scroll viewer to its end, as the oracle sets scrollTop.
+                    if (id.StartsWith("scroll:", StringComparison.Ordinal))
+                    {
+                        if (window?.Content is FrameworkElement content && content.FindName(id["scroll:".Length..]) is ScrollViewer scroller)
+                        {
+                            scroller.ChangeView(null, scroller.ScrollableHeight, null, disableAnimation: true);
+                        }
+                        return;
+                    }
+                    // An id, .class for the first element with that class, or "id .class" for the first under that id.
+                    var node = id.Split(' ', 2) is [var scope, var cls]
+                        ? session.Document[scope]?.FindClass(cls.TrimStart('.'))
+                        : id.StartsWith('.') ? session.Document.Root?.FindClass(id[1..]) : session.Document[id];
                     UiLog.Write($"ui: preview click {id} (nid {node?.Nid})");
                     if (node is not null)
                     {
