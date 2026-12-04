@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the native app and the daemon binary it
+  carries (Contents/Resources/daemon/daemon). scripts/package-macos.mjs signs
+  both with this file; scripts/verify-macos-package.mjs fails a build whose
+  signatures carry any key not listed here.
+
+  The Electron build used apps/desktop/build/entitlements.mac.plist for the
+  app, every helper and the daemon (electron-builder's entitlementsInherit).
+  It held one key, and none of it carries over:
+
+  - com.apple.security.cs.allow-jit: dropped. V8 needs MAP_JIT under the
+    hardened runtime. Nothing here has a JavaScript engine: the app is
+    Swift/AppKit plus the Go core (libpangeacore.a), and the daemon is Go,
+    with Chromium's net stack (naive_cgo) but not V8. Go never maps
+    executable memory at run time.
+
+  Nothing is added, and why each candidate is not needed:
+
+  - Network (com.apple.security.network.client/server): App Sandbox only.
+    Neither binary is sandboxed (ENABLE_APP_SANDBOX: NO); the app talks to
+    the hub and to the daemon on 127.0.0.1, the daemon opens its own
+    sockets and the tunnel as root.
+  - Keychain (keychain-access-groups): only for the data-protection
+    keychain, which needs a provisioning profile. The core keeps its secrets
+    in files it encrypts itself and reads trust settings through
+    /usr/bin/security; legacy keychain items need no entitlement. The app
+    keeps Electron's signing identifier (com.pangea.pangeavpn) and Team ID,
+    so its designated requirement, and any keychain ACL tied to it, is the
+    same.
+  - Apple Events (com.apple.security.automation.apple-events): daemon
+    elevation runs /usr/bin/osascript "do shell script ... with
+    administrator privileges", a separate process that sends no Apple Event
+    to another app. Electron did the same without the entitlement.
+  - disable-library-validation / allow-unsigned-executable-memory /
+    allow-dyld-environment-variables: no third-party dylib is loaded
+    (libpangeacore.a and the naive lib are static), and nothing patches code.
+-->
+<plist version="1.0">
+<dict/>
+</plist>
