@@ -201,8 +201,11 @@ jobs:
           cache: true
           cache-dependency-path: daemon/go.sum
 
-      - name: Install workspace dependencies
-        run: npm ci
+      # The native app is an Xcode project generated from project.yml.
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
 
       # PR builds never see the certificates, and fork builds have no secrets;
       # both stay ad-hoc signed. Everything else ships Developer ID signed and notarized.
@@ -257,14 +260,12 @@ jobs:
             echo "::warning::APPLE_API_KEY_P8_BASE64 is not set; installers are signed but not notarized."
           fi
 
+      # The SwiftUI/AppKit app over the Go core, signed inside-out with
+      # MAC_CODESIGN_IDENTITY (ad-hoc without it), notarized when the API key
+      # is set, and verified; the same pkg names and paths electron-builder made.
       - name: Build macOS installers
-        run: npm run build-bin:mac
+        run: node scripts/package-macos.mjs --arch arm64,x64
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Identities come from MAC_CODESIGN_IDENTITY (or ad-hoc "-"), never discovery.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # Ad-hoc signing (mac.identity "-") uses no secrets; PR builds skip it otherwise and fail verification.
-          CSC_FOR_PULL_REQUEST: 'true'
           # Fail the build rather than quietly shipping the naive stub.
           PANGEA_REQUIRE_NAIVE: '1'
 
