@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
@@ -122,5 +123,57 @@ func TestStateClassesAndLinks(t *testing.T) {
 	}
 	if c := box.Children[1]; c.Kind != Check || !c.Checked || !c.Has("checked") {
 		t.Errorf("check %+v", c)
+	}
+}
+
+func TestUpdateModalPlan(t *testing.T) {
+	d := doc(t,
+		el(1, "div", []string{"update-overlay", "visible"}, 2),
+		el(2, "div", []string{"update-modal"}, 3, 5, 7, 18, 20),
+		el(3, "button", []string{"update-close"}, 4),
+		text(4, "×"),
+		el(5, "h2", []string{"update-title"}, 6),
+		text(6, "Update Available"),
+		el(7, "p", []string{"update-versions"}, 8, 10, 12, 14, 16),
+		el(8, "span", []string{"update-version-label"}, 9),
+		text(9, "Current"),
+		el(10, "span", []string{"update-version-value"}, 11),
+		text(11, "1.0.0"),
+		el(12, "span", []string{"update-arrow"}, 13),
+		text(13, "→"),
+		el(14, "span", []string{"update-version-label"}, 15),
+		text(15, "Latest"),
+		el(16, "span", []string{"update-version-value"}, 17),
+		text(17, "1.1.0"),
+		el(18, "button", []string{"login-button", "update-download-btn"}, 19),
+		text(19, "Download Update"),
+		el(20, "p", []string{"update-message"}),
+	)
+	it, ok := Build(d.ByNID(1))
+	if !ok || it.Kind != Box || !it.Layout.IsRow() || it.Layout.Align != Center || it.Layout.Justify != Center {
+		t.Fatalf("overlay: %+v", it.Layout)
+	}
+	m := it.Children[0]
+	if m.Layout.Width != 340 || !m.Layout.Scroll || m.Layout.IsRow() || m.Layout.Gap != 14 || len(m.Children) != 5 {
+		t.Fatalf("modal: %+v, %d children", m.Layout, len(m.Children))
+	}
+	if !strings.HasSuffix(m.Sig(), "|abs") {
+		t.Errorf("modal sig %q: the close button is positioned", m.Sig())
+	}
+	if c := m.Children[0]; c.Kind != Special || c.Special != "close-x" || !c.Layout.Abs {
+		t.Errorf("close: %+v", c)
+	}
+	v := m.Children[2]
+	if v.Kind != Box || !v.Layout.IsRow() || len(v.Children) != 5 {
+		t.Fatalf("versions: %+v", v)
+	}
+	if l := v.Children[0]; l.Kind != Text || !l.Layout.Upper || l.Layout.TextAlign != Center {
+		t.Errorf("version label: %+v", l.Layout)
+	}
+	if b := m.Children[3]; b.Kind != Button || b.Plain() != "Download Update" {
+		t.Errorf("download: %+v", b)
+	}
+	if msg := m.Children[4]; msg.Kind != Text || len(msg.Runs) != 0 {
+		t.Errorf("message: %+v", msg)
 	}
 }
