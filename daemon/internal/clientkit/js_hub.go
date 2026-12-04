@@ -877,64 +877,8 @@ func jsLocalToUTC(localMs float64) float64 {
 	return float64(best)
 }
 
-// JSDecodeUTF8 is Buffer#toString("utf8"): the WHATWG UTF-8 decoder, which
-// replaces each maximal ill-formed subsequence with one U+FFFD (Go's own
-// decoding replaces byte by byte) and keeps a leading BOM.
-func JSDecodeUTF8(b []byte) string {
-	var out strings.Builder
-	out.Grow(len(b))
-	needed, seen := 0, 0
-	lower, upper := byte(0x80), byte(0xBF)
-	var cp rune
-	for i := 0; i < len(b); {
-		c := b[i]
-		if needed == 0 {
-			switch {
-			case c <= 0x7F:
-				out.WriteByte(c)
-			case c >= 0xC2 && c <= 0xDF:
-				needed, cp = 1, rune(c&0x1F)
-			case c >= 0xE0 && c <= 0xEF:
-				if c == 0xE0 {
-					lower = 0xA0
-				} else if c == 0xED {
-					upper = 0x9F
-				}
-				needed, cp = 2, rune(c&0x0F)
-			case c >= 0xF0 && c <= 0xF4:
-				if c == 0xF0 {
-					lower = 0x90
-				} else if c == 0xF4 {
-					upper = 0x8F
-				}
-				needed, cp = 3, rune(c&0x07)
-			default:
-				out.WriteRune(utf8.RuneError)
-			}
-			i++
-			continue
-		}
-		if c < lower || c > upper {
-			// Ill-formed: replace what was gathered and look at c afresh.
-			needed, seen, cp = 0, 0, 0
-			lower, upper = 0x80, 0xBF
-			out.WriteRune(utf8.RuneError)
-			continue
-		}
-		lower, upper = 0x80, 0xBF
-		cp = cp<<6 | rune(c&0x3F)
-		seen++
-		i++
-		if seen == needed {
-			out.WriteRune(cp)
-			needed, seen, cp = 0, 0, 0
-		}
-	}
-	if needed != 0 {
-		out.WriteRune(utf8.RuneError)
-	}
-	return out.String()
-}
+// JSDecodeUTF8 (js_channel.go) is the Buffer#toString("utf8") decoder the
+// hub modules use; it keeps a leading BOM, as node does.
 
 // jsUnbase64 is node's base64 decoding table: both the standard and the URL
 // alphabet, 255 for anything else ('=' included).

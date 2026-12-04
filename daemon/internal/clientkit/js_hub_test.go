@@ -166,7 +166,7 @@ func TestJSBufferFromBase64(t *testing.T) {
 }
 
 // Expected values are node's Buffer#toString("utf8").
-func TestJSDecodeUTF8(t *testing.T) {
+func TestJSDecodeUTF8FromHub(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"e28241", "\ufffdA"},
 		{"f09f98eda080", "\ufffd\ufffd\ufffd\ufffd"},
