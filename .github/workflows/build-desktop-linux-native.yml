@@ -103,7 +103,9 @@ jobs:
       - name: Build
         working-directory: apps/desktop-linux
         run: |
-          go build -trimpath -ldflags "-X main.version=0.0.0-ci.${GITHUB_RUN_NUMBER}" -o pangeavpn .
+          # The checkout is owned by another user than the container's root, so
+          # git will not read it for the VCS stamp; the version is in ldflags.
+          go build -trimpath -buildvcs=false -ldflags "-X main.version=0.0.0-ci.${GITHUB_RUN_NUMBER}" -o pangeavpn .
           ls -la pangeavpn
           ldd pangeavpn | grep -E 'gtk|adwaita|X11' || true
 
