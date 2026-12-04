@@ -126,6 +126,47 @@ func TestStateClassesAndLinks(t *testing.T) {
 	}
 }
 
+func TestDeviceItemPlan(t *testing.T) {
+	d := doc(t,
+		el(1, "div", []string{"update-modal", "devices-modal-card"}, 2),
+		el(2, "div", []string{"device-list"}, 3),
+		el(3, "div", []string{"device-item"}, 4, 12),
+		el(4, "div", []string{"device-info"}, 5, 10),
+		el(5, "span", []string{"device-name"}, 6, 8),
+		el(6, "span", nil, 7),
+		text(7, "Swift Fox"),
+		el(8, "span", []string{"device-current-badge"}, 9),
+		text(9, "This device"),
+		el(10, "span", []string{"device-date"}, 11),
+		text(11, "Added Sep 10, 2026"),
+		el(12, "div", []string{"device-actions"}, 13),
+		el(13, "button", []string{"device-rename-btn"}, 14),
+		text(14, "Rename"),
+	)
+	card, _ := Build(d.ByNID(1))
+	list := card.Children[0]
+	if list.Layout.MaxHeight != 240 || !list.Layout.Scroll {
+		t.Errorf("list in the modal: %+v", list.Layout)
+	}
+	item := list.Children[0]
+	if !item.Layout.IsRow() || item.Layout.Justify != Between || item.Layout.TextAlign != Start {
+		t.Errorf("item: %+v", item.Layout)
+	}
+	name := item.Children[0].Children[0]
+	if name.Kind != Box || !name.Layout.IsRow() || len(name.Children) != 2 {
+		t.Fatalf("name: %+v", name)
+	}
+	if n := name.Children[0]; n.Kind != Text || !n.Layout.Ellipsis {
+		t.Errorf("name text: %+v", n.Layout)
+	}
+	if b := name.Children[1]; b.Kind != Text || !b.Layout.Upper || b.Layout.Ellipsis {
+		t.Errorf("badge: %+v", b.Layout)
+	}
+	if a := item.Children[1]; a.Kind != Box || a.Children[0].Kind != Button {
+		t.Errorf("actions: %+v", a)
+	}
+}
+
 func TestUpdateModalPlan(t *testing.T) {
 	d := doc(t,
 		el(1, "div", []string{"update-overlay", "visible"}, 2),

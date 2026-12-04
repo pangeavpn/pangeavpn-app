@@ -1,7 +1,8 @@
 package flow
 
 // The modals (styles.css "Update modal"): #updateOverlay, #devicesModal
-// and #diagnosticsModal share .update-overlay and .update-modal.
+// and #diagnosticsModal share .update-overlay and .update-modal; the
+// diagnostics card's own rules follow, as they do in styles.css.
 func init() {
 	Register(
 		// position: fixed; inset: 0; display: flex; centred.
@@ -14,5 +15,13 @@ func init() {
 		Rule{Sel: ".update-versions", L: Layout{Display: Flex, Align: Center, Justify: Center, Gap: 8}},
 		Rule{Sel: ".update-version-label", L: Layout{Upper: true}},
 		Rule{Sel: ".update-message", L: Layout{Keep: true}},
+		// .diagnostics-modal-card comes after .update-modal in styles.css:
+		// 380px, text-align: start.
+		Rule{Sel: ".diagnostics-modal-card", L: Layout{Width: 380, TextAlign: Start}},
+		Rule{Sel: "#diagnosticsConfirm", L: Layout{Display: Flex, Column: true, Gap: 14}},
+		Rule{Sel: "#diagnosticsResult", L: Layout{Display: Flex, Column: true, Gap: 14}},
+		Rule{Sel: ".diagnostics-field", L: Layout{Display: Flex, Column: true, Gap: 6}},
+		Rule{Sel: ".diagnostics-actions", L: Layout{Display: Flex, Justify: End, Gap: 8}},
+		Rule{Sel: ".diagnostics-code", L: Layout{TextAlign: Center}},
 	)
 }
