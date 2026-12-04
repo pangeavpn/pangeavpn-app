@@ -1,0 +1,160 @@
+name: Build Desktop Linux (native)
+
+# The GTK 4 / libadwaita shell in apps/desktop-linux. It cannot be built on
+# the Windows machines it is written on, so this job is its compiler and
+# its eyes: it vets, tests and builds the shell, then screenshots its window
+# under Xvfb and diffs it against the Electron renderer's oracle.
+#
+# gotk4 and gotk4-adwaita are generated from the GNOME 50 stack and call
+# GTK 4.22 and libadwaita 1.9 functions unconditionally, which the
+# ubuntu-24.04 image lacks (GTK 4.14, libadwaita 1.5). The job runs in an
+# Ubuntu 26.04 container instead; the oracle's Chrome runs there too, so
+# both sides draw with the same fontconfig.
+
+on:
+  push:
+    branches:
+      - feat/native-desktop
+    paths:
+      - 'apps/desktop-linux/**'
+      - 'daemon/**'
+      - 'apps/desktop/src/renderer/**'
+      - 'apps/desktop/scripts/preview/**'
+      - 'scripts/parity/**'
+      - '.github/workflows/build-desktop-linux-native.yml'
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'Container image: Ubuntu with GTK >= 4.22 and libadwaita >= 1.9'
+        default: 'ubuntu:26.04'
+        type: string
+
+concurrency:
+  group: build-desktop-linux-native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Deterministic drawing under Xvfb: X11, the cairo renderer, no a11y bus.
+  GDK_BACKEND: x11
+  GSK_RENDERER: cairo
+  NO_AT_BRIDGE: '1'
+  GTK_A11Y: none
+  LANG: C.UTF-8
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  build:
+    name: Build, test and parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ${{ inputs.image || 'ubuntu:26.04' }}
+      options: --shm-size=1g
+    steps:
+      - name: Install GTK, libadwaita, X tools, fonts and Chrome
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git tar xz-utils gcc libc6-dev \
+            libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config \
+            xvfb xauth xdotool x11-utils imagemagick dbus dbus-x11 \
+            fonts-dejavu-core fonts-liberation fontconfig python3 python3-pil
+          curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          apt-get install -y /tmp/chrome.deb
+          # The container runs as root, where Chrome needs --no-sandbox.
+          printf '#!/bin/sh\nexec /usr/bin/google-chrome --no-sandbox "$@"\n' > /usr/local/bin/chrome-oracle
+          chmod +x /usr/local/bin/chrome-oracle
+          google-chrome --version
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Toolkit and fonts
+        run: |
+          . /etc/os-release && echo "$PRETTY_NAME"
+          pkg-config --modversion gtk4 gtk4-x11 libadwaita-1 gobject-introspection-1.0
+          # The renderer's stacks fall back to these; Chrome and GTK both ask fontconfig.
+          for f in system-ui sans-serif monospace "Space Grotesk" "Sora" "SF Mono" "Segoe UI"; do
+            printf '%-14s -> ' "$f"; fc-match "$f"
+          done
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop-linux/go.mod
+          cache: true
+          cache-dependency-path: |
+            apps/desktop-linux/go.sum
+            daemon/go.sum
+
+      - name: Vet
+        working-directory: apps/desktop-linux
+        run: go vet ./...
+
+      # The D-Bus tests (tray, notifications, the shortcuts portal) talk to
+      # fakes on a private session bus.
+      - name: Test
+        working-directory: apps/desktop-linux
+        run: dbus-run-session -- go test -p 2 -count=1 ./...
+
+      - name: Build
+        working-directory: apps/desktop-linux
+        run: |
+          go build -trimpath -ldflags "-X main.version=0.0.0-ci.${GITHUB_RUN_NUMBER}" -o pangeavpn .
+          ls -la pangeavpn
+          ldd pangeavpn | grep -E 'gtk|adwaita|X11' || true
+
+      - name: Smoke run
+        working-directory: apps/desktop-linux
+        shell: bash
+        run: |
+          # Starts, draws the sign-in preview and is stopped; GTK warnings show here.
+          code=0
+          xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" timeout -s INT 8 ./pangeavpn --ui-preview=auth=0 || code=$?
+          echo "exit $code (124 means the timeout stopped it)"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Build shared types
+        run: npm run build --workspace @pangeavpn/shared-types
+
+      - name: Parity
+        shell: bash
+        env:
+          CHROME: /usr/local/bin/chrome-oracle
+        run: |
+          node apps/desktop/scripts/preview/serve.mjs --port=5199 > serve.log 2>&1 &
+          for i in $(seq 90); do curl -sf http://127.0.0.1:5199/ > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:5199/ > /dev/null || { cat serve.log; exit 1; }
+          xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" dbus-run-session -- \
+            sh scripts/parity/linux-parity.sh "$PWD/apps/desktop-linux/pangeavpn" parity
+          cat parity/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload parity images
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux-parity
+          path: |
+            parity/
+            serve.log
+          if-no-files-found: warn
+
+      - name: Upload binary
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pangeavpn-linux-gtk-amd64
+          path: apps/desktop-linux/pangeavpn

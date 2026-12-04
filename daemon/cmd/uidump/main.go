@@ -31,7 +31,7 @@ func main() {
 	}
 	c := desktopcore.New(desktopcore.Options{DaemonURL: "http://127.0.0.1:1"})
 	defer c.Close()
-	args, _ := json.Marshal(map[string]any{"platform": "win32", "preview": os.Args[1], "osLocale": "en-US"})
+	args, _ := json.Marshal(map[string]any{"platform": platform(), "preview": os.Args[1], "osLocale": "en-US"})
 	var start struct {
 		OK     bool            `json:"ok"`
 		Result dom.Patch       `json:"result"`
@@ -135,4 +135,12 @@ func main() {
 		}
 	}
 	walk(root, 0)
+}
+
+// platform is ui.start's platform: UIDUMP_PLATFORM, or win32.
+func platform() string {
+	if p := os.Getenv("UIDUMP_PLATFORM"); p != "" {
+		return p
+	}
+	return "win32"
 }

@@ -1,0 +1,345 @@
+import AppKit
+import SwiftUI
+
+/// #loginScreen: the aside (glow, dot grid, breathing map, wordmark) and
+/// the 352px sign-in column (the chooser, or the browser sign-in panel).
+struct LoginView: View {
+    let doc: UiDocument
+    let screen: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: 0) {
+            LoginAside()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoginContent(doc: doc)
+                .frame(width: 352)
+                .frame(maxHeight: .infinity)
+        }
+        .background(look.p.bgBase.color)
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                if let theme = doc["loginThemeToggleBtn"], theme.shown {
+                    ThemeToggle(node: theme)
+                }
+                if let settings = doc["loginSettingsBtn"], settings.shown {
+                    NodeButton(settings) { hover in
+                        IconButtonChrome(hover: hover) { color in
+                            NodeIcon(node: settings, size: 17, color: color)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 12)
+            .padding(.trailing, 12)
+        }
+    }
+}
+
+/// .login-aside: two radial gradients over the base, the bottom fade, the
+/// map and the wordmark.
+struct LoginAside: View {
+    @Environment(\.look) private var look
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            // circle at 42% 46%, farthest-corner, fading out by 62%.
+            let cx = w * 0.42
+            let cy = h * 0.46
+            let farthest = sqrt(pow(max(cx, w - cx), 2) + pow(max(cy, h - cy), 2))
+            ZStack(alignment: .topLeading) {
+                look.p.bgBase.color
+                // The 16px dot grid: one dot per tile, centred, r ~1.2px.
+                Canvas { ctx, size in
+                    let dot = look.accent.alpha(0.16).color
+                    var y: CGFloat = 8
+                    while y < size.height + 8 {
+                        var x: CGFloat = 8
+                        while x < size.width + 8 {
+                            ctx.fill(Path(ellipseIn: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4)), with: .color(dot))
+                            x += 16
+                        }
+                        y += 16
+                    }
+                }
+                RadialGradient(colors: [look.accent.alpha(0.22).color, look.accent.alpha(0).color],
+                               center: UnitPoint(x: 0.42, y: 0.46), startRadius: 0, endRadius: farthest * 0.62)
+                // ::after: the base colour rising from the bottom.
+                LinearGradient(stops: [
+                    .init(color: look.p.bgBase.color, location: 0.04),
+                    .init(color: look.p.bgBase.alpha(0).color, location: 0.42),
+                ], startPoint: .bottom, endPoint: .top)
+                DriftMapView(state: "DISCONNECTED", login: true)
+                    .frame(width: 300, height: 300)
+                    .shadow(color: look.light ? .clear : look.accent.alpha(0.35).color, radius: 9)
+                    // top 50%, start 50%, translate(-50%, -60%).
+                    .position(x: look.rtl ? w - w / 2 : w / 2, y: h / 2 - 30)
+                HStack(spacing: 10) {
+                    BrandLogo(size: 26, color: look.accent.color)
+                    Text("PangeaVPN")
+                        .font(Fonts.display(23.2, weight: 700))
+                        .tracking(-0.03 * 23.2)
+                        .foregroundStyle(look.p.textPrimary.color)
+                }
+                .padding(.leading, 28)
+                .padding(.bottom, 26)
+                .frame(width: w, height: h, alignment: .bottomLeading)
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+    }
+}
+
+/// .login-content: padding 40px 32px 20px, centred, gap 10px, on the
+/// surface with a hairline and a soft shadow on its inner edge.
+struct LoginContent: View {
+    let doc: UiDocument
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        VStack(spacing: 10) {
+            Spacer(minLength: 0)
+            if let chooser = doc["loginChooser"], chooser.shown {
+                LoginChooser(doc: doc)
+            }
+            if let panel = doc["browserSignInPanel"], panel.shown {
+                BrowserSignInPanel(doc: doc)
+            }
+            CSSText(doc["loginScreenMessage"]?.textContent ?? "", Fonts.bodyNS(13.6), p.textMuted.color, lines: nil, align: .center)
+                .frame(minHeight: 20)
+            Spacer(minLength: 0)
+        }
+        .padding(EdgeInsets(top: 40, leading: 32, bottom: 20, trailing: 32))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(p.bgSurface.color)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(p.border.color).frame(width: 1)
+        }
+        .background(alignment: .leading) {
+            // box-shadow: -24px 0 48px rgba(0,0,0,.18) (lighter on cream).
+            Rectangle()
+                .fill(p.bgSurface.color)
+                .shadow(color: look.light ? RGBA(30.0 / 255, 28.0 / 255, 28.0 / 255, 0.05).color : RGBA(0, 0, 0, 0.18).color,
+                        radius: look.light ? 16 : 24, x: look.light ? -12 : -24, y: 0)
+        }
+    }
+}
+
+/// .login-chooser: browser sign-in, its note, "or", the account-number
+/// subtitle and link, the token field, the cached token, Sign In.
+struct LoginChooser: View {
+    let doc: UiDocument
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        VStack(spacing: 12) {
+            if let browser = doc["browserSignInBtn"], browser.shown {
+                LoginButton(node: browser, ghost: false)
+            }
+            if let note = doc["loginChooser"]?.elements.first(where: { $0.has("login-note") }), note.shown {
+                LoginNote(text: note.textContent)
+            }
+            if let or = doc["loginChooser"]?.findClass("login-or") {
+                LoginOr(text: or.textContent)
+            }
+            if let subtitle = doc["loginChooser"]?.findClass("login-subtitle") {
+                LoginSubtitle(node: subtitle)
+            }
+            if let input = doc["loginTokenInput"], input.shown {
+                TokenField(node: input)
+            }
+            if let cached = doc["cachedTokenBtn"], cached.shown {
+                NodeButton(cached) { hover in
+                    CSSText(cached.textContent, NSFont.monospacedSystemFont(ofSize: 12.8, weight: .regular),
+                            (hover ? p.textPrimary : p.textSecondary).color, lines: nil, align: .center)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .background(RoundedRectangle(cornerRadius: 8).fill((hover ? p.border : p.bgSurface).color))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder((hover ? look.accent : p.border).color, lineWidth: 1))
+                }
+                .padding(.top, 8)
+            }
+            if let signIn = doc["loginScreenBtn"], signIn.shown {
+                LoginButton(node: signIn, ghost: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// #browserSignInPanel: status, the pair code, the code form, the actions.
+struct BrowserSignInPanel: View {
+    let doc: UiDocument
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        VStack(spacing: 12) {
+            if let status = doc["browserSignInStatus"] {
+                CSSText(status.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: 13.12 * 1.45, lines: nil, align: .center)
+            }
+            if let note = doc["browserSignInPanel"]?.elements.first(where: { $0.has("login-note") }), note.shown {
+                LoginNote(text: note.textContent)
+            }
+            if let pair = doc["browserSignInPairCode"], !pair.textContent.isEmpty {
+                // .browser-signin-pair: 1.6rem mono 600, tracked .12em, a dashed accent frame.
+                CSSText(pair.textContent, Fonts.monoNS(25.6, .semibold), p.textPrimary.color, tracking: 25.6 * 0.12)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 22)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(p.fieldBg.color))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(look.accent.alpha(0.6).color, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                    .background(RoundedRectangle(cornerRadius: 16).fill(look.accentGlow.color).padding(-4))
+            }
+            if let form = doc["browserSignInCodeForm"], form.shown {
+                VStack(spacing: 10) {
+                    if let input = doc["browserSignInCodeInput"] {
+                        TokenField(node: input)
+                    }
+                    if let btn = doc["browserSignInCodeBtn"], btn.shown {
+                        LoginButton(node: btn, ghost: false)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(["browserSignInEnterCodeBtn", "browserSignInCancelBtn"], id: \.self) { id in
+                    if let b = doc[id], b.shown {
+                        NodeButton(b) { hover in
+                            CSSText(b.textContent, Fonts.bodyNS(13.6, .medium), p.btnGhostText.color, align: .center)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 16)
+                                .background(Capsule().fill((hover ? p.btnGhostHover : p.btnGhostBg).color))
+                                .cssTransition(hover)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// #loginScreen .login-button: full width, 12px radius; the accent one
+/// carries a sheen, a top highlight and a glow; the ghost one a border.
+struct LoginButton: View {
+    let node: UiNode
+    let ghost: Bool
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        NodeButton(node) { hover in
+            let shape = RoundedRectangle(cornerRadius: 12)
+            let label = CSSText(node.textContent, Fonts.bodyNS(15.2, .semibold),
+                                ghost ? p.btnGhostText.color : look.accentText.color, align: .center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+            if ghost {
+                label
+                    .background(shape.fill((hover ? p.btnGhostHover : p.btnGhostBg).color))
+                    .overlay(shape.strokeBorder(p.border.color, lineWidth: 1))
+                    .opacity(node.disabled ? 0.5 : 1)
+                    .cssTransition(hover)
+            } else {
+                label
+                    .background(
+                        ZStack {
+                            shape.fill((hover ? look.accentHover : look.accent).color)
+                            shape.fill(LinearGradient(stops: [
+                                .init(color: RGBA(1, 1, 1, 0.12).color, location: 0),
+                                .init(color: RGBA(1, 1, 1, 0).color, location: 0.6),
+                            ], startPoint: .top, endPoint: .bottom))
+                        }
+                        .shadow(color: look.accent.alpha(hover ? 0.85 : 0.7).color, radius: hover ? 10 : 7, x: 0, y: hover ? 10 : 6)
+                    )
+                    .overlay(alignment: .top) {
+                        // inset 0 1px 0 rgb(255 255 255 / .18)
+                        shape.strokeBorder(RGBA(1, 1, 1, 0.18).color, lineWidth: 1)
+                            .mask(Rectangle().frame(height: 1).frame(maxHeight: .infinity, alignment: .top))
+                    }
+                    .offset(y: hover && !node.disabled ? -1 : 0)
+                    .opacity(node.disabled ? 0.5 : 1)
+                    .cssTransition(hover)
+            }
+        }
+    }
+}
+
+/// .login-token-input: 42px, mono, centred, the field colours; focus turns
+/// the border accent with a 3px glow ring.
+struct TokenField: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        DomTextField(node: node, font: Fonts.monoNS(13.76), color: p.textPrimary.color,
+                     placeholderColor: RGBA(hex: 0x757575).color, alignment: .center, tracking: 13.76 * 0.02)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(p.fieldBg.color))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(p.fieldBorder.color, lineWidth: 1))
+            .opacity(node.disabled ? 0.5 : 1)
+            .padding(.top, 2)
+    }
+}
+
+/// .login-note: 0.75rem muted, line-height 1.45, centred.
+struct LoginNote: View {
+    let text: String
+    @Environment(\.look) private var look
+
+    var body: some View {
+        CSSText(text, Fonts.bodyNS(12), look.p.textMuted.color, lineHeight: 12 * 1.45, lines: nil, align: .center)
+    }
+}
+
+/// .login-or: hairlines either side of a tracked, uppercase "or".
+struct LoginOr: View {
+    let text: String
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        HStack(spacing: 12) {
+            Rectangle().fill(p.border.color).frame(height: 1)
+            CSSText(text, Fonts.bodyNS(11.2), p.textMuted.color, tracking: 11.2 * 0.14, uppercase: true)
+                .fixedSize()
+            Rectangle().fill(p.border.color).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// .login-subtitle: the prompt, then the dashboard link in the accent.
+struct LoginSubtitle: View {
+    let node: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let font = Font(Fonts.bodyNS(13.12) as CTFont)
+        let link = node.findTag("a")
+        VStack(spacing: 0) {
+            Text(node.findTag("span")?.textContent ?? "")
+                .font(font)
+                .foregroundStyle(p.textSecondary.color)
+            if let link {
+                NodeButton(link) { hover in
+                    Text(link.textContent)
+                        .font(font)
+                        .underline(hover)
+                        .foregroundStyle(look.accent.color)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .lineSpacing(13.12 * 0.45 - 2)
+    }
+}

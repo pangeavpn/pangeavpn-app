@@ -35,6 +35,10 @@ func (c *Core) methods() map[string]method {
 			c.host.Dispatch(e)
 			return nil, nil
 		},
+		// The shell is up: start the main-process port (mainprocess.go).
+		"app.ready": func(_ context.Context, args json.RawMessage) (any, error) {
+			return c.appReady(args)
+		},
 		"core.info": func(context.Context, json.RawMessage) (any, error) {
 			return map[string]string{"version": c.version, "os": runtime.GOOS, "arch": runtime.GOARCH}, nil
 		},

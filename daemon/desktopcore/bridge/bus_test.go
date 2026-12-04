@@ -46,6 +46,13 @@ func TestInvokeErrors(t *testing.T) {
 	if b.Handled(ChGetDoh) {
 		t.Fatal("handler not removed")
 	}
+	b.MustHandle(ChGetDoh, func(context.Context, []json.RawMessage) (any, error) {
+		return nil, &RemoteError{Channel: ChGetDoh, Message: "bad", Name: "TypeError"}
+	})
+	_, err = b.Invoke(context.Background(), ChGetDoh)
+	if err == nil || err.Error() != "Error invoking remote method 'pangea:getDoh': TypeError: bad" {
+		t.Fatalf("named error: %v", err)
+	}
 }
 
 func TestUndefinedResultIsNull(t *testing.T) {
