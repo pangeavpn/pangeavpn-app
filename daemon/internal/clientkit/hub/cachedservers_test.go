@@ -26,7 +26,7 @@ func TestIsCachedServer(t *testing.T) {
 		t.Fatal("undefined and null optional blocks must pass")
 	}
 	for name, bad := range map[string]map[string]any{
-		"blank id":    {"id": "  "},
+		"blank id":    {"id": " \u00a0"},
 		"array block": {"snowflake": []any{}},
 		"string port": {"cloak": map[string]any{"remoteHost": "h", "uid": "u", "publicKey": "p", "remotePort": "8447"}},
 		"null port":   {"cloak": map[string]any{"remoteHost": "h", "uid": "u", "publicKey": "p", "remotePort": nil}},
