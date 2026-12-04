@@ -39,12 +39,15 @@ final class UiSession {
     @ObservationIgnored private let core: PangeaCore
     /// Called on the main thread after each patch, with its shell requests.
     @ObservationIgnored var onChange: ((UiChange) -> Void)?
+    /// For the log: patches applied, and whether the loading screen showed.
+    @ObservationIgnored private var patches = 0
+    @ObservationIgnored private var loadingShown: Bool?
 
     init(core: PangeaCore) {
         self.core = core
         core.onEvent { [weak self] event in
             guard event.type == "ui.patch", let patch = event.data as? [String: Any] else { return }
-            DispatchQueue.main.async {
+            MainLoop.async {
                 self?.apply(patch, replace: false)
             }
         }
@@ -59,6 +62,17 @@ final class UiSession {
     private func apply(_ patch: [String: Any], replace: Bool) {
         let change = document.apply(patch, replace: replace)
         rev += 1
+        if !replace {
+            patches += 1
+            if patches <= 3 || patches % 500 == 0 {
+                ShellLog.write("ui: patch \(patches) (\(change.nodes.count) nodes, rev \(document.rev))")
+            }
+        }
+        let shown = document["loadingScreen"]?.shown
+        if shown != loadingShown {
+            loadingShown = shown
+            ShellLog.write("ui: loading screen \(shown == true ? "shown" : "hidden")")
+        }
         onChange?(change)
     }
 
