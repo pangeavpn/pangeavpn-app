@@ -1,0 +1,232 @@
+package desktopcore
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"sync"
+	"time"
+)
+
+// Error codes a front end can switch on. Messages are for logs, not users:
+// front ends localise from the code.
+const (
+	CodeUnknownMethod     = "unknown_method"
+	CodeNotPorted         = "not_ported"
+	CodeBadArguments      = "bad_arguments"
+	CodeDaemonUnavailable = "daemon_unavailable"
+	CodeDaemonAuth        = "daemon_auth"
+	CodeDaemonRefused     = "daemon_refused"
+	CodeDaemonTimeout     = "daemon_timeout"
+	CodeTokenPermission   = "daemon_token_permission"
+	CodeTransportsFailed  = "transport_exhausted"
+	CodeHostOffline       = "host_offline"
+	CodeInternal          = "internal"
+)
+
+const (
+	eventQueueSize        = 64
+	defaultStatusInterval = time.Second
+	minStatusInterval     = 250 * time.Millisecond
+)
+
+// Options configure a Core. Zero values pick the platform defaults.
+type Options struct {
+	DaemonURL string
+	// TokenPaths overrides where daemon tokens are read from (tests, dev).
+	TokenPaths []string
+	// SignDaemonRequests overrides the HMAC choice; nil means "not on Windows".
+	SignDaemonRequests *bool
+	// UserRoots overrides the PEM shared with the daemon before a connect.
+	UserRoots func() string
+	Version   string
+}
+
+// Core is one front end's handle on the control plane. Safe for concurrent
+// use: front ends call Call from worker threads and drain NextEvent on one.
+type Core struct {
+	daemon  *DaemonClient
+	version string
+	events  chan []byte
+
+	mu          sync.Mutex
+	stopWatch   context.CancelFunc
+	closed      bool
+	lastStatus  []byte
+	methodTable map[string]method
+}
+
+type method func(ctx context.Context, args json.RawMessage) (any, error)
+
+// New builds a Core. It does no I/O; the first Call does.
+func New(opts Options) *Core {
+	url := opts.DaemonURL
+	if url == "" {
+		url = DefaultDaemonURL
+	}
+	host := currentHost()
+	tokens := func(context.Context) ([]string, error) { return host.readDaemonTokens() }
+	if opts.TokenPaths != nil {
+		paths := opts.TokenPaths
+		tokens = func(context.Context) ([]string, error) { return readTokens(paths), nil }
+	}
+	c := &Core{
+		daemon: NewDaemonClient(url, tokens, DaemonClientOptions{
+			SignRequests: opts.SignDaemonRequests,
+			UserRoots:    opts.UserRoots,
+		}),
+		version: opts.Version,
+		events:  make(chan []byte, eventQueueSize),
+	}
+	c.methodTable = c.methods()
+	return c
+}
+
+// readTokens returns every distinct non-empty token among paths, in order.
+func readTokens(paths []string) []string {
+	var tokens []string
+	for _, p := range paths {
+		if raw, err := os.ReadFile(p); err == nil {
+			tokens = append(tokens, string(raw))
+		}
+	}
+	return tokens
+}
+
+// Close stops background work. Pending NextEvent calls return at timeout.
+func (c *Core) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	if c.stopWatch != nil {
+		c.stopWatch()
+		c.stopWatch = nil
+	}
+}
+
+type reply struct {
+	OK     bool       `json:"ok"`
+	Result any        `json:"result,omitempty"`
+	Error  *callError `json:"error,omitempty"`
+}
+
+type callError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *callError) Error() string { return e.Code + ": " + e.Message }
+
+// Call runs one method and returns its JSON envelope:
+//
+//	{"ok":true,"result":...}
+//	{"ok":false,"error":{"code":"...","message":"..."}}
+//
+// It blocks for as long as the method takes (a connect can take minutes), so
+// front ends must never call it on their UI thread.
+func (c *Core) Call(name string, args []byte) []byte {
+	m, ok := c.methodTable[name]
+	if !ok {
+		if source, planned := plannedMethods[name]; planned {
+			return encodeReply(nil, &callError{Code: CodeNotPorted, Message: name + " is not ported yet (from " + source + ")"})
+		}
+		return encodeReply(nil, &callError{Code: CodeUnknownMethod, Message: name})
+	}
+	if len(args) == 0 {
+		args = []byte("{}")
+	}
+	result, err := m(context.Background(), args)
+	return encodeReply(result, err)
+}
+
+// NextEvent waits up to timeout for the next event and returns it as JSON
+// ({"type":"...","data":...}), or nil when none arrived in time.
+func (c *Core) NextEvent(timeout time.Duration) []byte {
+	if timeout <= 0 {
+		select {
+		case ev := <-c.events:
+			return ev
+		default:
+			return nil
+		}
+	}
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case ev := <-c.events:
+		return ev
+	case <-t.C:
+		return nil
+	}
+}
+
+func (c *Core) emit(kind string, data any) {
+	raw, err := json.Marshal(struct {
+		Type string `json:"type"`
+		Data any    `json:"data,omitempty"`
+	}{kind, data})
+	if err != nil {
+		return
+	}
+	// A front end that stops draining must not stall the core: drop the
+	// oldest event to make room, since status events supersede each other.
+	for {
+		select {
+		case c.events <- raw:
+			return
+		default:
+			select {
+			case <-c.events:
+			default:
+			}
+		}
+	}
+}
+
+func encodeReply(result any, err error) []byte {
+	var r reply
+	if err == nil {
+		r = reply{OK: true, Result: result}
+	} else {
+		r = reply{Error: classify(err)}
+	}
+	out, mErr := json.Marshal(r)
+	if mErr != nil {
+		out, _ = json.Marshal(reply{Error: &callError{Code: CodeInternal, Message: mErr.Error()}})
+	}
+	return out
+}
+
+func classify(err error) *callError {
+	var ce *callError
+	if errors.As(err, &ce) {
+		return ce
+	}
+	var he *DaemonHTTPError
+	var re *DaemonRequestError
+	switch {
+	case errors.Is(err, ErrTransportExhausted):
+		return &callError{Code: CodeTransportsFailed, Message: err.Error()}
+	case errors.Is(err, ErrHostOffline):
+		return &callError{Code: CodeHostOffline, Message: err.Error()}
+	case errors.Is(err, ErrTokenPermission):
+		return &callError{Code: CodeTokenPermission, Message: err.Error()}
+	case errors.Is(err, ErrDaemonUnauthorized), errors.Is(err, ErrNoDaemonToken):
+		return &callError{Code: CodeDaemonAuth, Message: err.Error()}
+	case errors.As(err, &he):
+		return &callError{Code: CodeDaemonRefused, Message: err.Error()}
+	case errors.As(err, &re):
+		return &callError{Code: CodeDaemonTimeout, Message: err.Error()}
+	case isConnRefused(err):
+		return &callError{Code: CodeDaemonUnavailable, Message: err.Error()}
+	}
+	return &callError{Code: CodeInternal, Message: err.Error()}
+}
+
+func decodeArgs(raw json.RawMessage, into any) error {
+	if err := json.Unmarshal(raw, into); err != nil {
+		return &callError{Code: CodeBadArguments, Message: err.Error()}
+	}
+	return nil
+}
