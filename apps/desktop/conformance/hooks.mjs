@@ -9,7 +9,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const conformanceDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopDir = path.dirname(conformanceDir);
-const { modules } = JSON.parse(fs.readFileSync(path.join(conformanceDir, "ported.json"), "utf8"));
+const portedDir = path.join(conformanceDir, "ported");
+const modules = fs
+  .readdirSync(portedDir)
+  .filter((name) => name.endsWith(".json"))
+  .map((name) => JSON.parse(fs.readFileSync(path.join(portedDir, name), "utf8")));
 
 const redirects = new Map(
   modules.map((m) => [

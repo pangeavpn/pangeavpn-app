@@ -9,11 +9,11 @@ import {
   DaemonHttpError,
   HostOfflineError,
   TransportExhaustedError
-} from "../../src/main/daemonClient.ts";
-import { userTrustedRootsPem } from "../../src/main/userTrustedRoots.ts";
-import { GoCallError, goCall } from "../goBridge.ts";
+} from "../../../src/main/daemonClient.ts";
+import { userTrustedRootsPem } from "../../../src/main/userTrustedRoots.ts";
+import { GoCallError, goCall } from "../../goBridge.ts";
 
-export * from "../../src/main/daemonClient.ts";
+export * from "../../../src/main/daemonClient.ts";
 
 type Options = ConstructorParameters<typeof TypeScriptDaemonClient>[2];
 type ConnectOpts = Parameters<TypeScriptDaemonClient["connect"]>[1];
@@ -61,7 +61,7 @@ export class DaemonClient extends TypeScriptDaemonClient {
     const userRoots = (this.#options?.userRoots ?? userTrustedRootsPem)();
     try {
       return await goCall<T>(
-        "daemonClient",
+        "main/daemonClient",
         {
           clientId: this.#clientId,
           baseUrl: this.#baseUrl,

@@ -1,0 +1,12 @@
+{
+  "module": "src/shared/dns.ts",
+  "adapter": "adapters/shared/dns.ts",
+  "go": "daemon/internal/clientkit/dns.go",
+  "goMethods": [
+    "normalizeCustomDns",
+    "resolveWireGuardDns"
+  ],
+  "tests": [
+    "src/shared/dns.test.ts"
+  ]
+}

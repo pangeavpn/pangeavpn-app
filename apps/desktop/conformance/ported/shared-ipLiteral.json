@@ -1,0 +1,13 @@
+{
+  "module": "src/shared/ipLiteral.ts",
+  "adapter": "adapters/shared/ipLiteral.ts",
+  "go": "daemon/internal/clientkit/iplit.go",
+  "goMethods": [
+    "isIPv4Literal",
+    "isIPv6Literal",
+    "isIpLiteral"
+  ],
+  "tests": [
+    "src/shared/ipLiteral.test.ts"
+  ]
+}

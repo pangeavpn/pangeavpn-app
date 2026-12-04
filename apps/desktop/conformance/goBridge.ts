@@ -5,10 +5,12 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:chil
 import readline from "node:readline";
 
 export interface GoError {
-  kind: "transport_exhausted" | "host_offline" | "http" | "timeout" | "cancelled" | "other";
+  /** "transport_exhausted", "host_offline", "http", "timeout", "cancelled", "other", or module-defined. */
+  kind: string;
   status?: number;
   body?: string;
   message: string;
+  fields?: Record<string, unknown>;
 }
 
 export class GoCallError extends Error {
@@ -35,7 +37,29 @@ export function toWire(value: unknown): unknown {
   return value;
 }
 
-/** Calls a ported pure function, "<module>.<export>", with positional arguments. */
+/** Undoes toWire on a value coming back from Go. */
+export function fromWire(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(fromWire);
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value);
+    if (entries.length === 1 && entries[0][0] === "$js") {
+      switch (entries[0][1]) {
+        case "undefined":
+          return undefined;
+        case "NaN":
+          return Number.NaN;
+        case "Infinity":
+          return Infinity;
+        case "-Infinity":
+          return -Infinity;
+      }
+    }
+    return Object.fromEntries(entries.map(([k, v]) => [k, fromWire(v)]));
+  }
+  return value;
+}
+
+/** Calls a ported pure function, "<dir>/<module>.<export>", with positional arguments. */
 export function goPure<T>(fn: string, ...args: unknown[]): T {
   return goCallSync<T>(fn, args.map(toWire));
 }
@@ -72,7 +96,7 @@ function ensureChild(): ChildProcessWithoutNullStreams {
     pending.delete(reply.id);
     if (pending.size === 0) setRef(false);
     if (reply.error) waiter.reject(new GoCallError(reply.error));
-    else waiter.resolve(reply.result);
+    else waiter.resolve(fromWire(reply.result));
   });
   proc.on("exit", (code) => {
     for (const waiter of pending.values()) waiter.reject(new Error(`conformance process exited (${code})`));
@@ -108,5 +132,5 @@ export function goCallSync<T>(op: string, args: unknown): T {
   if (run.status !== 0) throw new Error(`conformance process failed: ${run.stderr}`);
   const reply = JSON.parse(run.stdout.trim()) as { result?: T; error?: GoError };
   if (reply.error) throw new GoCallError(reply.error);
-  return reply.result as T;
+  return fromWire(reply.result) as T;
 }

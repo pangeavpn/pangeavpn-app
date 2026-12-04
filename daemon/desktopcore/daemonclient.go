@@ -203,6 +203,12 @@ func (c *DaemonClient) Ping(ctx context.Context) bool {
 	return err == nil && status == http.StatusOK
 }
 
+// Do sends one authenticated request, as daemonClient.ts request() does for
+// every route. A zero timeout uses the client's default; out may be nil.
+func (c *DaemonClient) Do(ctx context.Context, method, route string, body any, timeout time.Duration, out any) error {
+	return c.request(ctx, method, route, body, timeout, out)
+}
+
 // request is daemonClient.ts request(): each token gets its own timer, which
 // stays armed through the whole body read; 401 moves on to the next token.
 func (c *DaemonClient) request(ctx context.Context, method, route string, body any, timeout time.Duration, out any) error {

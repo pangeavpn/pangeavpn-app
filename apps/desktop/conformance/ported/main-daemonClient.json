@@ -1,0 +1,15 @@
+{
+  "module": "src/main/daemonClient.ts",
+  "adapter": "adapters/main/daemonClient.ts",
+  "go": "daemon/desktopcore/daemonclient.go",
+  "goMethods": [
+    "getStatus",
+    "connect",
+    "switch",
+    "disconnect",
+    "ping"
+  ],
+  "tests": [
+    "src/main/daemonClient.test.ts"
+  ]
+}
