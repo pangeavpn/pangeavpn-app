@@ -24,7 +24,9 @@ func init() {
 // and closes it on a press outside it and its tile, as index.ts's
 // document pointerdown listener does.
 func placeEntryPop(s *Shell, slot *gtk.Box) {
-	slot.SetHAlign(gtk.AlignStart)
+	// Its width is set, not its content's: both margins fix it
+	// (updateEntryPop), as inset-inline does.
+	slot.SetHAlign(gtk.AlignFill)
 	slot.SetVAlign(gtk.AlignStart)
 	g := gtk.NewGestureClick()
 	g.SetButton(0)
@@ -67,9 +69,10 @@ func updateEntryPop(s *Shell, slot *gtk.Box, d *uitree.Document) {
 		// margin-start is the right margin right to left.
 		start = float64(s.root.Width()) - (cx + cw)
 	}
+	width := max(0, int(math.Round(cw-20)))
 	slot.SetMarginStart(int(math.Round(start)))
+	slot.SetMarginEnd(max(0, s.root.Width()-int(math.Round(start))-width))
 	slot.SetMarginTop(int(math.Round(cy + top)))
-	slot.SetSizeRequest(max(0, int(math.Round(cw-20))), -1)
 	if n := d.Get("multihopEntryPop"); n != nil {
 		if fw := s.flow.nodes[n.NID]; fw != nil {
 			if sw, ok := fw.outer.(*gtk.ScrolledWindow); ok {
