@@ -8,16 +8,37 @@
 package stylesheet
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"sort"
 	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/views"
 )
 
-//go:embed style.css
-var rules string
+// style.css is the base (tokens' users, the shell, the main and sign-in
+// screens); each screen the flow view draws has its own sheet after it,
+// in name order.
+//
+//go:embed *.css
+var sheets embed.FS
+
+var rules = func() string {
+	names, _ := fs.Glob(sheets, "*.css")
+	sort.Slice(names, func(i, j int) bool {
+		if (names[i] == "style.css") != (names[j] == "style.css") {
+			return names[i] == "style.css"
+		}
+		return names[i] < names[j]
+	})
+	var b strings.Builder
+	for _, n := range names {
+		data, _ := sheets.ReadFile(n)
+		fmt.Fprintf(&b, "/* %s */\n%s\n", n, data)
+	}
+	return b.String()
+}()
 
 // RGBA is a colour with alpha, components in 0..1.
 type RGBA struct{ R, G, B, A float64 }
