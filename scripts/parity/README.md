@@ -10,13 +10,23 @@ measure that instead of eyeballing it.
 2. Record the renderer: `node scripts/parity/oracle.mjs "state=CONNECTED" out/ref`
    writes `out/ref.png` (640x440 at 1x, headless Chrome, which is Chromium's
    layout like Electron's) and `out/ref.json`, the box of every visible element.
+   `--eval="document.getElementById('menuBtn').click()"` interacts first
+   (it runs as an async function body; `--wait=` ms to settle, default 1200).
 3. Record the native screen. The WinUI app takes
    `--preview=state=connected --dump-layout=out/win.json` and writes the box
    of every named element (x:Name, or a Tag string for repeated elements),
    in DIPs from the client origin.
 4. Compare: `node scripts/parity/compare.mjs out/ref.json out/win.json scripts/parity/maps/main.json`
    prints each element off by more than half a pixel. A map pairs a native
-   name with a renderer selector (`#id`, `.class`, `.class[n]`).
+   name with a renderer selector (`#id`, `.class`, `.class[n]`, or
+   `~div.parent > h1` for the end of an element's path).
+
+   `scripts/parity/check.sh <query> <ref.json> <out-dir> [map]` does steps 3
+   and 4 in one go: builds the WinUI app into `<out-dir>/app`, dumps and
+   compares. `scripts/parity/pixels.sh <query> <ref.png> <out-dir>` then
+   screenshots the app's own window (PrintWindow on its window only, never
+   the screen) and writes `<out-dir>/diff.png`: renderer | native | amplified
+   difference. Anti-aliasing alone leaves about 4% of pixels off by >15/255.
 
 Widths of text blocks differ where CSS stretches a block to its container
 and XAML sizes it to its text; positions and heights must match.
@@ -33,3 +43,15 @@ Things learned on the main screen, which apply to every screen:
 - `border-radius: 999px` must be half the height in XAML (WinUI draws an
   ellipse, CSS clamps).
 - An overflowing grid item starts at the track edge in Chromium, not centred.
+- CSS `letter-spacing` also follows the last letter; `CharacterSpacing` does
+  not. Add the spacing as a right margin where the width matters (columns,
+  siblings after the text).
+- A flex row is as tall as its tallest item: don't pin a row's height when
+  a chip or badge in it can be taller.
+- Chromium's `::placeholder` is #757575 in both themes.
+- Weight 650 on a family Chromium sees as static faces resolves to Bold.
+- CSS gradients, dot patterns and box-shadows: `Controls/PaintLayer` paints
+  them per device pixel (look theme colours up once per repaint, not per
+  pixel); `Controls/BoxShadow` sits behind a control. CSS blur radius is a
+  Gaussian with sigma = radius / 2.
+- Keep a `DispatcherQueueTimer` in a field: a collected timer never fires.

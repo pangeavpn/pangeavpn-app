@@ -5,6 +5,8 @@
 // native screen can be checked against the real thing pixel for pixel.
 //
 //   node scripts/parity/oracle.mjs <query> <out-prefix> [--port=5199]
+//        [--eval=<js run after load, e.g. document.getElementById('menuBtn').click()>]
+//        [--wait=<ms after the eval, default 1200>] [--theme=light]
 //
 // writes <out-prefix>.png and <out-prefix>.json. The preview server must be
 // running (npm run preview in apps/desktop, or serve.mjs --port=5199).
@@ -14,7 +16,10 @@ import os from "node:os";
 import path from "node:path";
 
 const [query = "", outPrefix = "oracle"] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) ?? 5199);
+const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const port = Number(flag("port") ?? 5199);
+const evalJs = flag("eval");
+const evalWait = Number(flag("wait") ?? 1200);
 const chrome = process.env.CHROME ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const debugPort = 9300 + Math.floor(Math.random() * 500);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "parity-oracle-"));
@@ -68,6 +73,12 @@ try {
   await send("Page.navigate", { url: `http://127.0.0.1:${port}/?${query}` });
   // Fonts, the first status poll and the CSS transitions (1.4s drift) settle.
   await sleep(3500);
+  if (evalJs) {
+    // Clicks and the like, as a user would, before the boxes are read.
+    const r = await send("Runtime.evaluate", { expression: `(async () => { ${evalJs} })()`, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error("eval failed: " + JSON.stringify(r.exceptionDetails));
+    await sleep(evalWait);
+  }
   const { result } = await send("Runtime.evaluate", {
     returnByValue: true,
     expression: `(() => {
