@@ -74,6 +74,24 @@ internal static class OverlayPreview
             }
         }
 
+        // daemon=down: the loading screen with the mock's refusal; with open=recovery, the
+        // recovery screen it gives way to after 30s. daemon=setup: the account-setup variant.
+        var daemon = Get("daemon");
+        if (daemon == "down" && Get("open") != "recovery" && Find<LoadingView>("LoadingView") is { } loading)
+        {
+            loading.Show("daemon unavailable");
+        }
+        if ((daemon == "setup" || (daemon == "down" && Get("open") == "recovery"))
+            && Find<DaemonRecoveryView>("DaemonRecoveryView") is { } recovery)
+        {
+            recovery.Show(daemon == "down" ? "daemon unavailable" : "");
+            recovery.SetAccountSetup(daemon == "setup");
+            if (Get("working") == "1")
+            {
+                recovery.SetWorking(true);
+            }
+        }
+
         // toast=success: Check for Updates when current; toast=error: five clicks on the version.
         if (Get("toast") is { } toast && Find<Controls.ToastHost>("ToastContainer") is { } toasts)
         {
