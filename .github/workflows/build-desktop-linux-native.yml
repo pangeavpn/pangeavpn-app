@@ -31,6 +31,10 @@ on:
         description: 'Container image: Ubuntu with GTK >= 4.22 and libadwaita >= 1.9'
         default: 'ubuntu:26.04'
         type: string
+      previews:
+        description: 'Parity previews, name=query separated by spaces (default: all)'
+        default: ''
+        type: string
 
 concurrency:
   group: build-desktop-linux-native-${{ github.ref }}
@@ -137,16 +141,34 @@ jobs:
       - name: Build shared types
         run: npm run build --workspace @pangeavpn/shared-types
 
+      # name=query; a query may end in click=<id>,<id> (the oracle clicks
+      # them in the renderer, the app in its window). The name picks the
+      # box map (scripts/parity/linux-parity.sh, map_for).
       - name: Parity
         shell: bash
         env:
           CHROME: /usr/local/bin/chrome-oracle
+          INPUT_PREVIEWS: ${{ inputs.previews }}
+          DEFAULT_PREVIEWS: >-
+            connected=state=CONNECTED
+            disconnected=state=DISCONNECTED
+            signin=auth=0
+            light=theme=light
+            connected-light=state=CONNECTED&theme=light
+            menu=state=CONNECTED&click=menuBtn
+            settings=state=CONNECTED&click=menuBtn,menuSettingsBtn
+            picker=state=CONNECTED&click=serverPickerBtn
+            update=state=CONNECTED&update=available&click=menuBtn,menuUpdateBtn
+            devices=state=CONNECTED&devices=3&click=menuBtn,menuSettingsBtn,menuDevicesBtn
+            recovery=daemon=down
+            signin-browser=auth=0&login=browser
+            expired=state=DISCONNECTED&sub=expired
         run: |
           node apps/desktop/scripts/preview/serve.mjs --port=5199 > serve.log 2>&1 &
           for i in $(seq 90); do curl -sf http://127.0.0.1:5199/ > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:5199/ > /dev/null || { cat serve.log; exit 1; }
           xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" dbus-run-session -- \
-            sh scripts/parity/linux-parity.sh "$PWD/apps/desktop-linux/pangeavpn" parity
+            sh scripts/parity/linux-parity.sh "$PWD/apps/desktop-linux/pangeavpn" parity ${INPUT_PREVIEWS:-$DEFAULT_PREVIEWS}
           cat parity/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload parity images
