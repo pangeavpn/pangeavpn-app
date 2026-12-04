@@ -1,0 +1,16 @@
+{
+  "module": "src/shared/hubRealityCreds.ts",
+  "adapter": "adapters/shared/hubRealityCreds.ts",
+  "go": "daemon/internal/clientkit/hub/reality.go",
+  "goMethods": [
+    "DEFAULT_HUB_REALITY",
+    "isHubRealityCreds",
+    "sameHubReality",
+    "REALITY_CREDS",
+    "restoreRealityCreds",
+    "seedRealityCreds"
+  ],
+  "tests": [
+    "src/shared/hubRealityCreds.test.ts"
+  ]
+}
