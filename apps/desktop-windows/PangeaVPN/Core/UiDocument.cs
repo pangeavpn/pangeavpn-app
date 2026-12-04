@@ -56,6 +56,10 @@ public sealed class UiNode
 
     public IEnumerable<UiNode> Elements => Children.Where(c => !c.IsText);
 
+    /// <summary>An &lt;svg&gt; element as standalone markup (its viewBox and inner markup).</summary>
+    public string? SvgMarkup =>
+        Svg is null ? null : $"<svg viewBox=\"{System.Security.SecurityElement.Escape(Attr("viewBox") ?? "0 0 24 24")}\">{Svg}</svg>";
+
     /// <summary>Node.textContent: every descendant text node, in order.</summary>
     public string TextContent
     {

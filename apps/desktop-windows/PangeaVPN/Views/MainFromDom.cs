@@ -1,0 +1,84 @@
+using System.Globalization;
+using PangeaVPN.Controls;
+using PangeaVPN.Core;
+
+namespace PangeaVPN.Views;
+
+/// <summary>
+/// The main screen's state read off the presenter's tree: every field is one
+/// element of index.html as index.ts left it, so the native view shows what
+/// the renderer would, with no rules of its own.
+/// </summary>
+internal static class MainFromDom
+{
+    public static MainViewState Build(UiDocument d)
+    {
+        string Text(string id) => d[id]?.TextContent ?? "";
+        bool Shown(string id) => d[id] is { } n && !n.Hidden;
+
+        var body = d.Body;
+        var connect = d["serverConnectBtn"];
+        var rotate = d["serverRotateBtn"];
+        var multihop = d["multihopBtn"];
+        var version = Text("appVersion");
+        return new MainViewState
+        {
+            State = body?.Attr("data-state") ?? "DISCONNECTED",
+            Offline = body?.Attr("data-offline") == "true",
+            PostQuantum = Shown("heroPq"),
+            Detail = Text("detail"),
+            Session = Text("factSession"),
+            Down = Text("rxBytes"),
+            Up = Text("txBytes"),
+            Via = Text("factVia"),
+            Regions = Regions(d["regionSlots"]),
+            MoreCount = Text("regionMoreCount"),
+            MultihopVisible = multihop is { Hidden: false },
+            MultihopOn = multihop?.Attr("aria-pressed") == "true",
+            CanRotate = rotate is { Hidden: false, Disabled: false },
+            ShowConnect = connect is { Hidden: false },
+            ConnectEnabled = connect is { Disabled: false },
+            Message = Text("uiMessage"),
+            Version = version.StartsWith('v') ? version[1..] : version,
+            ShowLogin = Shown("loginScreen"),
+        };
+    }
+
+    private static IReadOnlyList<RegionRow> Regions(UiNode? slots)
+    {
+        if (slots is null)
+        {
+            return [];
+        }
+        var rows = new List<RegionRow>();
+        foreach (var row in slots.Elements.Where(n => n.Has("region-row")))
+        {
+            rows.Add(new RegionRow(
+                row.Attr("data-key") ?? row.Key,
+                "",
+                row.FindClass("region-name")?.TextContent ?? "",
+                row.FindClass("region-sub")?.TextContent ?? "",
+                row.Attr("aria-current") == "true",
+                row.Disabled,
+                Load(row.FindClass("server-picker-overlay-item-load")),
+                row.FindClass("region-entry-badge")?.TextContent)
+            {
+                FlagSvg = row.FindClass("region-flag")?.SvgMarkup,
+            });
+        }
+        return rows;
+    }
+
+    // buildLoadIndicator: div.load-{level}[title] > span.load-bar > span.load-fill[width], span.load-pct.
+    private static LoadInfo? Load(UiNode? el)
+    {
+        if (el is null)
+        {
+            return null;
+        }
+        var level = el.Classes.FirstOrDefault(c => c.StartsWith("load-", StringComparison.Ordinal))?["load-".Length..] ?? "low";
+        var width = el.FindClass("load-fill")?.Css("width") ?? "0%";
+        _ = int.TryParse(width.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pct);
+        return new LoadInfo(pct, level, el.FindClass("load-pct")?.TextContent ?? "", el.Attr("title") ?? "");
+    }
+}

@@ -9,6 +9,7 @@ public partial class App : Application
     private MainWindow? window;
     private CoreClient? core;
     private Shell.HostService? host;
+    private Shell.PresenterShell? presenter;
 
     public App()
     {
@@ -26,18 +27,27 @@ public partial class App : Application
             UiLog.Write("app: loading core");
             core = new CoreClient(version);
             UiLog.Write("app: core loaded, opening window");
-            var preview = Preview.FromArgs(Environment.GetCommandLineArgs());
+            var argv = Environment.GetCommandLineArgs();
+            var preview = Preview.FromArgs(argv);
+            // --ui-preview=<query>: the presenter on the Go mock bridge, the
+            // same query the renderer's preview server takes.
+            var uiPreview = argv.FirstOrDefault(a => a.StartsWith("--ui-preview=", StringComparison.Ordinal))?["--ui-preview=".Length..];
             ThemeManager.Initialize(preview.Light, preview.Accent);
             Strings.Load(core, preview.Locale);
             Vectors.Load(core);
             Controls.DriftMapView.Load(core);
-            window = new MainWindow(core, preview.State);
+            window = new MainWindow(core, uiPreview is null ? preview.State : new MainViewState());
             window.Closed += (_, _) =>
             {
+                presenter?.Dispose();
                 host?.Dispose();
                 core.Dispose();
             };
-            if (preview.State is null)
+            if (uiPreview is not null)
+            {
+                presenter = new Shell.PresenterShell(core, window, uiPreview);
+            }
+            else if (preview.State is null)
             {
                 // The OS surface main.ts drove through Electron (tray, hotkeys,
                 // notifications, window placement), now driven by the core.

@@ -227,18 +227,12 @@ public sealed partial class MainWindow : Window
         factVia.Text = s.Via;
         Facts.InvalidateMeasure();
 
-        RegionSlots.Children.Clear();
-        RegionSlots.RowDefinitions.Clear();
-        for (var i = 0; i < s.Regions.Count; i++)
+        // Patches arrive every second while connected (the session clock);
+        // rebuild the tiles only when a region row actually changed.
+        if (!s.Regions.SequenceEqual(renderedRegions))
         {
-            if (i % 2 == 0)
-            {
-                RegionSlots.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            }
-            var tile = new RegionTile(s.Regions[i]);
-            Grid.SetRow(tile, i / 2);
-            Grid.SetColumn(tile, i % 2);
-            RegionSlots.Children.Add(tile);
+            renderedRegions = s.Regions;
+            RenderRegions(s.Regions);
         }
         RegionMoreCount.Text = s.MoreCount;
         MultihopBtn.Visibility = s.MultihopVisible ? Visibility.Visible : Visibility.Collapsed;
@@ -249,6 +243,25 @@ public sealed partial class MainWindow : Window
         ServerDisconnectBtn.Visibility = s.ShowConnect ? Visibility.Collapsed : Visibility.Visible;
         ServerConnectBtn.IsEnabled = s.ConnectEnabled;
         UiMessage.Text = s.Message;
+    }
+
+    private IReadOnlyList<RegionRow> renderedRegions = [];
+
+    private void RenderRegions(IReadOnlyList<RegionRow> regions)
+    {
+        RegionSlots.Children.Clear();
+        RegionSlots.RowDefinitions.Clear();
+        for (var i = 0; i < regions.Count; i++)
+        {
+            if (i % 2 == 0)
+            {
+                RegionSlots.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            var tile = new RegionTile(regions[i]);
+            Grid.SetRow(tile, i / 2);
+            Grid.SetColumn(tile, i % 2);
+            RegionSlots.Children.Add(tile);
+        }
     }
 
     // .hero-dot and .hero-kicker strong per .hero-card[data-state] and [data-offline].
