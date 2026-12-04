@@ -8,12 +8,19 @@ import (
 	"net"
 	"runtime"
 	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/driftmap"
 )
 
 func (c *Core) methods() map[string]method {
 	return map[string]method{
 		"core.info": func(context.Context, json.RawMessage) (any, error) {
 			return map[string]string{"version": c.version, "os": runtime.GOOS, "arch": runtime.GOARCH}, nil
+		},
+		// The map's geometry is computed here once so every shell draws the
+		// same coastline the Electron renderer drew.
+		"view.driftMap": func(context.Context, json.RawMessage) (any, error) {
+			return driftmap.Build(), nil
 		},
 		"daemon.ping": func(ctx context.Context, _ json.RawMessage) (any, error) {
 			return map[string]bool{"reachable": c.daemon.Ping(ctx)}, nil
