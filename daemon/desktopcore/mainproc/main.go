@@ -132,14 +132,18 @@ type Main struct {
 	trayStatusReconnecting bool
 	trayStatusOffline      bool
 	trayStatusKillSwitch   bool
-	trayActionInProgress   bool
-	trayStatusRefresh      *loop.Promise
-	trayStatusTimer        int
-	lastConnectedProfileID *string
-	trayDefaultImage       string
-	trayConnectedImage     string
-	lastDaemonRestartAtMs  float64
-	daemonRecoveryInProg   bool
+	// trayStatusKillSwitchUnset: the status had no killSwitchActive (a daemon
+	// from before it), which main.ts kept as undefined: a Disconnect item
+	// whose enabled is undefined is enabled.
+	trayStatusKillSwitchUnset bool
+	trayActionInProgress      bool
+	trayStatusRefresh         *loop.Promise
+	trayStatusTimer           int
+	lastConnectedProfileID    *string
+	trayDefaultImage          string
+	trayConnectedImage        string
+	lastDaemonRestartAtMs     float64
+	daemonRecoveryInProg      bool
 	// A native dialog takes focus from the popover; hiding it then would strand the dialog.
 	nativeDialogOpen bool
 	trayHintShown    bool
@@ -320,7 +324,9 @@ func await[T any](m *Main, op func(ctx context.Context) (T, error)) (T, error) {
 		var zero T
 		return zero, err
 	}
-	return v.(T), nil
+	// A nil interface T (an `any` op that answered nil) does not assert.
+	out, _ := v.(T)
+	return out, nil
 }
 
 // awaitCtx is await with the caller's context (an attempt's signal).
@@ -343,6 +349,28 @@ func (m *Main) hop() {
 // awaitPromise is `await p` on a promise made on the loop.
 func (m *Main) awaitPromise(p *loop.Promise) (any, error) { return m.loop.Await(p) }
 
+// awaitCall is `await asyncFn()`: fn runs now as its own async function, and
+// the caller resumes a microtask after fn returns, as awaiting its promise
+// did. Where another task runs alongside (a settings write a connect left
+// behind), that tick decides which of them reaches the daemon first.
+func awaitCall[T any](m *Main, fn func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	p := m.async(func() (any, error) {
+		v, err := fn()
+		return result{v, err}, nil
+	})
+	v, err := m.awaitPromise(p)
+	r, ok := v.(result)
+	if !ok {
+		var zero T
+		return zero, err
+	}
+	return r.v, r.err
+}
+
 // spawn is `void asyncFn()`: it runs fn as a task now, until its first await.
 func (m *Main) spawn(fn func()) { m.loop.Go(fn) }
 
@@ -362,8 +390,17 @@ func (m *Main) post(fn func()) { m.loop.Post(fn) }
 
 func (m *Main) nowMs() float64 { return m.loop.NowMs() }
 
-func (m *Main) setTimeout(fn func(), ms float64) int  { return m.loop.SetTimeout(fn, ms) }
-func (m *Main) setInterval(fn func(), ms float64) int { return m.loop.SetInterval(fn, ms) }
+// nodeDelay is how Node reads a timer delay: anything below 1ms, above
+// 2^31-1 or not a number is 1ms (a browser lets 0 be 0).
+func nodeDelay(ms float64) float64 {
+	if !(ms >= 1 && ms <= 2147483647) {
+		return 1
+	}
+	return ms
+}
+
+func (m *Main) setTimeout(fn func(), ms float64) int  { return m.loop.SetTimeout(fn, nodeDelay(ms)) }
+func (m *Main) setInterval(fn func(), ms float64) int { return m.loop.SetInterval(fn, nodeDelay(ms)) }
 func (m *Main) clearTimer(id int)                     { m.loop.ClearTimeout(id) }
 
 // ── console ────────────────────────────────────────────────────

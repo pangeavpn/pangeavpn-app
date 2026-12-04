@@ -494,7 +494,8 @@ func (m *Main) updateTrayMenu() {
 	}
 	canConnect := !m.trayActionInProgress && (m.trayStatusState == "DISCONNECTED" || m.trayStatusState == "ERROR")
 	canDisconnect := !m.trayActionInProgress &&
-		(m.trayStatusState == "CONNECTED" || m.trayStatusState == "CONNECTING" || killSwitchHolding)
+		(m.trayStatusState == "CONNECTED" || m.trayStatusState == "CONNECTING" || killSwitchHolding ||
+			(m.trayStatusState == "ERROR" && m.trayStatusKillSwitchUnset))
 	windowVisible := m.windowVisible()
 	windowLabel := m.mt("tray.show")
 	if windowVisible {
@@ -624,6 +625,7 @@ func (m *Main) refreshTrayStatusPromise() *loop.Promise {
 			m.trayStatusReconnecting = clientkit.JSTruthy(get(status, "reconnecting"))
 			m.trayStatusOffline = clientkit.JSTruthy(get(status, "offline"))
 			m.trayStatusKillSwitch = get(status, "killSwitchActive") == true
+			m.trayStatusKillSwitchUnset = get(status, "killSwitchActive") == clientkit.Undefined
 			if clientkit.JSTruthy(get(status, "transportsExhausted")) {
 				m.spawn(m.rotateAwayFromBlockedServer)
 			}

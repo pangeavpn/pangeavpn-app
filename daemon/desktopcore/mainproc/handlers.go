@@ -906,7 +906,7 @@ func (m *Main) registerServerAndDeviceHandlers() {
 				if err != nil {
 					return connectResult{}, err
 				}
-				return run(plan, entry)
+				return awaitCall(m, func() (connectResult, error) { return run(plan, entry) })
 			}()
 			if err != nil {
 				if isAuthError(err) {

@@ -54,7 +54,7 @@ func (m *Main) rotateAwayFromBlockedServer() {
 		if blockedServerID != nil && *blockedServerID != "" {
 			m.forgetProvisionedProfile(store.ProfileIDFor(*blockedServerID, deref(m.lastEntryServerID)))
 		}
-		plan := m.resolveTrayServerPlan(blockedServerID)
+		plan, _ := awaitCall(m, func() ([]string, error) { return m.resolveTrayServerPlan(blockedServerID), nil })
 		if plan == nil {
 			m.consoleWarn("rotation: no server to try")
 			return nil
@@ -210,7 +210,7 @@ func (m *Main) reconnectExistingProfile() (bool, error) {
 		m.attempts.End(attempt)
 		m.connectionAttemptRunning = false
 	}()
-	reconnected, err := m.connectExistingProfile(attempt)
+	reconnected, err := awaitCall(m, func() (bool, error) { return m.connectExistingProfile(attempt) })
 	if err == nil && !reconnected && m.attempts.IsCancelled(attempt) {
 		err = &api.ConnectCancelledError{}
 	}
@@ -267,7 +267,7 @@ func (m *Main) connectFromTray() {
 			return nil
 		}
 		var exhaustedServerID *string
-		reconnected, err := m.reconnectExistingProfile()
+		reconnected, err := awaitCall(m, m.reconnectExistingProfile)
 		if err == nil && reconnected {
 			return nil
 		}
@@ -287,7 +287,7 @@ func (m *Main) connectFromTray() {
 		if exhaustedServerID != nil && *exhaustedServerID != "" {
 			m.forgetProvisionedProfile(store.ProfileIDFor(*exhaustedServerID, deref(m.lastEntryServerID)))
 		}
-		serverPlan := m.resolveTrayServerPlan(exhaustedServerID)
+		serverPlan, _ := awaitCall(m, func() ([]string, error) { return m.resolveTrayServerPlan(exhaustedServerID), nil })
 		if serverPlan == nil {
 			fail("no server available")
 			return nil
@@ -298,7 +298,7 @@ func (m *Main) connectFromTray() {
 			fail("multihop: no entry server available")
 			return nil
 		}
-		result, err := m.provisionAndConnect(serverPlan, entry)
+		result, err := awaitCall(m, func() (connectResult, error) { return m.provisionAndConnect(serverPlan, entry) })
 		if err != nil {
 			return err
 		}
@@ -820,7 +820,9 @@ func (m *Main) provisionAcrossServers(serverIDs []string, mode string, entryServ
 // Provisions and connects, falling back to the profile the daemon already
 // holds when the hub is unreachable. Switching has no such fallback.
 func (m *Main) provisionAndConnect(serverIDs []string, entryServerID string) (connectResult, error) {
-	result, err := m.provisionAcrossServers(serverIDs, "connect", entryServerID)
+	result, err := awaitCall(m, func() (connectResult, error) {
+		return m.provisionAcrossServers(serverIDs, "connect", entryServerID)
+	})
 	if err == nil {
 		return result, nil
 	}
@@ -828,7 +830,7 @@ func (m *Main) provisionAndConnect(serverIDs []string, entryServerID string) (co
 		return connectResult{}, err
 	}
 	m.consoleWarn("connect: hub unreachable, trying the last working profile", sanitizeLog(err))
-	reconnected, fallbackErr := m.reconnectExistingProfile()
+	reconnected, fallbackErr := awaitCall(m, m.reconnectExistingProfile)
 	if fallbackErr != nil {
 		if errors.Is(fallbackErr, daemonclient.ErrHostOffline) {
 			return connectResult{OK: false, Error: "offline"}, nil
