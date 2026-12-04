@@ -64,10 +64,11 @@ public sealed partial class MainWindow : Window
         // The map is 336px with margin-left: -58px in a 268px grid column
         // (place-items: center). Its margin box (278px) overflows the column,
         // so Chromium starts it at the column's edge: 58px bled off the left.
-        // Vertically it is centred in the stage.
+        // Vertically it is centred in the stage. Under dir=rtl the column's
+        // start edge is its right, and the physical left margin bleeds nothing.
         MapStage.SizeChanged += (_, e) =>
         {
-            Canvas.SetLeft(Map, -58);
+            Canvas.SetLeft(Map, Strings.IsRtl ? 0 : -58);
             Canvas.SetTop(Map, (e.NewSize.Height - 336) / 2);
         };
 
@@ -123,11 +124,18 @@ public sealed partial class MainWindow : Window
         if (Strings.IsRtl)
         {
             Root.FlowDirection = FlowDirection.RightToLeft;
+            // .hero-card's padding-right stays on the right.
+            HeroCard.Padding = Controls.Ui.Phys(HeroCard.Padding);
+            // .hero-dot's margin-left too: the dot starts at the right edge,
+            // its glow ring centred on it, and the label 4px + the 7px gap on.
+            HeroDot.Margin = new Thickness(0, 0, 8, 0);
+            HeroDotGlow.Margin = new Thickness(-4, 0, 4, 0);
         }
+        Controls.Ui.Untrack(StateText, HeroPqLabel, HeroHeadline, HeroServerLabel);
     }
 
     // .fact: padding-right 7px and a hairline after each but the last;
-    // .fact + .fact adds padding-left 7px.
+    // .fact + .fact adds padding-left 7px. Physical sides: dir=rtl keeps them.
     private void BuildFacts()
     {
         var facts = new[] { ("fact.session", factSession), ("fact.down", factDown), ("fact.up", factUp), ("fact.via", factVia) };
@@ -136,7 +144,7 @@ public sealed partial class MainWindow : Window
             var (key, value) = facts[i];
             var stack = new StackPanel();
             value.Tag = key switch { "fact.session" => "factSession", "fact.down" => "rxBytes", "fact.up" => "txBytes", _ => "factVia" };
-            stack.Children.Add(new TextBlock
+            var keyText = new TextBlock
             {
                 Tag = "fact-key",
                 Text = Strings.Upper(Strings.T(key)),
@@ -149,14 +157,16 @@ public sealed partial class MainWindow : Window
                 Height = 12,
                 LineHeight = 12,
                 LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-            }.WithThemeForeground("TextSecondary"));
+            }.WithThemeForeground("TextSecondary");
+            Controls.Ui.Untrack(keyText);
+            stack.Children.Add(keyText);
             stack.Children.Add(value);
             var cell = new Border
             {
                 Tag = "fact",
                 Child = stack,
-                Padding = new Thickness(i == 0 ? 0 : 7, 0, i == facts.Length - 1 ? 0 : 7, 0),
-                BorderThickness = new Thickness(0, 0, i == facts.Length - 1 ? 0 : 1, 0),
+                Padding = Controls.Ui.Phys(i == 0 ? 0 : 7, 0, i == facts.Length - 1 ? 0 : 7, 0),
+                BorderThickness = Controls.Ui.Phys(0, 0, i == facts.Length - 1 ? 0 : 1, 0),
             };
             cell.BorderBrush = new SolidColorBrush(ThemeManager.Token("BorderSubtle"));
             cell.ActualThemeChanged += (_, _) => cell.BorderBrush = new SolidColorBrush(ThemeManager.Token("BorderSubtle"));

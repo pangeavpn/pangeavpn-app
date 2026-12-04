@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Animation;
+using PangeaVPN.Core;
 using Windows.Foundation;
 
 namespace PangeaVPN.Controls;
@@ -92,11 +93,14 @@ public sealed class RegionTile : Button
         flagCell.Children.Add(ring);
         grid.Children.Add(flagCell);
 
+        // .region-row: text-align left, which dir=rtl does not mirror.
+        var align = Strings.IsRtl ? TextAlignment.Right : TextAlignment.Left;
         var text = new StackPanel { Tag = "region-text" };
         Grid.SetRow(text, 1);
         text.Children.Add(new TextBlock
         {
             Tag = "region-name",
+            TextAlignment = align,
             Text = row.Name,
             FontFamily = (FontFamily)Application.Current.Resources["BodyFont"],
             FontSize = 14.72,
@@ -110,6 +114,7 @@ public sealed class RegionTile : Button
         text.Children.Add(new TextBlock
         {
             Tag = "region-sub",
+            TextAlignment = align,
             Text = row.Sub,
             Margin = new Thickness(0, 1, 0, 0),
             FontFamily = (FontFamily)Application.Current.Resources["MonoFont"],
