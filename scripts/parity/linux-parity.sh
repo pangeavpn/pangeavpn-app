@@ -8,9 +8,9 @@
 #
 #   scripts/parity/linux-parity.sh <pangeavpn-binary> <out-dir> [name=query ...]
 #
-# A query may end in click=<id>,<id>: the oracle clicks those elements in
-# the renderer (--eval), the app clicks them itself (it strips click=),
-# both 700ms apart. Writes <out-dir>/<name>/{oracle,native,diff}.png and
+# A query may end in click=<step>,<step>: the oracle runs those steps in
+# the renderer (--eval), the app runs them itself (it strips click=),
+# both 700ms apart; README.md lists the steps. Writes <out-dir>/<name>/{oracle,native,diff}.png and
 # .json, the app's log, compare.txt, and <out-dir>/summary.md.
 set -u
 app=$1; out=$2; shift 2
@@ -54,16 +54,32 @@ for c in "$@"; do
   dir="$out/$name"; mkdir -p "$dir"
   echo "== $name: $query"
 
-  # click=<ids> becomes the oracle's --eval; the app takes the query whole.
+  # click=<steps> becomes the oracle's --eval; the app takes the query
+  # whole. A step is an id, a .class, "id .class" (URL-encoded), id=text
+  # to type into a field, scroll:<name> (the app's alone) or _ to wait.
   base=$query; evaljs=""; clicks=0
   case "$query" in
     *click=*)
-      ids=$(printf '%s' "$query" | sed -n 's/.*click=\([^&]*\).*/\1/p')
       base=$(printf '%s' "$query" | sed 's/&*click=[^&]*//')
-      for id in $(printf '%s' "$ids" | tr ',' ' '); do
-        evaljs="$evaljs document.getElementById('$id').click(); await new Promise(r => setTimeout(r, 700));"
-        clicks=$((clicks + 1))
-      done
+      steps=$(node -e '
+        const m = process.argv[1].match(/(?:^|&)click=([^&]*)/);
+        const steps = decodeURIComponent(m[1].replace(/\+/g, " ")).split(",").filter(Boolean);
+        const q = JSON.stringify;
+        const js = steps.map((s) => {
+          let body = "";
+          const typed = s.match(/^([^ .=]+)=(.*)$/);
+          if (s === "_" || s.startsWith("scroll:")) body = "";
+          else if (typed) body = `{ const e = document.getElementById(${q(typed[1])}); e.value = ${q(typed[2])}; e.dispatchEvent(new Event("input", { bubbles: true })); }`;
+          else if (s.includes(" ")) body = `document.querySelector(${q("#" + s)}).click();`;
+          else if (s.startsWith(".")) body = `document.querySelector(${q(s)}).click();`;
+          else body = `document.getElementById(${q(s)}).click();`;
+          return body + " await new Promise((r) => setTimeout(r, 700));";
+        });
+        console.log(steps.length);
+        console.log(js.join(" "));
+      ' "$query")
+      clicks=$(printf '%s\n' "$steps" | head -n1)
+      evaljs=$(printf '%s\n' "$steps" | tail -n +2)
       ;;
   esac
   if [ -n "$evaljs" ]; then
