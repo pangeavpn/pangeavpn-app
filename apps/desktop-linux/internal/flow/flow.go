@@ -201,6 +201,12 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 	case n.Tag == "svg":
 		it.Kind = Icon
 		it.SVG = n.SVGMarkup()
+		if it.Layout.IconSize == 0 && it.Layout.Width == 0 {
+			// No rule sizes it: the element's width attribute does.
+			if w, err := strconv.Atoi(n.Attr("width")); err == nil && w > 0 {
+				it.Layout.IconSize = w
+			}
+		}
 		return it, true
 	case n.Tag == "input" && (n.Attr("type") == "checkbox" || n.Attr("type") == "radio"):
 		it.Kind = Check
