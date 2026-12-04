@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/uitree"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
@@ -330,6 +331,38 @@ func (s *Session) Click(n *uitree.Node) {
 
 // ClickID clicks the element with that id, if the document holds it.
 func (s *Session) ClickID(id string) { s.Click(s.doc.Get(id)) }
+
+// PreviewStep runs one click= entry, as the WinUI shell reads them
+// (scripts/parity/README.md): "id" clicks the element, ".class" the first
+// element with the class, "id .class" the first such element under the id,
+// "id=text" types text into the field, "_" waits. "scroll:<name>" is the
+// shell's to do: it comes back as scroll, with nothing sent.
+func (s *Session) PreviewStep(entry string) (scroll string) {
+	switch {
+	case entry == "_" || entry == "":
+		return ""
+	case strings.HasPrefix(entry, "scroll:"):
+		return strings.TrimPrefix(entry, "scroll:")
+	}
+	if field, value, ok := strings.Cut(entry, "="); ok && !strings.ContainsAny(field, " .") {
+		s.Input(s.doc.Get(field), value, len(utf16.Encode([]rune(value))))
+		return ""
+	}
+	if id, cls, ok := strings.Cut(entry, " "); ok {
+		if n := s.doc.Get(id); n != nil {
+			s.Click(n.FindClass(strings.TrimPrefix(cls, ".")))
+		}
+		return ""
+	}
+	if cls, ok := strings.CutPrefix(entry, "."); ok {
+		if r := s.doc.Root(); r != nil {
+			s.Click(r.FindClass(cls))
+		}
+		return ""
+	}
+	s.ClickID(entry)
+	return ""
+}
 
 // Input sets a field's value and fires "input". selectionStart < 0 leaves
 // the caret unreported.

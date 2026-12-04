@@ -112,11 +112,14 @@ func Run(argv []string, opts Options) int {
 			}
 			go sess.Run(stop)
 			win.Present()
-			// click=<id>,<id>…: in turn, 700ms apart, as the oracle's --eval.
-			for i, id := range clicks {
+			// click=<step>,<step>…: in turn, 700ms apart, as the oracle's
+			// --eval (uisession.PreviewStep reads them).
+			for i, step := range clicks {
 				coreglib.TimeoutAdd(uint(700*(i+1)), func() bool {
-					log.Printf("ui: preview click %s", id)
-					sess.ClickID(id)
+					log.Printf("ui: preview step %s", step)
+					if name := sess.PreviewStep(step); name != "" {
+						shell.scrollToEnd(name)
+					}
 					return false
 				})
 			}

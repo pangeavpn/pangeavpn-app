@@ -109,6 +109,29 @@ func TestPreviewTreeFollowsThePresenter(t *testing.T) {
 	})
 }
 
+func TestPreviewStepsTypeAndClick(t *testing.T) {
+	s, u := previewSession(t, "auth=0&login=limit")
+	u.until(t, "sign-in", func() bool {
+		n := s.Document().Get("loginTokenInput")
+		return n != nil && !n.HiddenInTree()
+	})
+	var scroll string
+	u.sync(func() {
+		s.PreviewStep("_")
+		s.PreviewStep("loginTokenInput=ABCD-EFGH-JKMN-PQRS")
+		scroll = s.PreviewStep("scroll:SettingsPane")
+	})
+	if scroll != "SettingsPane" {
+		t.Errorf("scroll %q", scroll)
+	}
+	u.until(t, "typed", func() bool { return s.Document().Get("loginTokenInput").ValueOr("") == "ABCD-EFGH-JKMN-PQRS" })
+	u.sync(func() { s.PreviewStep("loginScreenBtn") })
+	u.until(t, "device limit", func() bool {
+		n := s.Document().Get("deviceLimitScreen")
+		return n != nil && !n.Hidden
+	})
+}
+
 func TestOnChangeSeesEverySnapshotAndPatch(t *testing.T) {
 	core := desktopcore.New(desktopcore.Options{DaemonURL: "http://127.0.0.1:1", UserData: t.TempDir()})
 	defer core.Close()

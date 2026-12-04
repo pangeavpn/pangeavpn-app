@@ -3,6 +3,7 @@
 package gtkui
 
 import (
+	"log"
 	"math"
 	"slices"
 	"strings"
@@ -44,7 +45,8 @@ type flowWidget struct {
 	outer gtk.Widgetter // what the parent packs: main, or its clamp/scroller
 	main  *gtk.Widget   // carries the classes, name, tooltip
 	frame *gtk.Widget   // the scroller of an overflow box, classes too (nil)
-	inner container     // children go here (Box, Button with children)
+	sw    *gtk.ScrolledWindow
+	inner container // children go here (Box, Button with children)
 	grid  *gtk.Grid
 	lbl   *gtk.Label
 	btn   *gtk.Button
@@ -289,6 +291,7 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 		// frame's shadow outside its clip (scrolledwindow.x) and the card
 		// on the box (box.x).
 		w.frame = gtk.BaseWidget(sw)
+		w.sw = sw
 	}
 	if mw := max(l.Width, l.MaxWidth); mw > 0 {
 		c := adw.NewClamp()
@@ -682,4 +685,18 @@ func newSpinner(size int, width float64) *spinner {
 		return true
 	})
 	return s
+}
+
+// scrollToEnd scrolls the overflow box named name (a flow widget's name:
+// its element id in PascalCase, or its first class) to its end, for a
+// preview's scroll:<name> step.
+func (s *Shell) scrollToEnd(name string) {
+	for _, w := range s.flow.nodes {
+		if w.sw != nil && w.main.Name() == name {
+			a := w.sw.VAdjustment()
+			a.SetValue(a.Upper() - a.PageSize())
+			return
+		}
+	}
+	log.Printf("ui: preview scroll: no overflow box named %s", name)
 }
