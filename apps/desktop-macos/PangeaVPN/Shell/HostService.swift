@@ -34,7 +34,8 @@ final class HostService: NSObject, NSWindowDelegate, UNUserNotificationCenterDel
         super.init()
         core.onEvent { [weak self] event in
             guard event.type == "host.call", let call = event.data as? [String: Any] else { return }
-            DispatchQueue.main.async {
+            // Served while quitting too, when DispatchQueue.main is not.
+            MainLoop.async {
                 self?.handle(call)
             }
         }

@@ -164,6 +164,11 @@ jobs:
           else
             echo "::error::the self-test wrote no report"
           fi
+          # The self-test quits the way the app does; a hung quit is a bug.
+          if grep -q "quit did not finish" "$OUT/selftest.stdout.log"; then
+            echo "::error::quitting hung (before-quit never answered)"
+            exit 1
+          fi
 
       - name: Start the renderer preview
         run: |
