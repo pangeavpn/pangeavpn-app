@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -75,6 +76,27 @@ type StartOptions struct {
 	OSLocale string `json:"osLocale,omitempty"`
 	// UserAgent is navigator.userAgent, which index.ts reads for the OS.
 	UserAgent string `json:"userAgent,omitempty"`
+	// Storage seeds localStorage (a preview's accent=, as choosing an
+	// accent in Settings would have stored it).
+	Storage map[string]string `json:"storage,omitempty"`
+}
+
+// PreviewArgs splits a --ui-preview query into the preview server's query
+// and the localStorage it implies: accent=<name> is not a preview-server
+// option, so it becomes pangea-vpn-accent.
+func PreviewArgs(query string) (string, map[string]string) {
+	var keep []string
+	var storage map[string]string
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, "accent="); ok {
+			storage = map[string]string{"pangea-vpn-accent": v}
+			continue
+		}
+		if part != "" {
+			keep = append(keep, part)
+		}
+	}
+	return strings.Join(keep, "&"), storage
 }
 
 // Session runs one presenter. Its Document belongs to the UI thread: read
