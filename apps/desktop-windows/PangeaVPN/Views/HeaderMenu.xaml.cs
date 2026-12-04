@@ -27,11 +27,19 @@ public sealed partial class HeaderMenu : UserControl
         InitializeComponent();
         MenuSettingsBtn.Click += (_, _) =>
         {
+            if (Driven)
+            {
+                return;
+            }
             Close();
             SettingsRequested?.Invoke();
         };
         MenuUpdateBtn.Click += (_, _) =>
         {
+            if (Driven)
+            {
+                return;
+            }
             Close();
             UpdateRequested?.Invoke();
         };
@@ -48,6 +56,12 @@ public sealed partial class HeaderMenu : UserControl
 
     public bool IsOpen => open;
 
+    /// <summary>Run by the presenter: #menuDropdown.open decides, and an outside press is reported.</summary>
+    public bool Driven { get; set; }
+
+    /// <summary>Driven: a press outside the menu, for the document's click handler.</summary>
+    public event Action? OutsidePressed;
+
     /// <summary>Whether #menuUpdateBtn shows (an update is available).</summary>
     public bool UpdateAvailable
     {
@@ -63,14 +77,27 @@ public sealed partial class HeaderMenu : UserControl
     {
         menuButton = menuBtn;
         backdropSource = backdrop;
-        menuBtn.Click += (_, _) => Toggle();
+        menuBtn.Click += (_, _) =>
+        {
+            if (!Driven)
+            {
+                Toggle();
+            }
+        };
         // document click: a press outside the menu and its button closes it.
         backdrop.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             if (open && e.OriginalSource is DependencyObject d
                 && !ToggleRow.IsInside(d, MenuDropdown) && !ToggleRow.IsInside(d, menuBtn))
             {
-                Close();
+                if (Driven)
+                {
+                    OutsidePressed?.Invoke();
+                }
+                else
+                {
+                    Close();
+                }
             }
         }), true);
         if (Preview.Current?.Query.GetValueOrDefault("open") == "menu")

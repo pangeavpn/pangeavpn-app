@@ -78,7 +78,13 @@ public sealed partial class MainWindow : Window
         HeaderMenu.SettingsRequested += () => SettingsView.Open();
         if (Login.FindName("LoginSettingsBtn") is Button loginSettings)
         {
-            loginSettings.Click += (_, _) => SettingsView.Open();
+            loginSettings.Click += (_, _) =>
+            {
+                if (!SettingsView.Driven)
+                {
+                    SettingsView.Open();
+                }
+            };
         }
         ThemeManager.Changed += SyncBrand;
         SyncBrand();

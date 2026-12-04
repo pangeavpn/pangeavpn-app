@@ -72,7 +72,7 @@ public sealed class UiSession : IDisposable
         // Input is applied on the presenter's loop and answered by a patch,
         // so nothing waits for it here.
         _ = core.CallAsync("ui.event", ev).ContinueWith(
-            t => System.Diagnostics.Debug.WriteLine($"ui.event failed: {t.Exception?.GetBaseException().Message}"),
+            t => UiLog.Write($"ui.event failed: {t.Exception?.GetBaseException().Message}"),
             TaskContinuationOptions.OnlyOnFaulted);
     }
 
