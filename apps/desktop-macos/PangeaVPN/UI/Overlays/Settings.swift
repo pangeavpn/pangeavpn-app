@@ -106,7 +106,11 @@ struct SettingsNavItem: View {
                     CSSText(item.findClass("set-title")?.textContent ?? "", Fonts.bodyNS(12.8, .semibold), p.textPrimary.color,
                             lineHeight: 16, lines: 2)
                     if let value = item.findClass("set-value"), !value.textContent.isEmpty {
-                        CSSText(value.textContent, Fonts.monoNS(10.88), (active ? look.accent : p.textSecondary).color)
+                        // line-height: normal, which Chrome makes ~13.2px for
+                        // the mono stack at 0.68rem (the oracle's 45.2px row
+                        // pitch); AppKit's natural height is ~14.
+                        CSSText(value.textContent, Fonts.monoNS(10.88), (active ? look.accent : p.textSecondary).color,
+                                lineHeight: 13.2)
                             .truncationMode(.tail)
                     }
                 }
@@ -175,18 +179,24 @@ struct SettingsPane: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 10) {
+                // The top anchor sits outside the spaced stack: as one of its
+                // items it took a 10px gap above the first card.
+                VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id("pane-top")
-                    ForEach(pane.elements.filter { $0.shown }, id: \.nid) { child in
-                        SettingsBlock(node: child)
-                            .id(child.id ?? child.key)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(pane.elements.filter { $0.shown }, id: \.nid) { child in
+                            SettingsBlock(node: child)
+                                .id(child.id ?? child.key)
+                        }
                     }
                 }
                 .padding(EdgeInsets(top: 14, leading: 18, bottom: 24, trailing: 18))
             }
             // AppKit's legacy scroller takes width from the cards; the
-            // renderer's pane showed no bar beside them.
-            .scrollIndicators(.hidden)
+            // renderer's pane showed no bar beside them. .never, not
+            // .hidden: .hidden still shows it when the system setting is
+            // "always show scroll bars", as on CI.
+            .scrollIndicators(.never)
             .onChange(of: scroll.serial) { _, _ in
                 if scroll.toTop {
                     if scroll.container == pane.id {
@@ -576,11 +586,15 @@ struct SettingsField: View {
     var body: some View {
         let p = look.p
         let inAccountBar = field.parent?.has("settings-account-bar") ?? false
-        VStack(alignment: .leading, spacing: inAccountBar ? 2 : 4) {
+        // styles.css has two .settings-field rules; the later one (display:
+        // grid; gap 4px; margin-top 12px) wins where they overlap, inside
+        // the account bar too, which keeps only the first rule's padding.
+        // The later .settings-field-label (0.85rem) likewise wins everywhere.
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(field.elements.filter { $0.shown }, id: \.nid) { child in
                 if child.has("settings-field-head") {
                     HStack(spacing: 6) {
-                        CSSText(child.findClass("settings-field-label")?.textContent ?? "", Fonts.bodyNS(12.48, .semibold), p.textPrimary.color)
+                        CSSText(child.findClass("settings-field-label")?.textContent ?? "", Fonts.bodyNS(13.6, .semibold), p.textPrimary.color)
                         Spacer(minLength: 0)
                         if let btns = child.findClass("settings-field-btns") {
                             HStack(spacing: 4) {
@@ -591,7 +605,7 @@ struct SettingsField: View {
                         }
                     }
                 } else if child.has("settings-field-label") {
-                    CSSText(child.textContent, Fonts.bodyNS(inAccountBar ? 12.48 : 13.6, .semibold), p.textPrimary.color)
+                    CSSText(child.textContent, Fonts.bodyNS(13.6, .semibold), p.textPrimary.color)
                 } else if child.has("settings-field-hint") {
                     let error = child.attr("data-tone") == "error"
                     CSSText(child.textContent, Fonts.bodyNS(12.48), (error ? p.danger : p.textMuted).color, lineHeight: 12.48 * 1.4, lines: nil)
@@ -612,7 +626,8 @@ struct SettingsField: View {
                 }
             }
         }
-        .padding(inAccountBar ? EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10) : EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0))
+        .padding(inAccountBar ? EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10) : EdgeInsets())
+        .padding(.top, 12)
     }
 }
 

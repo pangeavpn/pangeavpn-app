@@ -187,7 +187,6 @@ public sealed partial class SettingsView : UserControl
         }
 
         ThemeManager.Changed += () => SetAppearanceSummary();
-        Loaded += (_, _) => ApplyPreview();
     }
 
     /// <summary>A control's value changed: its element id and the new value.</summary>
@@ -200,20 +199,6 @@ public sealed partial class SettingsView : UserControl
     public event Action<string>? RegionStyleChanged;
 
     public bool IsOpen => Visibility == Visibility.Visible;
-
-    /// <summary>
-    /// Run by the presenter: opening, closing and the pickers follow the
-    /// element tree (<see cref="ShowSubpane"/>), and the controls only report.
-    /// </summary>
-    public bool Driven { get; set; }
-
-    private void Local(Action action)
-    {
-        if (!Driven)
-        {
-            action();
-        }
-    }
 
     /// <summary>The picker whose pane the presenter shows (transportPane, provisioningPane, splitTunnelPane), or none.</summary>
     public void ShowSubpane(string? paneId)
@@ -558,20 +543,12 @@ public sealed partial class SettingsView : UserControl
 
     private void Wire()
     {
-        SettingsOverlayCloseBtn.Click += (_, _) => Local(Close);
         foreach (var item in navItems)
         {
             item.Click += (_, _) => JumpTo(item);
         }
         SettingsPane.ViewChanged += (_, _) => SyncNav();
         SettingsPane.SizeChanged += (_, _) => SizeTail();
-        TransportPickerBtn.Click += (_, _) => Local(() => OpenSubpane(TransportPane));
-        ProvisioningPickerBtn.Click += (_, _) => Local(() => OpenSubpane(ProvisioningPane));
-        SplitTunnelPickerBtn.Click += (_, _) => Local(() => OpenSubpane(SplitTunnelPane));
-        TransportBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
-        ProvisioningBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
-        SplitTunnelBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
-        SettingsOverlay.KeyDown += OnKeyDown;
 
         DnsPresetSelect.SelectionChanged += value =>
         {
@@ -668,25 +645,6 @@ public sealed partial class SettingsView : UserControl
             }
         }
         return methods;
-    }
-
-    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        // Driven: Escape goes on to the presenter, which closes what index.ts would.
-        if (e.Key != Windows.System.VirtualKey.Escape || Driven)
-        {
-            return;
-        }
-        e.Handled = true;
-        // A picker filling the pane is a layer of its own: back out of it first.
-        if (activeSubpane is not null)
-        {
-            CloseSubpane(true);
-        }
-        else
-        {
-            Close();
-        }
     }
 
     // ── Rendering ──────────────────────────────────────────────
@@ -1084,21 +1042,6 @@ public sealed partial class SettingsView : UserControl
         SettingsPane.ChangeView(null, Math.Max(0, y - JumpGutter), null, false);
     }
 
-    /// <summary>Opens the pane on a section, as a nav click does (preview: section=appearance).</summary>
-    public void ShowSection(string section, bool animate)
-    {
-        var item = navItems.FirstOrDefault(i => string.Equals(i.Target, "Sec" + section, StringComparison.OrdinalIgnoreCase));
-        if (item is null || FindName(item.Target) is not FrameworkElement target)
-        {
-            return;
-        }
-        MarkNav(item.Target);
-        spyLockUntil = Environment.TickCount64 + 700;
-        UpdateLayout();
-        var y = target.TransformToVisual(SettingsPaneContent).TransformPoint(default).Y;
-        SettingsPane.ChangeView(null, Math.Max(0, y - JumpGutter), null, !animate);
-    }
-
     private void MarkNav(string target)
     {
         foreach (var item in navItems)
@@ -1212,87 +1155,6 @@ public sealed partial class SettingsView : UserControl
         {
             (pane == TransportPane ? TransportPickerBtn : pane == ProvisioningPane ? ProvisioningPickerBtn : SplitTunnelPickerBtn)
                 .Focus(FocusState.Programmatic);
-        }
-    }
-
-    // ── Preview ────────────────────────────────────────────────
-
-    /// <summary>
-    /// --preview: the state mock-bridge.js answers with (every hub method on,
-    /// Direct IP in use, MTU 1280, no split-tunnel route, the rest off), then
-    /// open=settings with section= or pane=, as oracle --eval clicks do.
-    /// </summary>
-    private void ApplyPreview()
-    {
-        if (Preview.Current is not { } preview || IsOpen)
-        {
-            return;
-        }
-        var q = preview.Query;
-        var sub = q.GetValueOrDefault("sub") ?? "active";
-        var (subscription, warn) = sub switch
-        {
-            "expired" => ($"{Strings.T("sub.expired")} —{FormatDate(new DateTime(2026, 10, 6))}", true),
-            "none" => (Strings.T("sub.none"), false),
-            _ => ($"{Strings.T("sub.renews")}{FormatDate(new DateTime(2026, 11, 6))}", false),
-        };
-        var authenticated = q.GetValueOrDefault("auth") != "0";
-        Render(new SettingsViewState
-        {
-            SettingsAccountBar = authenticated,
-            AccountBrowserNotice = q.GetValueOrDefault("signin") == "browser",
-            AccountSubscription = subscription,
-            AccountSubscriptionWarn = warn,
-            TransportOptions = q.GetValueOrDefault("transport") ?? "auto",
-            HubMethodList = HubMethodNames.ToDictionary(m => m, _ => true),
-            HubBadge = "directIp",
-            WireguardMtuInput = "1280",
-            SplitTunnelState = "unsupported",
-            LanguageSelect = q.GetValueOrDefault("lang") ?? "en",
-            RegionStyleOptions = q.GetValueOrDefault("region") ?? "tiles",
-            SecDeveloper = q.GetValueOrDefault("dev") == "1",
-            SettingsVersion = "v" + (preview.State?.Version ?? "0.0.0-preview"),
-        });
-        if (q.GetValueOrDefault("open") != "settings")
-        {
-            return;
-        }
-        Open(false);
-        if (q.GetValueOrDefault("pane") is { } pane)
-        {
-            OpenSubpane(pane switch
-            {
-                "provisioning" => ProvisioningPane,
-                "splitTunnel" or "split" => SplitTunnelPane,
-                _ => TransportPane,
-            });
-        }
-        else if (q.GetValueOrDefault("section") is { } section)
-        {
-            ShowSection(section, false);
-        }
-    }
-
-    // toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" }), with a leading space.
-    private static string FormatDate(DateTime date)
-    {
-        var culture = Strings.Locale switch
-        {
-            "en" => "en-US",
-            "ar" => "ar-EG",
-            "zh" => "zh-CN",
-            "fa" => "fa-AF",
-            var l => l,
-        };
-        try
-        {
-            var ci = CultureInfo.GetCultureInfo(culture);
-            var pattern = Strings.Locale == "en" ? "MMM d, yyyy" : Strings.Locale == "zh" ? "yyyy年M月d日" : "d MMM yyyy";
-            return " " + date.ToString(pattern, ci);
-        }
-        catch (CultureNotFoundException)
-        {
-            return " " + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
     }
 

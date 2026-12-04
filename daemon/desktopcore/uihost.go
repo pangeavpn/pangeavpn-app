@@ -99,6 +99,7 @@ func (c *Core) uiMethods() map[string]method {
 			bus, platform, seed := c.bus, a.Platform, a.Storage
 			var disk *webstorage.Store
 			var clicks []mock.LoadClick
+			var pushes []mock.LoadPush
 			if a.Preview != nil {
 				pv, err := mock.Parse(*a.Preview)
 				if err != nil {
@@ -119,7 +120,7 @@ func (c *Core) uiMethods() map[string]method {
 				for k, v := range pv.Storage {
 					seed[k] = v
 				}
-				clicks = pv.LoadClicks
+				clicks, pushes = pv.LoadClicks, pv.Pushes
 			} else if seed == nil {
 				store, err := c.webStorage()
 				if store == nil {
@@ -151,6 +152,10 @@ func (c *Core) uiMethods() map[string]method {
 							n.Click()
 						}
 					}, float64(lc.DelayMs))
+				}
+				for _, lp := range pushes {
+					lp := lp
+					p.Loop().SetTimeout(func() { _ = bus.Send(lp.Channel, lp.Payload) }, float64(lp.DelayMs))
 				}
 				snap = p.Doc().Snapshot()
 			})

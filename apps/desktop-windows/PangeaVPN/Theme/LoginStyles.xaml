@@ -172,12 +172,11 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Grid x:Name="Root">
+                        <!-- The ring fades with storyboards: an OpacityTransition here faults
+                             inside XAML when a field revealed in the same patch is focused while
+                             a UI Automation client listens (the browser sign-in code field). -->
                         <Border x:Name="FocusRing" Margin="-3" CornerRadius="15" BorderThickness="3"
-                                BorderBrush="{StaticResource AccentGlow}" Opacity="0">
-                            <Border.OpacityTransition>
-                                <ScalarTransition Duration="0:0:0.15" />
-                            </Border.OpacityTransition>
-                        </Border>
+                                BorderBrush="{StaticResource AccentGlow}" Opacity="0" />
                         <Border x:Name="BorderElement"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
@@ -202,13 +201,24 @@
                                    IsHitTestVisible="False" />
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="CommonStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition From="Focused">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusRing" Storyboard.TargetProperty="Opacity"
+                                                             From="1" To="0" Duration="0:0:0.15" />
+                                        </Storyboard>
+                                    </VisualTransition>
+                                </VisualStateGroup.Transitions>
                                 <VisualState x:Name="Normal" />
                                 <VisualState x:Name="PointerOver" />
                                 <VisualState x:Name="Focused">
                                     <VisualState.Setters>
-                                        <Setter Target="FocusRing.Opacity" Value="1" />
                                         <Setter Target="BorderElement.BorderBrush" Value="{StaticResource Accent}" />
                                     </VisualState.Setters>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="FocusRing" Storyboard.TargetProperty="Opacity"
+                                                         To="1" Duration="0:0:0.15" />
+                                    </Storyboard>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
                                     <VisualState.Setters>

@@ -41,7 +41,7 @@
                     </StackPanel></Grid>
                     <!-- .login-button.update-download-btn: margin-top 2px -->
                     <Button x:Name="UpdateDownloadBtn" Style="{StaticResource ModalPrimaryButton}" Margin="0,2,0,0"
-                            Height="44" CornerRadius="22" HorizontalAlignment="Stretch" Click="OnDownload" />
+                            Height="44" CornerRadius="22" HorizontalAlignment="Stretch" />
                     <TextBlock x:Name="UpdateMessage" MinHeight="16" TextAlignment="Center" TextWrapping="Wrap"
                                FontFamily="{StaticResource BodyFont}" FontSize="12.48" LineHeight="16"
                                LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
@@ -49,7 +49,7 @@
             </Border>
             <!-- .update-close: 32px, top 8px, end 8px inside the border -->
             <Button x:Name="UpdateCloseBtn" Style="{StaticResource OverlayCloseButton}" Width="32" Height="32" CornerRadius="16"
-                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,9,0" Click="OnClose" />
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,9,0" />
         </Grid>
     </Grid>
 </UserControl>

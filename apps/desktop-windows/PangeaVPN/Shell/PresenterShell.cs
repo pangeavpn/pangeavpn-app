@@ -17,11 +17,15 @@ namespace PangeaVPN.Shell;
 /// as the matching DOM event. A control named after an element id
 /// (ServerConnectBtn for #serverConnectBtn) is wired by that name alone.
 /// </summary>
-internal sealed class PresenterShell : IDisposable
+internal sealed partial class PresenterShell : IDisposable
 {
-    private readonly MainWindow window;
+    private MainWindow window = null!;
     private readonly UiSession session;
+    private readonly Queue<string> clicks = new();
     private readonly HashSet<FrameworkElement> wired = [];
+    // Every named element under the window, user controls' own included, by element id.
+    private readonly Dictionary<string, FrameworkElement> named = [];
+    private readonly UiActions ui;
     private readonly Dictionary<string, TextBox> fields = [];
     // Held: a collected DispatcherQueueTimer never fires.
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? clickTimer;
@@ -34,48 +38,19 @@ internal sealed class PresenterShell : IDisposable
 
     public UiDocument Document => session.Document;
 
-    public PresenterShell(CoreClient core, MainWindow window, string? preview)
+    /// <summary>
+    /// Starts the presenter. Its first tree already says the language, the
+    /// theme and the accent, which the window is built in; <see cref="Attach"/>
+    /// then binds the window.
+    /// </summary>
+    public PresenterShell(CoreClient core, Microsoft.UI.Dispatching.DispatcherQueue ui, string? preview)
     {
-        this.window = window;
-        session = new UiSession(core, window.DispatcherQueue);
+        session = new UiSession(core, ui);
+        this.ui = new UiActions(session);
         session.Changed += OnChanged;
         core.StartEvents();
-
-        if (window.Content is FrameworkElement root)
-        {
-            settings = root.FindName("SettingsView") as Views.SettingsView;
-            menu = root.FindName("HeaderMenu") as Views.HeaderMenu;
-            if (settings is not null)
-            {
-                settings.Driven = true;
-                settings.Changed += OnSettingChanged;
-            }
-            if (menu is not null)
-            {
-                menu.Driven = true;
-                // index.ts closes the menu on a document click outside it.
-                menu.OutsidePressed += () =>
-                {
-                    if (session.Document.Body is { } body)
-                    {
-                        session.Click(body);
-                    }
-                };
-            }
-            root.Loaded += (_, _) => Wire(root);
-            root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: false);
-        }
-        window.Activated += (_, e) =>
-        {
-            if (e.WindowActivationState != WindowActivationState.Deactivated)
-            {
-                session.WindowFocus();
-            }
-        };
-        window.VisibilityChanged += (_, e) => session.Visibility(!e.Visible);
         // click=<id>,<id>…: clicked in turn after load, as the parity
         // oracle's --eval clicks the renderer (shell-side; not sent on).
-        var clicks = new Queue<string>();
         if (preview is not null)
         {
             var parts = preview.Split('&').ToList();
@@ -90,7 +65,56 @@ internal sealed class PresenterShell : IDisposable
                 preview = string.Join('&', parts);
             }
         }
-        session.Start(preview);
+        // initLocale runs once getLocale answers; index.html has lang="en"
+        // already, so its dir is the sign.
+        session.Start(preview, d => d.Root?.Attr("dir") is { Length: > 0 });
+    }
+
+    /// <summary>html[lang]: the locale index.ts activated.</summary>
+    public string? Lang => session.Document.Root?.Attr("lang");
+
+    /// <summary>html[data-theme="light"].</summary>
+    public bool Light => session.Document.Root?.Attr("data-theme") == "light";
+
+    /// <summary>The accent theme --accent-rgb names.</summary>
+    public string? Accent => AccentOf(session.Document.Root?.Css("--accent-rgb"));
+
+    /// <summary>Binds the window: from here every patch redraws it.</summary>
+    public void Attach(MainWindow window)
+    {
+        this.window = window;
+        if (window.Content is FrameworkElement root)
+        {
+            settings = root.FindName("SettingsView") as Views.SettingsView;
+            menu = root.FindName("HeaderMenu") as Views.HeaderMenu;
+            if (settings is not null)
+            {
+                settings.Changed += OnSettingChanged;
+            }
+            if (menu is not null)
+            {
+                // index.ts closes the menu on a document click outside it.
+                menu.OutsidePressed += () =>
+                {
+                    if (session.Document.Body is { } body)
+                    {
+                        session.Click(body);
+                    }
+                };
+            }
+            BindOverlays(root);
+            root.Loaded += (_, _) => Wire(root);
+            root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: false);
+        }
+        window.Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                session.WindowFocus();
+            }
+        };
+        window.VisibilityChanged += (_, e) => session.Visibility(!e.Visible);
+        OnChanged(new UiChange([], [], []));
         if (clicks.Count > 0)
         {
             clickTimer = window.DispatcherQueue.CreateTimer();
@@ -99,8 +123,31 @@ internal sealed class PresenterShell : IDisposable
             {
                 if (clicks.TryDequeue(out var id))
                 {
-                    UiLog.Write($"ui: preview click {id} (nid {session.Document[id]?.Nid})");
-                    session.Click(id);
+                    // id=value types the value into the field, as the oracle's --eval sets it.
+                    if (id.Split('=', 2) is [var field, var value] && session.Document[field] is { } input)
+                    {
+                        UiLog.Write($"ui: preview input {field}");
+                        session.Input(input, value, value.Length);
+                        return;
+                    }
+                    // scroll:<Name> scrolls that scroll viewer to its end, as the oracle sets scrollTop.
+                    if (id.StartsWith("scroll:", StringComparison.Ordinal))
+                    {
+                        if (window?.Content is FrameworkElement content && content.FindName(id["scroll:".Length..]) is ScrollViewer scroller)
+                        {
+                            scroller.ChangeView(null, scroller.ScrollableHeight, null, disableAnimation: true);
+                        }
+                        return;
+                    }
+                    // An id, .class for the first element with that class, or "id .class" for the first under that id.
+                    var node = id.Split(' ', 2) is [var scope, var cls]
+                        ? session.Document[scope]?.FindClass(cls.TrimStart('.'))
+                        : id.StartsWith('.') ? session.Document.Root?.FindClass(id[1..]) : session.Document[id];
+                    UiLog.Write($"ui: preview click {id} (nid {node?.Nid})");
+                    if (node is not null)
+                    {
+                        session.Click(node);
+                    }
                 }
                 else
                 {
@@ -117,6 +164,10 @@ internal sealed class PresenterShell : IDisposable
 
     private void OnChanged(UiChange change)
     {
+        if (window is null)
+        {
+            return;
+        }
         syncing = true;
         try
         {
@@ -151,10 +202,20 @@ internal sealed class PresenterShell : IDisposable
         window.Render(Views.MainFromDom.Build(d));
         SyncMenu(d);
         SyncSettings(d);
+        SyncOverlays(d);
         if (window.Content is FrameworkElement content && content.FindName("Login") is FrameworkElement login)
         {
             // The sign-in screen's moving parts; the rest is static text.
-            Mirror(login, d, "loginChooser", "browserSignInBtn", "cachedTokenBtn", "loginScreenBtn", "loginScreenMessage");
+            Mirror(login, d, "loginChooser", "browserSignInBtn", "cachedTokenBtn", "loginScreenBtn", "loginScreenMessage",
+                "browserSignInPanel", "browserSignInStatus", "browserSignInPairCode", "browserSignInCodeForm",
+                "browserSignInCodeBtn", "browserSignInEnterCodeBtn", "browserSignInCancelBtn");
+            // .browser-signin-pair:empty is not drawn, nor its frame.
+            if (login.FindName("BrowserSignInPairBox") is FrameworkElement pair)
+            {
+                pair.Visibility = d["browserSignInPairCode"] is { Hidden: false } code && code.TextContent.Length > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
         }
         foreach (var (id, box) in fields)
         {
@@ -346,12 +407,26 @@ internal sealed class PresenterShell : IDisposable
             if (child is FrameworkElement fe && !string.IsNullOrEmpty(fe.Name) && wired.Add(fe))
             {
                 var id = IdOf(fe.Name);
+                named.TryAdd(id, fe);
                 switch (fe)
                 {
                     // Settings switches report through SettingsView.Changed; wiring
                     // their clicks too would flip the checkbox twice.
                     case ButtonBase button when button is not SwitchBox:
                         button.Click += (_, _) => session.Click(id);
+                        break;
+                    // Text the renderer listens on (the version's five taps): a
+                    // tap is a click. Not inside a button, whose own click covers it.
+                    case TextBlock text when !InButton(text):
+                        WireLinks(text);
+                        text.Tapped += (_, e) =>
+                        {
+                            if (session.Document[id] is { } node)
+                            {
+                                e.Handled = true;
+                                session.Click(node);
+                            }
+                        };
                         break;
                     case TextBox box:
                         fields[id] = box;
@@ -368,6 +443,49 @@ internal sealed class PresenterShell : IDisposable
             }
             Wire(child);
         }
+    }
+
+    /// <summary>
+    /// Something asked to open a link no element of the renderer's handles:
+    /// main.ts decides ("window.open"), as setWindowOpenHandler did.
+    /// </summary>
+    public event Action<string>? LinkRequested;
+
+    // A text's links (#loginDashboardLink): a click is a click on the <a>,
+    // whose handler opens it; one with no element asks main.ts.
+    private void WireLinks(TextBlock text)
+    {
+        foreach (var link in text.Inlines.OfType<Microsoft.UI.Xaml.Documents.Hyperlink>())
+        {
+            if (string.IsNullOrEmpty(link.Name))
+            {
+                continue;
+            }
+            var id = IdOf(link.Name);
+            link.Click += (_, _) =>
+            {
+                if (session.Document[id] is { } node)
+                {
+                    session.Click(node);
+                }
+                else if (link.NavigateUri is { } uri)
+                {
+                    LinkRequested?.Invoke(uri.ToString());
+                }
+            };
+        }
+    }
+
+    private static bool InButton(DependencyObject el)
+    {
+        for (var p = VisualTreeHelper.GetParent(el); p is not null; p = VisualTreeHelper.GetParent(p))
+        {
+            if (p is ButtonBase)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Region tiles are rebuilt by Render: tile i is the i-th .region-row.
@@ -428,16 +546,47 @@ internal sealed class PresenterShell : IDisposable
     private void Carry(UiRequest r)
     {
         var node = session.Document.ByNid(r.Nid);
-        var target = node?.Id is { Length: > 0 } id && window.Content is FrameworkElement root
-            ? root.FindName(NameOf(id)) as Control
-            : null;
+        // The control named after the element's id, or the one a view built for it.
+        var target = (node?.Id is { Length: > 0 } id && named.TryGetValue(id, out var el) ? el as Control : null)
+            ?? ui.ControlOf(r.Nid);
         switch (r.Kind)
         {
-            case "focus":
-                target?.Focus(FocusState.Programmatic);
+            case "focus" when target is not null:
+                if (target.IsLoaded)
+                {
+                    target.Focus(FocusState.Programmatic);
+                }
+                else
+                {
+                    // Built in this very patch: focus it once it is in the tree.
+                    void Focus(object s, RoutedEventArgs e)
+                    {
+                        target.Loaded -= Focus;
+                        target.Focus(FocusState.Programmatic);
+                    }
+                    target.Loaded += Focus;
+                }
                 break;
-            case "select":
-                (target as TextBox)?.SelectAll();
+            case "scrollTop" when node?.Id is { Length: > 0 } sid && named.GetValueOrDefault(sid) is ScrollViewer scroller:
+                if (r.Data.TryGetProperty("top", out var top))
+                {
+                    scroller.ChangeView(null, top.GetDouble(), null, disableAnimation: true);
+                }
+                break;
+            case "select" when target is TextBox field:
+                if (field.IsLoaded)
+                {
+                    field.SelectAll();
+                }
+                else
+                {
+                    void Select(object s, RoutedEventArgs e)
+                    {
+                        field.Loaded -= Select;
+                        field.SelectAll();
+                    }
+                    field.Loaded += Select;
+                }
                 break;
             case "setSelectionRange" when target is TextBox box:
                 if (r.Data.TryGetProperty("start", out var s) && r.Data.TryGetProperty("end", out var en))

@@ -25,41 +25,14 @@ public sealed partial class HeaderMenu : UserControl
     public HeaderMenu()
     {
         InitializeComponent();
-        MenuSettingsBtn.Click += (_, _) =>
-        {
-            if (Driven)
-            {
-                return;
-            }
-            Close();
-            SettingsRequested?.Invoke();
-        };
-        MenuUpdateBtn.Click += (_, _) =>
-        {
-            if (Driven)
-            {
-                return;
-            }
-            Close();
-            UpdateRequested?.Invoke();
-        };
         ThemeManager.Changed += Paint;
         ActualThemeChanged += (_, _) => Paint();
         Paint();
     }
 
-    /// <summary>menuSettingsBtn: the menu closes and Settings opens.</summary>
-    public event Action? SettingsRequested;
-
-    /// <summary>menuUpdateBtn.</summary>
-    public event Action? UpdateRequested;
-
     public bool IsOpen => open;
 
-    /// <summary>Run by the presenter: #menuDropdown.open decides, and an outside press is reported.</summary>
-    public bool Driven { get; set; }
-
-    /// <summary>Driven: a press outside the menu, for the document's click handler.</summary>
+    /// <summary>A press outside the menu, for the document's click handler: #menuDropdown.open decides.</summary>
     public event Action? OutsidePressed;
 
     /// <summary>Whether #menuUpdateBtn shows (an update is available).</summary>
@@ -77,54 +50,15 @@ public sealed partial class HeaderMenu : UserControl
     {
         menuButton = menuBtn;
         backdropSource = backdrop;
-        menuBtn.Click += (_, _) =>
-        {
-            if (!Driven)
-            {
-                Toggle();
-            }
-        };
         // document click: a press outside the menu and its button closes it.
         backdrop.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             if (open && e.OriginalSource is DependencyObject d
                 && !ToggleRow.IsInside(d, MenuDropdown) && !ToggleRow.IsInside(d, menuBtn))
             {
-                if (Driven)
-                {
-                    OutsidePressed?.Invoke();
-                }
-                else
-                {
-                    Close();
-                }
+                OutsidePressed?.Invoke();
             }
         }), true);
-        if (Preview.Current?.Query.GetValueOrDefault("open") == "menu")
-        {
-            // After the shell has laid out and painted, as the oracle clicks after load.
-            var timer = DispatcherQueue.CreateTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(600);
-            timer.IsRepeating = false;
-            timer.Tick += (_, _) => _ = OpenAsync();
-            previewTimer = timer;
-            timer.Start();
-        }
-    }
-
-    // Held: a collected DispatcherQueueTimer never fires.
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? previewTimer;
-
-    public void Toggle()
-    {
-        if (open)
-        {
-            Close();
-        }
-        else
-        {
-            _ = OpenAsync();
-        }
     }
 
     public async Task OpenAsync()
