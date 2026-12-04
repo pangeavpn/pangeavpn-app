@@ -97,7 +97,8 @@ func (l *Loop) All(ps ...*Promise) *Promise {
 // ── Tasks ──────────────────────────────────────────────────────
 
 type task struct {
-	wake chan struct{}
+	wake  chan struct{}
+	yield chan struct{} // back to whoever resumed this task
 }
 
 // resume hands the baton to t and waits until t yields it back.
@@ -105,7 +106,7 @@ func (l *Loop) resume(t *task) {
 	prev := l.current
 	l.current = t
 	t.wake <- struct{}{}
-	<-l.yield
+	<-t.yield
 	l.current = prev
 }
 
@@ -114,7 +115,7 @@ func (l *Loop) resume(t *task) {
 // rejects with the error fn panicked with as a Throw.
 func (l *Loop) Async(fn func() any) *Promise {
 	p := l.NewPromise()
-	t := &task{wake: make(chan struct{})}
+	t := &task{wake: make(chan struct{}), yield: make(chan struct{})}
 	go func() {
 		<-t.wake
 		var (
@@ -144,7 +145,7 @@ func (l *Loop) Async(fn func() any) *Promise {
 		} else {
 			p.Resolve(v)
 		}
-		l.yield <- struct{}{}
+		t.yield <- struct{}{}
 	}()
 	l.resume(t)
 	return p
@@ -164,7 +165,7 @@ func (l *Loop) Await(p *Promise) (any, error) {
 		panic("loop: Await outside an async task")
 	}
 	p.Then(func(any, error) { l.resume(t) })
-	l.yield <- struct{}{}
+	t.yield <- struct{}{}
 	<-t.wake
 	return p.value, p.err
 }
