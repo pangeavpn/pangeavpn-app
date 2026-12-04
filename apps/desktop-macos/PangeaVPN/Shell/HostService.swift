@@ -187,6 +187,29 @@ final class HostService: NSObject, NSWindowDelegate, UNUserNotificationCenterDel
         case "setDockIcon":
             setDockIcon(str(0))
             done(nil, nil)
+        case "dockVisible":
+            done(NSApp.activationPolicy() == .regular, nil)
+        case "destroyWindow":
+            destroyWindow()
+            done(nil, nil)
+        case "installSecurityGuards":
+            // main.ts locked down Chromium's web contents (new windows,
+            // navigation, webviews, permissions, certificate errors).
+            // Native views do none of that; links go out by openExternal.
+            done(nil, nil)
+        case "setApplicationMenu":
+            let items = arg(0) is NSNull || arg(0) == nil
+                ? nil : JSON.array(arg(0)).compactMap { $0 as? [String: Any] }
+            AppMenu.install(items) { [weak self] id in
+                self?.send("app.menu", ["id": id])
+            }
+            done(nil, nil)
+        case "setOpenAtLogin":
+            done(nil, LoginItem.set(JSON.bool(arg(0)) ?? false))
+        case "openAtLogin":
+            done(LoginItem.enabled, nil)
+        case "openedAtLogin":
+            done(LoginItem.openedAtLogin, nil)
         default:
             done(nil, "unknown host call \(method)")
         }
@@ -218,6 +241,16 @@ final class HostService: NSObject, NSWindowDelegate, UNUserNotificationCenterDel
             old.orderOut(nil)
         }
         onWindow?(w)
+    }
+
+    /// BrowserWindow.destroy: the window goes for good; the app stays (the
+    /// tray keeps it), and a later createWindow builds a new one.
+    private func destroyWindow() {
+        guard let w = window else { return }
+        window = nil
+        w.delegate = nil
+        w.orderOut(nil)
+        w.close()
     }
 
     /// Creates the window as main.ts would, for the preview and for a core

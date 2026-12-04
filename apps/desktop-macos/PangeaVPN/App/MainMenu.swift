@@ -2,8 +2,9 @@ import AppKit
 
 /// main.ts's buildApplicationMenu on macOS: the app menu (About, Hide
 /// Window, Quit) and an Edit menu, whose standard items give the sign-in
-/// field copy and paste. host.go has no application-menu calls, so the
-/// shell builds it, with main.ts's labels from the core's catalogue.
+/// field copy and paste, with main.ts's labels from the core's catalogue.
+/// It is the menu until main (Go) sets its own through setApplicationMenu
+/// (AppMenu), and the preview's, which runs no main process.
 enum MainMenu {
     static func install(core: PangeaCore, hide: @escaping () -> Void) {
         var labels: [String: String] = [:]
