@@ -1,0 +1,12 @@
+{
+  "module": "src/main/macUpdatePackage.ts",
+  "adapter": "adapters/main/macUpdatePackage.ts",
+  "go": "daemon/desktopcore/app/macupdatepackage.go",
+  "goMethods": [
+    "macPackageAsset",
+    "expectedDigest"
+  ],
+  "tests": [
+    "src/main/macUpdatePackage.test.ts"
+  ]
+}
