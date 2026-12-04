@@ -393,6 +393,7 @@ internal sealed partial class PresenterShell : IDisposable
                     // Text the renderer listens on (the version's five taps): a
                     // tap is a click. Not inside a button, whose own click covers it.
                     case TextBlock text when !InButton(text):
+                        WireLinks(text);
                         text.Tapped += (_, e) =>
                         {
                             if (session.Document[id] is { } node)
@@ -416,6 +417,37 @@ internal sealed partial class PresenterShell : IDisposable
                 }
             }
             Wire(child);
+        }
+    }
+
+    /// <summary>
+    /// Something asked to open a link no element of the renderer's handles:
+    /// main.ts decides ("window.open"), as setWindowOpenHandler did.
+    /// </summary>
+    public event Action<string>? LinkRequested;
+
+    // A text's links (#loginDashboardLink): a click is a click on the <a>,
+    // whose handler opens it; one with no element asks main.ts.
+    private void WireLinks(TextBlock text)
+    {
+        foreach (var link in text.Inlines.OfType<Microsoft.UI.Xaml.Documents.Hyperlink>())
+        {
+            if (string.IsNullOrEmpty(link.Name))
+            {
+                continue;
+            }
+            var id = IdOf(link.Name);
+            link.Click += (_, _) =>
+            {
+                if (session.Document[id] is { } node)
+                {
+                    session.Click(node);
+                }
+                else if (link.NavigateUri is { } uri)
+                {
+                    LinkRequested?.Invoke(uri.ToString());
+                }
+            };
         }
     }
 

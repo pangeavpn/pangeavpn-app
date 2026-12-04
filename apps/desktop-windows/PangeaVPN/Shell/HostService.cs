@@ -28,9 +28,16 @@ public sealed class HostService : IDisposable
     private const int TrayId = 1;
 
     private readonly CoreClient core;
-    private readonly Window window;
+    private Window window = null!;
     private readonly DispatcherQueue ui;
-    private readonly IntPtr hwnd;
+    private IntPtr hwnd;
+    // Calls on the window made before there is one: main.ts asks for the
+    // displays and the tray before it creates the window, then configures it.
+    private readonly List<Action> pendingWindowCalls = [];
+    private bool attached;
+    private bool shown;
+    private bool destroying;
+    private Task? beforeQuit;
     private readonly Win32.WndProc wndProc;
     private readonly IntPtr messageWindow;
     private readonly int taskbarCreated;
@@ -46,12 +53,23 @@ public sealed class HostService : IDisposable
     private bool notificationsRegistered;
     private bool quitting;
 
+    /// <summary>A host for a window that is already open (the self-test).</summary>
     public HostService(CoreClient core, Window window)
+        : this(core, window.DispatcherQueue)
+    {
+        shown = true;
+        Attach(window);
+    }
+
+    /// <summary>
+    /// A host listening before there is a window: main.ts's createWindow
+    /// raises <see cref="WindowRequested"/>, and its calls on the window wait
+    /// for <see cref="Attach"/>.
+    /// </summary>
+    public HostService(CoreClient core, DispatcherQueue ui)
     {
         this.core = core;
-        this.window = window;
-        ui = window.DispatcherQueue;
-        hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        this.ui = ui;
 
         // A hidden top-level window (not message-only: those miss broadcasts
         // such as WM_DISPLAYCHANGE and TaskbarCreated) owns the tray icon
@@ -62,14 +80,31 @@ public sealed class HostService : IDisposable
             cbSize = Marshal.SizeOf<Win32.WNDCLASSEX>(),
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(wndProc),
             hInstance = Win32.GetModuleHandle(null),
-            lpszClassName = "PangeaVPNHost",
+            lpszClassName = MessageWindowClass,
         };
         Win32.RegisterClassEx(ref wc);
         messageWindow = Win32.CreateWindowEx(0, wc.lpszClassName, "PangeaVPN host", 0, 0, 0, 0, 0,
             IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
         // Explorer restarting drops every tray icon; it says so with this message.
         taskbarCreated = Win32.RegisterWindowMessage("TaskbarCreated");
+        core.EventReceived += OnCoreEvent;
+    }
 
+    /// <summary>The class of the hidden window a second launch hands its arguments to.</summary>
+    public const string MessageWindowClass = "PangeaVPNHost";
+
+    // WM_COPYDATA's tag for a second launch's argv (JSON, UTF-8).
+    private const int SecondInstanceTag = 0x50564e41;
+
+    /// <summary>main.ts called createWindow and there is no window yet. Raised on the UI thread.</summary>
+    public event Action? WindowRequested;
+
+    /// <summary>The app's window: calls on it run from here on, those that waited first.</summary>
+    public void Attach(Window window)
+    {
+        this.window = window;
+        hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        attached = true;
         window.Activated += (_, e) =>
             Send(e.WindowActivationState == WindowActivationState.Deactivated ? "window.blur" : "window.focus");
         window.AppWindow.Changed += (_, e) =>
@@ -83,10 +118,11 @@ public sealed class HostService : IDisposable
                 Send("window.move");
             }
         };
-        // main.ts decides what closing means (hide to the tray, or quit).
+        // main.ts decides what closing means (hide to the tray, or quit): the
+        // window stays until it says destroyWindow or quits.
         window.AppWindow.Closing += (_, e) =>
         {
-            if (!quitting)
+            if (!quitting && !destroying)
             {
                 e.Cancel = true;
                 Send("window.close");
@@ -96,8 +132,68 @@ public sealed class HostService : IDisposable
         {
             root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(OnKeyDown), true);
         }
+        var pending = pendingWindowCalls.ToList();
+        pendingWindowCalls.Clear();
+        foreach (var call in pending)
+        {
+            call();
+        }
+    }
 
-        core.EventReceived += OnCoreEvent;
+    /// <summary>
+    /// Something asked to open a link in a new window: main.ts's
+    /// setWindowOpenHandler decides (it opens safe links externally).
+    /// </summary>
+    public void RequestOpen(string url) => Send("window.open", new Dictionary<string, object?> { ["url"] = url });
+
+    /// <summary>
+    /// requestSingleInstanceLock: hands this launch's arguments to the
+    /// instance already running, which reports them as "app.secondInstance".
+    /// True when there was one, and this launch should exit.
+    /// </summary>
+    public static bool HandOff(string[] argv)
+    {
+        var other = Win32.FindWindow(MessageWindowClass, null);
+        if (other == IntPtr.Zero)
+        {
+            return false;
+        }
+        var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(argv));
+        var buffer = Marshal.AllocHGlobal(Math.Max(bytes.Length, 1));
+        try
+        {
+            Marshal.Copy(bytes, 0, buffer, bytes.Length);
+            var data = new Win32.COPYDATASTRUCT { dwData = SecondInstanceTag, cbData = bytes.Length, lpData = buffer };
+            // The running instance shows its window: let it take the foreground.
+            Win32.AllowSetForegroundWindow(-1);
+            Win32.SendMessage(other, Win32.WM_COPYDATA, IntPtr.Zero, ref data);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+        return true;
+    }
+
+    private void OnSecondInstance(IntPtr lParam)
+    {
+        var data = Marshal.PtrToStructure<Win32.COPYDATASTRUCT>(lParam);
+        if (data.dwData != SecondInstanceTag || data.cbData <= 0)
+        {
+            return;
+        }
+        var bytes = new byte[data.cbData];
+        Marshal.Copy(data.lpData, bytes, 0, data.cbData);
+        string[] argv;
+        try
+        {
+            argv = JsonSerializer.Deserialize<string[]>(bytes) ?? [];
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+        Send("app.secondInstance", new Dictionary<string, object?> { ["argv"] = argv });
     }
 
     private void OnKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
@@ -105,11 +201,20 @@ public sealed class HostService : IDisposable
         static bool Down(Windows.System.VirtualKey k) =>
             Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k)
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var shift = Down(Windows.System.VirtualKey.Shift);
+        // before-input-event's input: its type, and KeyboardEvent.key's
+        // spelling of a letter ("h", or "H" with Shift).
+        var key = e.Key.ToString();
+        if (e.Key is >= Windows.System.VirtualKey.A and <= Windows.System.VirtualKey.Z && !shift)
+        {
+            key = key.ToLowerInvariant();
+        }
         Send("window.key", new Dictionary<string, object?>
         {
-            ["key"] = e.Key.ToString(),
+            ["type"] = "keyDown",
+            ["key"] = key,
             ["control"] = Down(Windows.System.VirtualKey.Control),
-            ["shift"] = Down(Windows.System.VirtualKey.Shift),
+            ["shift"] = shift,
             ["alt"] = Down(Windows.System.VirtualKey.Menu),
             ["meta"] = Down(Windows.System.VirtualKey.LeftWindows) || Down(Windows.System.VirtualKey.RightWindows),
         });
@@ -124,34 +229,120 @@ public sealed class HostService : IDisposable
         var call = ev.Data;
         var id = call.TryGetProperty("id", out var idEl) ? idEl.GetUInt64() : 0;
         var method = call.GetProperty("method").GetString() ?? "";
-        var args = call.TryGetProperty("args", out var a) ? a : default;
-        ui.TryEnqueue(async () =>
+        var args = call.TryGetProperty("args", out var a) ? a.Clone() : default;
+        if (method == "locale")
         {
-            object? result = null;
-            string? error = null;
-            try
+            // Answered here, off the UI thread: the UI thread may be waiting
+            // on the presenter's first tree, which waits on this.
+            Reply(id, System.Globalization.CultureInfo.CurrentUICulture.Name, null);
+            return;
+        }
+        ui.TryEnqueue(() =>
+        {
+            if (!attached && WindowCalls.Contains(method))
             {
-                result = await Run(method, args);
+                Before(id, method, args);
+                return;
             }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                UiLog.Write($"host: {method} failed: {ex.Message}");
-            }
-            if (id != 0)
-            {
-                var reply = new Dictionary<string, object?> { ["id"] = id };
-                if (error is not null)
-                {
-                    reply["error"] = error;
-                }
-                else
-                {
-                    reply["result"] = result;
-                }
-                _ = core.CallAsync("host.reply", reply);
-            }
+            _ = Answer(id, method, args);
         });
+    }
+
+    // Where the window will be, in DIPs, while it is not there yet.
+    private (int X, int Y)? pendingPosition;
+
+    /// <summary>
+    /// A call on the window before it exists. The setters wait for it; the
+    /// two questions are answered from what was asked for, since main.ts
+    /// asks them on its loop right after createWindow (showMainWindow), and
+    /// the window waits on that loop for the presenter's first tree.
+    /// </summary>
+    private void Before(ulong id, string method, JsonElement args)
+    {
+        switch (method)
+        {
+            case "windowState":
+                Reply(id, new { exists = true, visible = false, focused = false, minimized = false }, null);
+                return;
+            case "windowPosition":
+                var (x, y) = pendingPosition ?? (0, 0);
+                Reply(id, new { x, y }, null);
+                return;
+            case "createWindow":
+                pendingPosition = RequestedPosition(Arg(args, 0));
+                break;
+            case "setWindowPosition":
+                pendingPosition = (Arg(args, 0).GetInt32(), Arg(args, 1).GetInt32());
+                break;
+            case "setWindowBounds":
+                pendingPosition = (Arg(args, 0).GetProperty("x").GetInt32(), Arg(args, 0).GetProperty("y").GetInt32());
+                break;
+        }
+        pendingWindowCalls.Add(() => _ = Answer(id, method, args));
+        if (method == "createWindow")
+        {
+            WindowRequested?.Invoke();
+        }
+    }
+
+    // createWindow's x and y, or centred on the primary display's work area.
+    private static (int, int)? RequestedPosition(JsonElement o)
+    {
+        if (o.TryGetProperty("x", out var x) && o.TryGetProperty("y", out var y))
+        {
+            return (x.GetInt32(), y.GetInt32());
+        }
+        if (Displays().FirstOrDefault(d => d.Primary) is not { } primary)
+        {
+            return null;
+        }
+        var area = JsonSerializer.SerializeToElement(primary.Json).GetProperty("workArea");
+        var w = o.TryGetProperty("width", out var wv) ? wv.GetInt32() : 0;
+        var h = o.TryGetProperty("height", out var hv) ? hv.GetInt32() : 0;
+        return (area.GetProperty("x").GetInt32() + (area.GetProperty("width").GetInt32() - w) / 2,
+            area.GetProperty("y").GetInt32() + (area.GetProperty("height").GetInt32() - h) / 2);
+    }
+
+    // The calls that need the window itself.
+    private static readonly HashSet<string> WindowCalls =
+    [
+        "createWindow", "setWindowBounds", "setWindowPosition", "windowPosition", "setWindowOpacity",
+        "showWindow", "hideWindow", "focusWindow", "restoreWindow", "windowState", "destroyWindow",
+        "installSecurityGuards", "focusApp", "showOpenDialog",
+    ];
+
+    private async Task Answer(ulong id, string method, JsonElement args)
+    {
+        object? result = null;
+        string? error = null;
+        try
+        {
+            result = await Run(method, args);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            UiLog.Write($"host: {method} failed: {ex.Message}");
+        }
+        Reply(id, result, error);
+    }
+
+    private void Reply(ulong id, object? result, string? error)
+    {
+        if (id == 0)
+        {
+            return;
+        }
+        var reply = new Dictionary<string, object?> { ["id"] = id };
+        if (error is not null)
+        {
+            reply["error"] = error;
+        }
+        else
+        {
+            reply["result"] = result;
+        }
+        _ = core.CallAsync("host.reply", reply);
     }
 
     private static JsonElement Arg(JsonElement args, int i) =>
@@ -172,9 +363,9 @@ public sealed class HostService : IDisposable
             case "setWindowPosition": Move(Arg(args, 0).GetInt32(), Arg(args, 1).GetInt32()); return null;
             case "windowPosition": return WindowPosition();
             case "setWindowOpacity": SetOpacity(Arg(args, 0).GetDouble()); return null;
-            case "showWindow": window.AppWindow.Show(); return null;
+            case "showWindow": ShowWindow(); return null;
             case "hideWindow": window.AppWindow.Hide(); return null;
-            case "focusWindow": window.Activate(); Win32.SetForegroundWindow(hwnd); return null;
+            case "focusWindow": ShowWindow(); window.Activate(); Win32.SetForegroundWindow(hwnd); return null;
             case "restoreWindow": (window.AppWindow.Presenter as OverlappedPresenter)?.Restore(); return null;
             case "windowState": return WindowState();
             case "setVisibleOnAllWorkspaces": return null;
@@ -199,9 +390,9 @@ public sealed class HostService : IDisposable
             case "fileIcon": return await FileIcons.DataUrl(Str(args, 0), Str(args, 1));
             case "locale": return System.Globalization.CultureInfo.CurrentUICulture.Name;
             case "setAppUserModelId": Win32.SetCurrentProcessExplicitAppUserModelID(Str(args, 0)); return null;
-            case "focusApp": window.Activate(); return null;
-            case "quit": Quit(); return null;
-            case "relaunch": Relaunch(Arg(args, 0)); return null;
+            case "focusApp": ShowWindow(); window.Activate(); return null;
+            case "quit": await Quit(); return null;
+            case "relaunch": await Relaunch(Arg(args, 0)); return null;
             case "setDockVisible":
             case "setDockIcon": return null;
             case "dockVisible": return false;
@@ -211,11 +402,8 @@ public sealed class HostService : IDisposable
             case "openedAtLogin": return false;
             // Windows has no global menu bar; the core sends null here anyway.
             case "setApplicationMenu": return null;
-            // TODO(main process): close the window for good; apply the web-contents
-            // lockdown (deny new windows as "window.open" {url}, block navigation off
-            // the app's pages, deny permissions and certificate errors).
-            case "destroyWindow":
-            case "installSecurityGuards": return null;
+            case "destroyWindow": DestroyWindow(); return null;
+            case "installSecurityGuards": InstallSecurityGuards(); return null;
         }
         throw new InvalidOperationException($"unknown host call {method}");
     }
@@ -312,6 +500,39 @@ public sealed class HostService : IDisposable
         };
     }
 
+    /// <summary>BrowserWindow.show: the window is first shown by activating it.</summary>
+    private void ShowWindow()
+    {
+        if (!shown)
+        {
+            shown = true;
+            window.Activate();
+            return;
+        }
+        window.AppWindow.Show();
+    }
+
+    /// <summary>BrowserWindow.destroy: closes the window without asking main.ts again.</summary>
+    private void DestroyWindow()
+    {
+        destroying = true;
+        window.Close();
+    }
+
+    /// <summary>
+    /// main.ts's web-contents lockdown. There is no web page here: the
+    /// window draws native controls from the presenter's tree, so there is
+    /// nothing that could navigate, embed a webview, ask for a permission
+    /// (camera, notifications, ...) or meet a certificate error, and so
+    /// nothing for those guards to deny. What is left is new windows: no
+    /// control opens one itself; a link goes to the core as "window.open"
+    /// {url} (<see cref="RequestOpen"/>) and main.ts decides, as its
+    /// setWindowOpenHandler did. Hyperlinks in the views carry no
+    /// NavigateUri for the same reason: their clicks go to the presenter.
+    /// </summary>
+    private static void InstallSecurityGuards() =>
+        UiLog.Write("host: security guards: no web content; links go to main.ts as window.open");
+
     // --- screen --------------------------------------------------------
 
     private static object CursorPoint()
@@ -406,6 +627,10 @@ public sealed class HostService : IDisposable
         var data = TrayData();
         Win32.Shell_NotifyIcon(Win32.NIM_DELETE, ref data);
         trayAdded = false;
+        if (quitting)
+        {
+            trayGone.TrySetResult();
+        }
     }
 
     private void SetTrayMenu(JsonElement items)
@@ -490,6 +715,9 @@ public sealed class HostService : IDisposable
         }
         switch (msg)
         {
+            case Win32.WM_COPYDATA:
+                OnSecondInstance(lParam);
+                return 1;
             case Win32.WM_HOTKEY:
                 if (hotkeyNames.TryGetValue(wParam.ToInt32(), out var accel))
                 {
@@ -631,14 +859,48 @@ public sealed class HostService : IDisposable
 
     // --- app ---------------------------------------------------------------
 
-    private void Quit()
+    /// <summary>
+    /// app.quit: "before-quit" first (main.ts stops the tray polling and
+    /// drops the tray), then the app goes. main.ts never cancels it; it is
+    /// waited on for up to 3s. As in Electron on Windows, a logoff or
+    /// shutdown ends the app without it.
+    /// </summary>
+    private async Task Quit()
     {
-        quitting = true;
+        if (beforeQuit is null)
+        {
+            quitting = true;
+            beforeQuit = BeforeQuit();
+        }
+        await beforeQuit;
         RemoveTray();
         Application.Current.Exit();
     }
 
-    private void Relaunch(JsonElement args)
+    private async Task BeforeQuit()
+    {
+        UiLog.Write("host: before-quit");
+        // host.event is queued on the core's loop; with a tray, main.ts's
+        // handler ends by destroying it, which says the handler ran.
+        var hadTray = trayAdded;
+        var cap = Task.Delay(3000);
+        try
+        {
+            await Task.WhenAny(core.CallAsync("host.event", new Dictionary<string, object?> { ["kind"] = "app.beforeQuit" }), cap);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Write($"host: before-quit failed: {ex.Message}");
+        }
+        if (hadTray)
+        {
+            await Task.WhenAny(trayGone.Task, cap);
+        }
+    }
+
+    private readonly TaskCompletionSource trayGone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private async Task Relaunch(JsonElement args)
     {
         var argv = args.ValueKind == JsonValueKind.Array ? args.EnumerateArray().Select(a => a.GetString() ?? "") : [];
         var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
@@ -647,7 +909,7 @@ public sealed class HostService : IDisposable
             start.ArgumentList.Add(a);
         }
         Process.Start(start);
-        Quit();
+        await Quit();
     }
 
     public void Dispose()
