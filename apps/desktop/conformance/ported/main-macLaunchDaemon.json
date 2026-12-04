@@ -1,0 +1,12 @@
+{
+  "module": "src/main/macLaunchDaemon.ts",
+  "adapter": "adapters/main/macLaunchDaemon.ts",
+  "go": "daemon/desktopcore/app/maclaunchdaemon.go",
+  "goMethods": [
+    "macLaunchDaemonRestartCommand",
+    "macAccessGroupJoinCommand"
+  ],
+  "tests": [
+    "src/main/macLaunchDaemon.test.ts"
+  ]
+}
