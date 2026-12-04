@@ -1,0 +1,11 @@
+{
+  "module": "src/main/logSanitize.ts",
+  "adapter": "adapters/main/logSanitize.ts",
+  "go": "daemon/desktopcore/diag/logsanitize.go",
+  "goMethods": [
+    "sanitizeLog"
+  ],
+  "tests": [
+    "src/main/logSanitize.test.ts"
+  ]
+}
