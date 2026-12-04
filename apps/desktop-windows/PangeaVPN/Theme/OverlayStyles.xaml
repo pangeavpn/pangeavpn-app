@@ -476,6 +476,36 @@
         </Setter>
     </Style>
 
+    <!-- .logs-actions button: a .btn-ghost pill at 0.78rem, padding 6px 10px. -->
+    <Style x:Key="LogsActionButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+        <Setter Property="FontSize" Value="12.48" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="CornerRadius" Value="15" />
+    </Style>
+
+    <!--
+      .collapse-toggle: a bare full-width row (padding 2px 0) whose content
+      is the title and, at the end, the arrow.
+    -->
+    <Style x:Key="CollapseToggle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0,2" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="Center" Content="{TemplateBinding Content}"
+                                      AutomationProperties.AccessibilityView="Raw" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!--
       .login-button outside the sign-in screen (the modals' main action):
       padding 12px 56px, 0.95rem/600, no border, an accent pill. Hover turns
