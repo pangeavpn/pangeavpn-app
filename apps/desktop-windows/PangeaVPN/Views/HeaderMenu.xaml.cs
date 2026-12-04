@@ -100,20 +100,7 @@ public sealed partial class HeaderMenu : UserControl
                 }
             }
         }), true);
-        if (Preview.Current?.Query.GetValueOrDefault("open") == "menu")
-        {
-            // After the shell has laid out and painted, as the oracle clicks after load.
-            var timer = DispatcherQueue.CreateTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(600);
-            timer.IsRepeating = false;
-            timer.Tick += (_, _) => _ = OpenAsync();
-            previewTimer = timer;
-            timer.Start();
-        }
     }
-
-    // Held: a collected DispatcherQueueTimer never fires.
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? previewTimer;
 
     public void Toggle()
     {

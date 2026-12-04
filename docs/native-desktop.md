@@ -120,7 +120,9 @@ cd daemon && go test ./desktopcore/... ./internal/clientkit/...
 ```
 
 - **Windows:** `dotnet build apps/desktop-windows/PangeaVPN -c Debug -p:Platform=ARM64 -r win-arm64`
-  (or x64). `--preview=state=CONNECTED&theme=light` shows a fixture with no daemon.
+  (or x64). `--preview=state=CONNECTED&theme=light` (or `--ui-preview=`) runs
+  the presenter on the mock bridge with no daemon; `click=<id>,<id .class>,<id>=<text>,_`
+  replays the oracle's clicks, 700 ms apart.
 - **macOS:** `cd apps/desktop-macos && xcodegen && open PangeaVPNMac.xcodeproj`
 - **Linux:** `cd apps/desktop-linux && go build .` (needs `libgtk-4-dev libadwaita-1-dev`
   at GTK >= 4.22 and libadwaita >= 1.9, which gotk4 is generated from: Ubuntu
