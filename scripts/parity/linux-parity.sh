@@ -10,7 +10,8 @@
 #
 # A query may end in click=<id>,<id>: the oracle clicks those elements in
 # the renderer (--eval), the app clicks them itself (it strips click=),
-# both 700ms apart. Writes <out-dir>/<name>/{oracle,native,diff}.png and
+# both 700ms apart. An entry starting with "." is the first element with
+# that class (an element with no id, such as the Entry tile). Writes <out-dir>/<name>/{oracle,native,diff}.png and
 # .json, the app's log, compare.txt, and <out-dir>/summary.md.
 set -u
 app=$1; out=$2; shift 2
@@ -61,7 +62,11 @@ for c in "$@"; do
       ids=$(printf '%s' "$query" | sed -n 's/.*click=\([^&]*\).*/\1/p')
       base=$(printf '%s' "$query" | sed 's/&*click=[^&]*//')
       for id in $(printf '%s' "$ids" | tr ',' ' '); do
-        evaljs="$evaljs document.getElementById('$id').click(); await new Promise(r => setTimeout(r, 700));"
+        case "$id" in
+          .*) el="document.querySelector('$id')" ;;
+          *) el="document.getElementById('$id')" ;;
+        esac
+        evaljs="$evaljs $el.click(); await new Promise(r => setTimeout(r, 700));"
         clicks=$((clicks + 1))
       done
       ;;
