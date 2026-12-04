@@ -1,0 +1,48 @@
+// Sets a native screen's element boxes (from the app's --dump-layout) against
+// the renderer's (from oracle.mjs) and prints every pair that is off by more
+// than half a pixel.
+//
+//   node scripts/parity/compare.mjs <oracle.json> <native.json> <map.json>
+//
+// map.json pairs a native name (x:Name, or a Tag for repeated elements) with
+// a renderer selector: "#id", ".class" (first match) or ".class[n]" (n-th).
+// Repeated native names take "[n]" the same way.
+import fs from "node:fs";
+
+const [oracleFile, nativeFile, mapFile] = process.argv.slice(2);
+const oracle = JSON.parse(fs.readFileSync(oracleFile, "utf8"));
+const native = JSON.parse(fs.readFileSync(nativeFile, "utf8").replace(/^﻿/, ""));
+const map = JSON.parse(fs.readFileSync(mapFile, "utf8"));
+
+function pick(list, key, match) {
+  const m = key.match(/^(.*?)(?:\[(\d+)\])?$/);
+  const base = m[1];
+  const index = m[2] ? Number(m[2]) : 0;
+  return list.filter((b) => match(b, base))[index];
+}
+
+const fromOracle = (sel) =>
+  pick(oracle, sel, (b, base) =>
+    base.startsWith("#") ? b.id === base.slice(1) : (b.cls ?? "").split(/\s+/).includes(base.slice(1))
+  );
+const fromNative = (name) => pick(native, name, (b, base) => b.name === base);
+
+let worst = 0;
+let rows = 0;
+for (const [name, sel] of Object.entries(map)) {
+  const n = fromNative(name);
+  const o = fromOracle(sel);
+  if (!n || !o) {
+    console.log(`${name.padEnd(22)} ${!n ? "missing in native" : ""}${!o ? " missing in renderer" : ""}`);
+    continue;
+  }
+  const d = { x: n.x - o.x, y: n.y - o.y, w: n.w - o.w, h: n.h - o.h };
+  const off = Math.max(...Object.values(d).map(Math.abs));
+  worst = Math.max(worst, off);
+  rows++;
+  if (off > 0.5) {
+    const f = (v) => (v >= 0 ? "+" : "") + v.toFixed(1);
+    console.log(`${name.padEnd(22)} dx ${f(d.x).padStart(6)} dy ${f(d.y).padStart(6)} dw ${f(d.w).padStart(6)} dh ${f(d.h).padStart(6)}   renderer ${o.x},${o.y} ${o.w}x${o.h}`);
+  }
+}
+console.log(`${rows} pairs compared, worst offset ${worst.toFixed(2)}px`);
