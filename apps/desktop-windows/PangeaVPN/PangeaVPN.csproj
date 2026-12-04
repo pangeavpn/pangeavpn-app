@@ -27,6 +27,12 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
   </ItemGroup>
 
+  <!-- The brand mark the renderer masked with the accent (logo-africa.png,
+       copied from build/PangeaVPN_linux.png by copy-static.mjs). -->
+  <ItemGroup>
+    <Content Include="..\..\desktop\build\PangeaVPN_linux.png" Link="Assets\logo-africa.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- pangeacore.dll comes from scripts/build-core.mjs, built for the matching arch. -->
   <PropertyGroup>
     <PangeaCoreArch Condition="'$(Platform)' == 'ARM64'">arm64</PangeaCoreArch>

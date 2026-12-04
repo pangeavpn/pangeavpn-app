@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using PangeaVPN.Core;
+using PangeaVPN.Theme;
 
 namespace PangeaVPN;
 
@@ -24,9 +25,15 @@ public partial class App : Application
             UiLog.Write("app: loading core");
             core = new CoreClient(version);
             UiLog.Write("app: core loaded, opening window");
-            window = new MainWindow(core);
+            var preview = Preview.FromArgs(Environment.GetCommandLineArgs());
+            ThemeManager.Initialize(preview.Light, preview.Accent);
+            Strings.Load(core, preview.Locale);
+            Vectors.Load(core);
+            Controls.DriftMapView.Load(core);
+            window = new MainWindow(core, preview.State);
             window.Closed += (_, _) => core.Dispose();
             window.Activate();
+            LayoutDump.Schedule(window, Environment.GetCommandLineArgs());
             UiLog.Write("app: window activated");
         }
         catch (Exception ex)

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The design tokens of apps/desktop/src/renderer/styles.css (:root and
+  body[data-theme="light"]), one brush per CSS variable. The app switches
+  theme by setting RequestedTheme on its root element, as the renderer set
+  data-theme on <body>. The accent family lives in ThemeManager, which
+  recolours it at runtime like accentThemes.ts did.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <!-- surfaces: dark mode derived from #1E1C1C -->
+            <SolidColorBrush x:Key="BgBase" Color="#141312" />
+            <SolidColorBrush x:Key="BgSurface" Color="#1E1C1C" />
+            <SolidColorBrush x:Key="BgElevated" Color="#272424" />
+            <SolidColorBrush x:Key="Border" Color="#332F2F" />
+            <SolidColorBrush x:Key="BorderSubtle" Color="#272424" />
+            <!-- text: cream primary, warm greys for secondary and muted -->
+            <SolidColorBrush x:Key="TextPrimary" Color="#FBF9F2" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#AEA299" />
+            <SolidColorBrush x:Key="TextMuted" Color="#84847C" />
+            <Color x:Key="TextMutedColor">#84847C</Color>
+            <!-- semantic -->
+            <SolidColorBrush x:Key="Success" Color="#10B981" />
+            <Color x:Key="SuccessColor">#10B981</Color>
+            <SolidColorBrush x:Key="SuccessGlow" Color="#2610B981" />
+            <SolidColorBrush x:Key="Warning" Color="#F59E0B" />
+            <Color x:Key="WarningColor">#F59E0B</Color>
+            <SolidColorBrush x:Key="WarningGlow" Color="#26F59E0B" />
+            <SolidColorBrush x:Key="Danger" Color="#F43F5E" />
+            <Color x:Key="DangerColor">#F43F5E</Color>
+            <SolidColorBrush x:Key="DangerHover" Color="#E11D48" />
+            <!-- fields -->
+            <SolidColorBrush x:Key="FieldBg" Color="#181616" />
+            <SolidColorBrush x:Key="FieldBorder" Color="#332F2F" />
+            <!-- pills -->
+            <SolidColorBrush x:Key="PillBg" Color="#272424" />
+            <SolidColorBrush x:Key="PillText" Color="#AEA299" />
+            <SolidColorBrush x:Key="PillDotOff" Color="#5A5654" />
+            <SolidColorBrush x:Key="PillDotOn" Color="#10B981" />
+            <!-- logs -->
+            <SolidColorBrush x:Key="LogsBg" Color="#100F0E" />
+            <SolidColorBrush x:Key="LogsText" Color="#CCC8C0" />
+            <!-- buttons -->
+            <SolidColorBrush x:Key="BtnGhostBg" Color="#272424" />
+            <SolidColorBrush x:Key="BtnGhostText" Color="#FBF9F2" />
+            <SolidColorBrush x:Key="BtnGhostHover" Color="#332F2F" />
+            <!-- color-mix(in srgb, var(danger) 7%, transparent) -->
+            <SolidColorBrush x:Key="DangerWash" Color="#12F43F5E" />
+            <!-- spinner -->
+            <SolidColorBrush x:Key="SpinnerTrack" Color="#1FFBF9F2" />
+            <SolidColorBrush x:Key="SpinnerActive" Color="#AEA299" />
+            <!-- region flag hairline: 0 0 0 1px rgba(255,255,255,0.1) -->
+            <SolidColorBrush x:Key="FlagRing" Color="#1AFFFFFF" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+            <!-- surfaces: light mode from #FBF9F2 -->
+            <SolidColorBrush x:Key="BgBase" Color="#FBF9F2" />
+            <SolidColorBrush x:Key="BgSurface" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="BgElevated" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="Border" Color="#DDD8CF" />
+            <SolidColorBrush x:Key="BorderSubtle" Color="#EEE9E0" />
+            <!-- text: charcoal, warm greys darkened to meet AA on near-white -->
+            <SolidColorBrush x:Key="TextPrimary" Color="#1E1C1C" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#5F5B53" />
+            <SolidColorBrush x:Key="TextMuted" Color="#6D685F" />
+            <Color x:Key="TextMutedColor">#6D685F</Color>
+            <SolidColorBrush x:Key="Success" Color="#10B981" />
+            <Color x:Key="SuccessColor">#10B981</Color>
+            <SolidColorBrush x:Key="SuccessGlow" Color="#1410B981" />
+            <SolidColorBrush x:Key="Warning" Color="#F59E0B" />
+            <Color x:Key="WarningColor">#F59E0B</Color>
+            <SolidColorBrush x:Key="WarningGlow" Color="#14F59E0B" />
+            <SolidColorBrush x:Key="Danger" Color="#F43F5E" />
+            <Color x:Key="DangerColor">#F43F5E</Color>
+            <SolidColorBrush x:Key="DangerHover" Color="#E11D48" />
+            <SolidColorBrush x:Key="FieldBg" Color="#FBF9F2" />
+            <SolidColorBrush x:Key="FieldBorder" Color="#DDD8CF" />
+            <SolidColorBrush x:Key="PillBg" Color="#F0ECE4" />
+            <SolidColorBrush x:Key="PillText" Color="#84847C" />
+            <SolidColorBrush x:Key="PillDotOff" Color="#CCC8C0" />
+            <SolidColorBrush x:Key="PillDotOn" Color="#10B981" />
+            <SolidColorBrush x:Key="LogsBg" Color="#1E1C1C" />
+            <SolidColorBrush x:Key="LogsText" Color="#DDD8CF" />
+            <SolidColorBrush x:Key="BtnGhostBg" Color="#F0ECE4" />
+            <SolidColorBrush x:Key="BtnGhostText" Color="#1E1C1C" />
+            <SolidColorBrush x:Key="BtnGhostHover" Color="#DDD8CF" />
+            <SolidColorBrush x:Key="DangerWash" Color="#12F43F5E" />
+            <SolidColorBrush x:Key="SpinnerTrack" Color="#1F1E1C1C" />
+            <SolidColorBrush x:Key="SpinnerActive" Color="#84847C" />
+            <!-- 0 0 0 1px rgba(0,0,0,0.12) -->
+            <SolidColorBrush x:Key="FlagRing" Color="#1F000000" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!--
+      The accent family, terra by default. ThemeManager recolours these
+      brushes in place (accentThemes.ts restyled accent-rgb at boot), so
+      every StaticResource reference follows the chosen accent.
+    -->
+    <SolidColorBrush x:Key="Accent" Color="#C3562B" />
+    <SolidColorBrush x:Key="AccentHover" Color="#A84A25" />
+    <SolidColorBrush x:Key="AccentGlow" Color="#26C3562B" />
+    <SolidColorBrush x:Key="AccentSelection" Color="#66C3562B" />
+    <SolidColorBrush x:Key="AccentText" Color="#FBF9F2" />
+    <SolidColorBrush x:Key="AccentTileTint" Color="#38C3562B" />
+    <SolidColorBrush x:Key="AccentGlowStrong" Color="#59C3562B" />
+
+    <!--
+      Fonts as Chromium resolves the renderer's stacks on Windows: the custom
+      webfonts never loaded (the page CSP blocked them), so "Space Grotesk",
+      system-ui is Segoe UI, "Sora", "Space Grotesk", sans-serif is Arial, and
+      the mono stacks land on Cascadia Mono when present, else Consolas.
+    -->
+    <FontFamily x:Key="BodyFont">Segoe UI</FontFamily>
+    <FontFamily x:Key="DisplayFont">Arial</FontFamily>
+    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
+</ResourceDictionary>

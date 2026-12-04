@@ -29,22 +29,28 @@ public sealed class CoreClient : IDisposable
     }
 
     public Task<JsonElement> CallAsync(string method, object? args = null) =>
-        Task.Run(() =>
+        Task.Run(() => Call(method, args));
+
+    /// <summary>
+    /// Calls the core on this thread. Only for methods that answer from memory
+    /// (view.*, i18n.*): anything that touches the network belongs in CallAsync.
+    /// </summary>
+    public JsonElement Call(string method, object? args = null)
+    {
+        var json = args is null ? null : JsonSerializer.Serialize(args);
+        var raw = NativeMethods.TakeString(NativeMethods.PangeaCoreCall(method, json))
+            ?? throw new CoreException("internal", "core returned no reply");
+        using var doc = JsonDocument.Parse(raw);
+        var root = doc.RootElement;
+        if (root.GetProperty("ok").GetBoolean())
         {
-            var json = args is null ? null : JsonSerializer.Serialize(args);
-            var raw = NativeMethods.TakeString(NativeMethods.PangeaCoreCall(method, json))
-                ?? throw new CoreException("internal", "core returned no reply");
-            using var doc = JsonDocument.Parse(raw);
-            var root = doc.RootElement;
-            if (root.GetProperty("ok").GetBoolean())
-            {
-                return root.TryGetProperty("result", out var result) ? result.Clone() : default;
-            }
-            var error = root.GetProperty("error");
-            throw new CoreException(
-                error.GetProperty("code").GetString() ?? "internal",
-                error.GetProperty("message").GetString() ?? "");
-        });
+            return root.TryGetProperty("result", out var result) ? result.Clone() : default;
+        }
+        var error = root.GetProperty("error");
+        throw new CoreException(
+            error.GetProperty("code").GetString() ?? "internal",
+            error.GetProperty("message").GetString() ?? "");
+    }
 
     public void StartEvents()
     {
