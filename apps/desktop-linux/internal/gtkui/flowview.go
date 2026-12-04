@@ -53,6 +53,7 @@ type flowWidget struct {
 	flag  *flag
 	knob  *gtk.Box
 	spin  *spinner
+	fill  *gtk.Box // a "bar" special's fill
 
 	in      container    // where outer is packed, nil when not
 	over    *gtk.Overlay // holds the box and the positioned children
@@ -283,6 +284,9 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 			sw.SetMaxContentHeight(l.MaxHeight)
 		}
 		sw.SetPropagateNaturalWidth(!l.ScrollX)
+		if l.Scrollbar {
+			sw.SetOverlayScrolling(false)
+		}
 		sw.SetChild(w.outer)
 		w.outer = sw
 		// The scroller carries the classes too, so a sheet can draw the
@@ -634,6 +638,16 @@ func (f *flowView) buildSpecial(w *flowWidget, it flow.Item) gtk.Widgetter {
 		}
 		w.flag = newFlag(fw, fh, it.Layout.Radius)
 		return w.flag
+	case "bar":
+		// .load-bar: a track the element's size, its first child (.load-fill)
+		// as wide as its inline width says.
+		b := box(false, 0)
+		w.fill = box(false, 0, "load-fill")
+		w.fill.SetHAlign(gtk.AlignStart)
+		w.fill.SetCanTarget(false)
+		b.Append(w.fill)
+		b.SetOverflow(gtk.OverflowHidden)
+		return b
 	}
 	// Unknown: lay the children out as a box.
 	c, inner, grid := f.newBox(it.Layout)
@@ -645,6 +659,10 @@ func (f *flowView) updateSpecial(w *flowWidget, it flow.Item) {
 	switch it.Special {
 	case "flag":
 		w.flag.set(it.SVG)
+	case "bar":
+		bw, bh := it.Layout.Width, it.Layout.Height
+		w.fill.SetSizeRequest(int(float64(bw)*it.Fill+0.5), bh)
+		w.fill.SetVisible(it.Fill > 0)
 	}
 }
 

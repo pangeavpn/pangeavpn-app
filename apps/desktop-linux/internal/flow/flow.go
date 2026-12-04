@@ -88,6 +88,9 @@ type Item struct {
 	SVG string
 	// Style is the element's inline style (a progress fill's width).
 	Style map[string]string
+	// Fill is a special's fill fraction, 0..1: its first child element's
+	// inline width in percent (.load-bar > .load-fill style="width: 20%").
+	Fill float64
 
 	Children []Item
 }
@@ -192,6 +195,7 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 		it.Special = l.Special
 		it.SVG = firstSVG(n)
 		it.Runs = runsOf(n)
+		it.Fill = fillOf(n)
 		for _, c := range n.Elements() {
 			if ci, ok := build(c, n, inh); ok {
 				it.Children = append(it.Children, ci)
@@ -236,6 +240,9 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 			it.Kind = Text
 		}
 		it.Runs = runsOf(n)
+		if it.Kind == Text && len(it.Runs) == 0 && l.HideEmpty {
+			return it, false
+		}
 		if l.Display == 0 && it.Kind == Text && len(it.Runs) == 0 && !l.Keep {
 			// An empty paragraph or span has no box (:empty and the like are
 			// written as rules where the renderer keeps one).
@@ -382,6 +389,23 @@ func LinkNID(uri string) (int64, bool) {
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
 	return n, err == nil
+}
+
+// fillOf is the first child element's inline width as a fraction (0 when
+// it has none in percent).
+func fillOf(n *uitree.Node) float64 {
+	for _, c := range n.Elements() {
+		p, ok := strings.CutSuffix(strings.TrimSpace(c.CSS("width")), "%")
+		if !ok {
+			return 0
+		}
+		f, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil {
+			return 0
+		}
+		return min(max(f/100, 0), 1)
+	}
+	return 0
 }
 
 func firstSVG(n *uitree.Node) string {
