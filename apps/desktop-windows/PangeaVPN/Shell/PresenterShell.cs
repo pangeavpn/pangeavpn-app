@@ -390,6 +390,18 @@ internal sealed partial class PresenterShell : IDisposable
                     case ButtonBase button when button is not SwitchBox:
                         button.Click += (_, _) => session.Click(id);
                         break;
+                    // Text the renderer listens on (the version's five taps): a
+                    // tap is a click. Not inside a button, whose own click covers it.
+                    case TextBlock text when !InButton(text):
+                        text.Tapped += (_, e) =>
+                        {
+                            if (session.Document[id] is { } node)
+                            {
+                                e.Handled = true;
+                                session.Click(node);
+                            }
+                        };
+                        break;
                     case TextBox box:
                         fields[id] = box;
                         box.TextChanged += (_, _) =>
@@ -405,6 +417,18 @@ internal sealed partial class PresenterShell : IDisposable
             }
             Wire(child);
         }
+    }
+
+    private static bool InButton(DependencyObject el)
+    {
+        for (var p = VisualTreeHelper.GetParent(el); p is not null; p = VisualTreeHelper.GetParent(p))
+        {
+            if (p is ButtonBase)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Region tiles are rebuilt by Render: tile i is the i-th .region-row.
