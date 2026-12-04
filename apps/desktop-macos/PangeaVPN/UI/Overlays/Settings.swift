@@ -106,11 +106,11 @@ struct SettingsNavItem: View {
                     CSSText(item.findClass("set-title")?.textContent ?? "", Fonts.bodyNS(12.8, .semibold), p.textPrimary.color,
                             lineHeight: 16, lines: 2)
                     if let value = item.findClass("set-value"), !value.textContent.isEmpty {
-                        // line-height: normal, which Chrome makes ~13.2px for
-                        // the mono stack at 0.68rem (the oracle's 45.2px row
-                        // pitch); AppKit's natural height is ~14.
+                        // line-height: normal, which Chrome makes 13px for
+                        // the mono stack at 0.68rem (the oracle's 44.98px
+                        // row pitch); AppKit's natural height is ~14.
                         CSSText(value.textContent, Fonts.monoNS(10.88), (active ? look.accent : p.textSecondary).color,
-                                lineHeight: 13.2)
+                                lineHeight: 13)
                             .truncationMode(.tail)
                     }
                 }
@@ -142,7 +142,7 @@ struct SettingsAction: View {
                             Spacer(minLength: 0)
                             if let value = copy.findClass("settings-action-value") {
                                 CSSText(value.textContent, Fonts.monoNS(9.6),
-                                        (value.has("account-subscription-warn") ? p.warning : p.textSecondary).color)
+                                        (value.has("account-subscription-warn") ? p.warning : p.textSecondary).color, lineHeight: 11)
                                     .truncationMode(.tail)
                             }
                         }
@@ -151,7 +151,7 @@ struct SettingsAction: View {
                         CSSText(label.isEmpty ? node.textContent : label, Fonts.bodyNS(12.48, .semibold),
                                 (danger ? p.danger : p.textPrimary).color)
                         if let value = node.findClass("settings-action-value") {
-                            CSSText(value.textContent, Fonts.monoNS(9.6), p.textSecondary.color)
+                            CSSText(value.textContent, Fonts.monoNS(9.6), p.textSecondary.color, lineHeight: 11)
                                 .truncationMode(.tail)
                         }
                     }
@@ -610,8 +610,10 @@ struct SettingsField: View {
                     let error = child.attr("data-tone") == "error"
                     CSSText(child.textContent, Fonts.bodyNS(12.48), (error ? p.danger : p.textMuted).color, lineHeight: 12.48 * 1.4, lines: nil)
                 } else if child.has("settings-field-value") || child.has("settings-action-value") {
+                    // line-height: normal, 11px in Chrome for the mono stack at 0.6rem.
                     CSSText(child.textContent, Fonts.monoNS(9.6),
-                            (child.has("revealed") ? p.textPrimary : p.textSecondary).color, tracking: 9.6 * 0.04, lines: child.has("revealed") ? nil : 1)
+                            (child.has("revealed") ? p.textPrimary : p.textSecondary).color, tracking: 9.6 * 0.04, lineHeight: 11,
+                            lines: child.has("revealed") ? nil : 1)
                         .textSelection(.enabled)
                 } else if child.has("select-wrap") {
                     if let select = child.findTag("select") {
@@ -709,8 +711,10 @@ struct InlineButton: View {
                     CSSText(label, Fonts.bodyNS(9.92, .semibold), (hover ? p.textPrimary : p.textSecondary).color, lineHeight: 9.92 * 1.6)
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 1)
+            // 1px 9px of padding inside a 1px border: strokeBorder draws
+            // inside the frame, so the border's pixel is padded in too.
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
             .background(Capsule().fill(p.bgElevated.color))
             .overlay(Capsule().strokeBorder((hover ? p.textMuted : p.border).color, lineWidth: 1))
             .cssTransition(hover, 0.14)
