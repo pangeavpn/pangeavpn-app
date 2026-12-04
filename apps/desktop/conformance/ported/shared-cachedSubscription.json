@@ -1,0 +1,13 @@
+{
+  "module": "src/shared/cachedSubscription.ts",
+  "adapter": "adapters/shared/cachedSubscription.ts",
+  "go": "daemon/internal/clientkit/hub/cachedsubscription.go",
+  "goMethods": [
+    "isSubscriptionInfo",
+    "restoreCachedSubscription",
+    "cachedEntitlement"
+  ],
+  "tests": [
+    "src/shared/cachedSubscription.test.ts"
+  ]
+}
