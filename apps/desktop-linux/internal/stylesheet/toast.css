@@ -1,0 +1,31 @@
+/*
+ * styles.css "Toast notifications": #toastContainer and its .toast pills.
+ * flow/rules_toast.go carries the layout; the slot takes no input
+ * (pointer-events: none).
+ */
+
+window.pangea .toast-container {
+  padding: 16px;
+}
+
+/* 0.85rem 500: normal is 16px; 36px with the padding. */
+window.pangea label.toast {
+  padding: 10px 20px;
+  border-radius: 999px;
+  font-size: 13.6px;
+  font-weight: 500;
+  line-height: 16px;
+  color: #ffffff;
+  background-color: rgba(220, 38, 38, 0.82);
+  box-shadow: 0 4px 24px rgba(220, 38, 38, 0.28);
+  transition: opacity 300ms ease;
+}
+
+window.pangea label.toast.toast-success {
+  background-color: rgba(22, 163, 74, 0.82);
+  box-shadow: 0 4px 24px rgba(22, 163, 74, 0.28);
+}
+
+window.pangea label.toast.toast-out {
+  opacity: 0;
+}
