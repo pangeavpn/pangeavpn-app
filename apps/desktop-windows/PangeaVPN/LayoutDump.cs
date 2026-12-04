@@ -50,12 +50,23 @@ internal static class LayoutDump
         {
             if (!string.IsNullOrEmpty(fe.Name) || fe.Tag is string)
             {
-                var p = fe.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(0, 0));
+                // Both corners: an element whose flow differs from its parent's
+                // has its origin on the other side. Under a right-to-left root
+                // the points are in the mirrored space; the dump is in the
+                // window's (the renderer's) left-to-right pixels.
+                var t = fe.TransformToVisual(root);
+                var a = t.TransformPoint(new Windows.Foundation.Point(0, 0));
+                var b = t.TransformPoint(new Windows.Foundation.Point(fe.ActualWidth, fe.ActualHeight));
+                var left = Math.Min(a.X, b.X);
+                if (root.FlowDirection == FlowDirection.RightToLeft)
+                {
+                    left = root.ActualWidth - Math.Max(a.X, b.X);
+                }
                 boxes.Add(new
                 {
                     name = string.IsNullOrEmpty(fe.Name) ? (string)fe.Tag : fe.Name,
-                    x = Math.Round(p.X, 2),
-                    y = Math.Round(p.Y, 2),
+                    x = Math.Round(left, 2),
+                    y = Math.Round(Math.Min(a.Y, b.Y), 2),
                     w = Math.Round(fe.ActualWidth, 2),
                     h = Math.Round(fe.ActualHeight, 2),
                 });

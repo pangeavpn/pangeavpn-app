@@ -57,6 +57,18 @@ internal static partial class Strings
         args is null ? template : Placeholder().Replace(template, m =>
             args.TryGetValue(m.Groups[1].Value, out var v) ? Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" : m.Value);
 
+    /// <summary>i18n LOCALES: each language's code and its own name, for the language picker.</summary>
+    public static IReadOnlyList<(string Code, string NativeName)> Locales()
+    {
+        if (core is null)
+        {
+            return [];
+        }
+        return core.Call("i18n.locales").EnumerateArray()
+            .Select(l => (l.GetProperty("code").GetString() ?? "", l.GetProperty("nativeName").GetString() ?? ""))
+            .ToList();
+    }
+
     /// <summary>The renderer's text-transform: uppercase, in the active locale.</summary>
     public static string Upper(string s) => s.ToUpper(CultureInfo.GetCultureInfo(Locale));
 }

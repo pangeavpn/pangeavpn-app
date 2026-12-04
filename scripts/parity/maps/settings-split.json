@@ -1,0 +1,13 @@
+{
+  "SplitTunnelPane": "#splitTunnelPane",
+  "split-pane-top": ".split-pane-top",
+  "subpane-head": ".subpane-head",
+  "SplitTunnelBackBtn": "#splitTunnelBackBtn",
+  "SplitTunnelPaneTitle": "#splitTunnelPaneTitle",
+  "SplitTunnelSearch": "#splitTunnelSearch",
+  "SplitTunnelList": "#splitTunnelList",
+  "SplitTunnelBrowseBtn": "#splitTunnelBrowseBtn",
+  "SplitTunnelPaneHints": "~div#splitTunnelPane > ul.split-hints",
+  "split-hint": "~ul.split-hints > li",
+  "split-hint[1]": "~ul.split-hints > li[1]"
+}

@@ -1,0 +1,395 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #settingsOverlay: the rail (.settings-rail, 228px: the
+  title, the section nav and the account actions) and the pane that
+  scrolls through the sections, or one of the full-pane pickers that
+  take its place. Names follow the element ids; elements without an id
+  carry their CSS class as Tag, and repeated ones "class:key".
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.SettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls">
+
+    <Grid x:Name="SettingsOverlay" Background="{ThemeResource BgBase}">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="Slide" />
+        </Grid.RenderTransform>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="228" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- .settings-rail: padding 12px 10px, gap 10px, bg-surface, a hairline at the inline end. -->
+        <Grid Tag="settings-rail" Background="{ThemeResource BgSurface}" BorderBrush="{ThemeResource BorderSubtle}"
+              BorderThickness="0,0,1,0" Padding="10,12" RowSpacing="10" UseLayoutRounding="False">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- .settings-rail-head: padding 0 4px, title and close at either end. -->
+            <Grid Tag="settings-rail-head" Height="28" Padding="4,0">
+                <TextBlock Tag="settings-rail-title" Text="{c:Tr Key=settings.title}" Style="{StaticResource RailTitleText}"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" />
+                <Button x:Name="SettingsOverlayCloseBtn" Style="{StaticResource SettingsCloseButton}" HorizontalAlignment="Right" />
+            </Grid>
+
+            <!-- .settings-nav: a column (gap 2px) that scrolls on its own; the rail overflows at 640x440. -->
+            <ScrollViewer x:Name="SettingsNav" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                <StackPanel x:Name="SettingsNavItems" Spacing="2" UseLayoutRounding="False">
+                    <c:NavItem Tag="settings-nav-item:secTransport" Target="SecTransport" IconName="settingsNavTransport"
+                               Title="{c:Tr Key=settings.transport.heading}" ValueName="SetTransportValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secProvisioning" Target="SecProvisioning" IconName="settingsNavProvisioning"
+                               Title="{c:Tr Key=settings.provisioning.heading}" ValueName="SetProvisioningValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secNetwork" Target="SecNetwork" IconName="settingsNavNetwork"
+                               Title="{c:Tr Key=settings.network.heading}" ValueName="SetNetworkValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secSplitTunnel" Target="SecSplitTunnel" IconName="settingsNavSplitTunnel"
+                               Title="{c:Tr Key=settings.splitTunnel.heading}" ValueName="SetSplitTunnelValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secStartup" Target="SecStartup" IconName="settingsNavStartup"
+                               Title="{c:Tr Key=settings.startup.heading}" ValueName="SetStartupValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secNotifications" Target="SecNotifications" IconName="settingsNavNotifications"
+                               Title="{c:Tr Key=settings.notifications.heading}" ValueName="SetNotificationsValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secPanic" Target="SecPanic" IconName="settingsNavPanic"
+                               Title="{c:Tr Key=settings.panic.heading}" ValueName="SetPanicValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secLanguage" Target="SecLanguage" IconName="settingsNavLanguage"
+                               Title="{c:Tr Key=settings.language.heading}" ValueName="SetLanguageValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secAppearance" Target="SecAppearance" IconName="settingsNavAppearance"
+                               Title="{c:Tr Key=settings.appearance.heading}" ValueName="SetAppearanceValue" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem Tag="settings-nav-item:secUpdate" Target="SecUpdate" IconName="settingsNavUpdate"
+                               Title="{c:Tr Key=settings.update.heading}" ValueName="SettingsVersion" Style="{StaticResource SettingsNavItem}" />
+                    <c:NavItem x:Name="SettingsNavDeveloper" Tag="settings-nav-item:secDeveloper" Target="SecDeveloper" IconName="settingsNavDeveloper"
+                               Title="{c:Tr Key=settings.developer.heading}" ValueName="SetDeveloperValue" Style="{StaticResource SettingsNavItem}"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- .settings-actions: pinned to the foot, padding-top 8px under a hairline. -->
+            <StackPanel x:Name="SettingsAccountActions" Grid.Row="2" BorderBrush="{ThemeResource BorderSubtle}"
+                        BorderThickness="0,1,0,0" Padding="0,8,0,0" UseLayoutRounding="False">
+                <Button x:Name="MenuDevicesBtn" Style="{StaticResource SettingsActionButton}" Content="{c:Tr Key=settings.account.devices}" />
+                <Button x:Name="LogoutBtn" Style="{StaticResource SettingsActionButton}" Foreground="{ThemeResource Danger}"
+                        Content="{c:Tr Key=settings.account.signOut}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- .settings-pane: padding 14px 18px 24px; the bottom grows so the last section can reach the top. -->
+        <ScrollViewer x:Name="SettingsPane" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+            <StackPanel x:Name="SettingsPaneContent" Padding="18,14,18,24" Spacing="10" UseLayoutRounding="False">
+
+                <!-- .settings-account-bar: padding 4px, a hairline, radius 14px, bg-surface. -->
+                <StackPanel x:Name="SettingsAccountBar" Padding="4" BorderThickness="1" BorderBrush="{ThemeResource BorderSubtle}"
+                            CornerRadius="14" Background="{ThemeResource BgSurface}">
+                    <!-- .settings-field.settings-browser-notice -->
+                    <StackPanel x:Name="AccountBrowserNotice" Tag="settings-browser-notice" Visibility="Collapsed"
+                                Margin="0,12,0,0" Padding="10,6" Spacing="4">
+                        <TextBlock Tag="settings-field-label" Text="{c:Tr Key=settings.account.browserTitle}" Style="{StaticResource FieldLabelText}" />
+                        <TextBlock Tag="settings-browser-notice-body" Text="{c:Tr Key=settings.account.browserBody}"
+                                   FontFamily="{StaticResource BodyFont}" FontSize="13.6" FontWeight="SemiBold"
+                                   LineHeight="19.72" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextMuted}" />
+                        <Button x:Name="AccountBrowserGetNumberBtn" Style="{StaticResource InlinePillButton}" HorizontalAlignment="Stretch"
+                                Content="{c:Tr Key=settings.account.browserGetNumber}" />
+                    </StackPanel>
+                    <!-- #accountNumberField: .settings-field, padding 6px 10px, margin-top 12px, gap 4px. -->
+                    <StackPanel x:Name="AccountNumberField" Margin="0,12,0,0" Padding="10,6" Spacing="4">
+                        <Grid Tag="settings-field-head" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Tag="settings-field-label" Text="{c:Tr Key=settings.account.number}" Style="{StaticResource FieldLabelText}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" Tag="settings-field-btns" Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="AccountNumberCopyBtn" Style="{StaticResource InlinePillButton}" Padding="6,0" Visibility="Collapsed">
+                                    <Grid>
+                                        <c:VectorIcon x:Name="AccountNumberCopyIcon" Icon="copy" Width="12" Height="12" FlowDirection="LeftToRight" />
+                                        <c:VectorIcon x:Name="AccountNumberCopiedIcon" Icon="copyDone" Width="12" Height="12" FlowDirection="LeftToRight"
+                                                      Foreground="{StaticResource Accent}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="AccountNumberToggleBtn" Style="{StaticResource InlinePillButton}" Content="{c:Tr Key=settings.account.show}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="AccountNumberValue" Style="{StaticResource ActionValueText}" CharacterSpacing="40" />
+                    </StackPanel>
+                    <!-- #manageSubLink: .settings-action as a row, gap 8px; the label and plan at either end. -->
+                    <Button x:Name="ManageSubLink" Style="{StaticResource SettingsActionButton}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="13" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Tag="settings-account-sub-copy" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{c:Tr Key=settings.account.manageSub}" LineHeight="16" LineStackingStrategy="BlockLineHeight" />
+                                <!-- Baseline-aligned with the label: the mono line's ascent sits 4px lower. -->
+                                <TextBlock x:Name="AccountSubscription" Grid.Column="1" Margin="0,4,0,0" HorizontalAlignment="Right"
+                                           VerticalAlignment="Top" Style="{StaticResource ActionValueText}" />
+                            </Grid>
+                            <c:VectorIcon Grid.Column="1" Tag="settings-account-sub-icon" Icon="externalLink" Width="13" Height="13"
+                                          VerticalAlignment="Center" FlowDirection="LeftToRight" Foreground="{ThemeResource TextMuted}" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- Connection method -->
+                <StackPanel x:Name="SecTransport" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.transport.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.transport.description}" Style="{StaticResource DescriptionText}" />
+                    <Button x:Name="TransportPickerBtn" Style="{StaticResource PickerButton}">
+                        <TextBlock x:Name="TransportPickerValue" LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
+                    </Button>
+                    <StackPanel Tag="settings-toggles" Margin="0,10,0,0">
+                        <c:ToggleRow x:Name="TransportRaceRow" SwitchName="TransportRaceToggle"
+                                     Title="{c:Tr Key=settings.transport.race.title}" Hint="{c:Tr Key=settings.transport.race.hint}" />
+                        <c:ToggleRow x:Name="GamingModeRow" SwitchName="GamingModeToggle"
+                                     Title="{c:Tr Key=settings.transport.gaming.title}" Hint="{c:Tr Key=settings.transport.gaming.hint}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Provisioning -->
+                <StackPanel x:Name="SecProvisioning" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.provisioning.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.provisioning.description}" Style="{StaticResource DescriptionText}" />
+                    <Button x:Name="ProvisioningPickerBtn" Style="{StaticResource PickerButton}">
+                        <TextBlock x:Name="ProvisioningPickerValue" LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Network -->
+                <StackPanel x:Name="SecNetwork" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.network.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.network.description}" Style="{StaticResource DescriptionText}" />
+                    <StackPanel Tag="settings-toggles">
+                        <c:ToggleRow SwitchName="AllowLanToggle"
+                                     Title="{c:Tr Key=settings.network.allowLan.title}" Hint="{c:Tr Key=settings.network.allowLan.hint}" />
+                        <c:ToggleRow SwitchName="PostQuantumToggle"
+                                     Title="{c:Tr Key=settings.network.postQuantum.title}" Hint="{c:Tr Key=settings.network.postQuantum.hint}" />
+                    </StackPanel>
+                    <!-- .settings-field: padding 6px 10px, margin-top 12px, gap 4px. -->
+                    <StackPanel Tag="settings-field" Margin="0,12,0,0" Padding="10,6" Spacing="4">
+                        <TextBlock Tag="settings-field-label" Text="{c:Tr Key=settings.network.dns.provider.title}" Style="{StaticResource FieldLabelText}" />
+                        <c:SelectBox x:Name="DnsPresetSelect" Height="42" Style="{StaticResource SelectBoxStyle}" />
+                        <TextBlock Tag="settings-field-hint" Text="{c:Tr Key=settings.network.dns.provider.hint}" Style="{StaticResource FieldHintText}" />
+                    </StackPanel>
+                    <StackPanel x:Name="CustomDnsField" Margin="0,12,0,0" Padding="10,6" Spacing="4" Visibility="Collapsed">
+                        <TextBlock Tag="settings-field-label" Text="{c:Tr Key=settings.network.dns.title}" Style="{StaticResource FieldLabelText}" />
+                        <TextBox x:Name="CustomDnsInput" Style="{StaticResource FieldInput}" PlaceholderText="{c:Tr Key=settings.network.dns.placeholder}" />
+                        <TextBlock Tag="settings-field-hint" Text="{c:Tr Key=settings.network.dns.hint}" Style="{StaticResource FieldHintText}" />
+                    </StackPanel>
+                    <StackPanel Tag="settings-field" Margin="0,12,0,0" Padding="10,6" Spacing="4">
+                        <TextBlock Tag="settings-field-label" Text="{c:Tr Key=settings.network.mtu.title}" Style="{StaticResource FieldLabelText}" />
+                        <TextBox x:Name="WireguardMtuInput" Style="{StaticResource FieldInput}" InputScope="Number" />
+                        <TextBlock Tag="settings-field-hint" Text="{c:Tr Key=settings.network.mtu.hint}" Style="{StaticResource FieldHintText}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Split tunnelling: the service holds these lists. -->
+                <StackPanel x:Name="SecSplitTunnel" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.splitTunnel.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.splitTunnel.description}" Style="{StaticResource DescriptionText}" />
+                    <!-- .split-state: wraps (gap 6px 10px), margin 0 0 8px, 0.8rem secondary. -->
+                    <StackPanel x:Name="SplitTunnelState" Tag="split-state" Margin="0,0,0,8" Spacing="6" Visibility="Collapsed">
+                        <TextBlock x:Name="SplitTunnelStateText" Style="{StaticResource DescriptionText}" Margin="0"
+                                   Foreground="{ThemeResource TextSecondary}" />
+                        <Button x:Name="SplitTunnelRetryBtn" Style="{StaticResource InlinePillButton}" HorizontalAlignment="Left"
+                                Content="{c:Tr Key=settings.splitTunnel.retry}" Visibility="Collapsed" />
+                    </StackPanel>
+                    <StackPanel x:Name="SplitTunnelControls" Tag="split-controls">
+                        <StackPanel Tag="settings-toggles">
+                            <c:ToggleRow SwitchName="SplitTunnelToggle"
+                                         Title="{c:Tr Key=settings.splitTunnel.enabled.title}" Hint="{c:Tr Key=settings.splitTunnel.enabled.hint}" />
+                        </StackPanel>
+                        <StackPanel Tag="settings-field" Margin="0,12,0,0" Padding="10,6" Spacing="4">
+                            <TextBlock x:Name="SplitTunnelAppsLabel" Text="{c:Tr Key=settings.splitTunnel.apps.title}" Style="{StaticResource FieldLabelText}" />
+                            <Button x:Name="SplitTunnelPickerBtn" Style="{StaticResource PickerButton}">
+                                <TextBlock x:Name="SplitTunnelPickerValue" LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
+                            </Button>
+                            <TextBlock x:Name="SplitTunnelAppsNote" Style="{StaticResource FieldHintText}" Visibility="Collapsed" />
+                        </StackPanel>
+                        <StackPanel Tag="settings-field" Margin="0,12,0,0" Padding="10,6" Spacing="4">
+                            <TextBlock Tag="settings-field-label" Text="{c:Tr Key=settings.splitTunnel.ranges.title}" Style="{StaticResource FieldLabelText}" />
+                            <TextBox x:Name="SplitTunnelCidrsInput" Style="{StaticResource FieldInput}"
+                                     PlaceholderText="{c:Tr Key=settings.splitTunnel.ranges.placeholder}" />
+                            <TextBlock x:Name="SplitTunnelCidrsError" Style="{StaticResource FieldHintText}" Foreground="{ThemeResource Danger}" Visibility="Collapsed" />
+                            <TextBlock x:Name="SplitTunnelCidrsDropped" Style="{StaticResource FieldHintText}" Foreground="{ThemeResource Warning}" Visibility="Collapsed" />
+                            <TextBlock x:Name="SplitTunnelCidrsHint" Text="{c:Tr Key=settings.splitTunnel.ranges.hint}" Style="{StaticResource FieldHintText}" />
+                            <TextBlock x:Name="SplitTunnelPending" Text="{c:Tr Key=settings.splitTunnel.pending}" Style="{StaticResource FieldHintText}"
+                                       Foreground="{StaticResource Accent}" Visibility="Collapsed" />
+                        </StackPanel>
+                        <!-- .split-hints: margin-top 12px, gap 4px -->
+                        <StackPanel x:Name="SplitTunnelSectionHints" Tag="split-hints" Margin="0,12,0,0" Spacing="4" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Startup -->
+                <StackPanel x:Name="SecStartup" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.startup.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.startup.description}" Style="{StaticResource DescriptionText}" />
+                    <StackPanel Tag="settings-toggles">
+                        <c:ToggleRow SwitchName="LaunchAtStartupToggle"
+                                     Title="{c:Tr Key=settings.startup.launch.title}" Hint="{c:Tr Key=settings.startup.launch.hint}" />
+                        <c:ToggleRow SwitchName="AutoConnectToggle"
+                                     Title="{c:Tr Key=settings.startup.autoConnect.title}" Hint="{c:Tr Key=settings.startup.autoConnect.hint}" />
+                        <c:ToggleRow SwitchName="LockdownToggle"
+                                     Title="{c:Tr Key=settings.startup.lockdown.title}" Hint="{c:Tr Key=settings.startup.lockdown.hint}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Notifications -->
+                <StackPanel x:Name="SecNotifications" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.notifications.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.notifications.description}" Style="{StaticResource DescriptionText}" />
+                    <StackPanel Tag="settings-toggles">
+                        <c:ToggleRow SwitchName="NotificationsToggle"
+                                     Title="{c:Tr Key=settings.notifications.status.title}" Hint="{c:Tr Key=settings.notifications.status.hint}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Panic wipe -->
+                <StackPanel x:Name="SecPanic" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.panic.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.panic.description}" Style="{StaticResource DescriptionText}" />
+                    <StackPanel Tag="settings-toggles">
+                        <c:ToggleRow x:Name="PanicWipeRow" SwitchName="PanicWipeToggle" HintName="PanicWipeHint"
+                                     Title="{c:Tr Key=settings.panic.enable.title}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Language -->
+                <StackPanel x:Name="SecLanguage" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.language.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.language.description}" Style="{StaticResource DescriptionText}" />
+                    <c:SelectBox x:Name="LanguageSelect" Height="42" Style="{StaticResource SelectBoxStyle}" />
+                    <TextBlock x:Name="LanguageRestartHint" Text="{c:Tr Key=settings.language.restartHint}" Style="{StaticResource DescriptionText}"
+                               Margin="0" Foreground="{StaticResource Accent}" Visibility="Collapsed" />
+                </StackPanel>
+
+                <!-- Appearance -->
+                <StackPanel x:Name="SecAppearance" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.appearance.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.appearance.description}" Style="{StaticResource DescriptionText}" />
+                    <!-- .accent-swatches: a row, gap 10px -->
+                    <StackPanel x:Name="AccentSwatches" Orientation="Horizontal" Spacing="10" />
+                    <TextBlock x:Name="RegionStyleLabel" Margin="0,14,0,0" Text="{c:Tr Key=settings.appearance.regionStyle}" Style="{StaticResource FieldLabelText}" />
+                    <!-- .region-style-options: repeat(auto-fill, minmax(78px, 1fr)), gap 8px: four columns here. -->
+                    <Grid x:Name="RegionStyleOptions" Margin="0,8,0,0" ColumnSpacing="8" RowSpacing="8" />
+                    <StackPanel x:Name="ShowInDockRow" Tag="settings-toggles" Visibility="Collapsed">
+                        <c:ToggleRow SwitchName="ShowInDockToggle"
+                                     Title="{c:Tr Key=settings.appearance.dock.title}" Hint="{c:Tr Key=settings.appearance.dock.hint}" />
+                        <c:ToggleRow SwitchName="IconMatchesAccentToggle"
+                                     Title="{c:Tr Key=settings.appearance.iconMatch.title}" Hint="{c:Tr Key=settings.appearance.iconMatch.hint}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Support -->
+                <StackPanel x:Name="SecSupport" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.support.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.support.description}" Style="{StaticResource DescriptionText}" />
+                    <Button x:Name="SettingsSendDiagnosticsBtn" Style="{StaticResource GhostButton}" Content="{c:Tr Key=settings.support.send}" />
+                </StackPanel>
+
+                <!-- Software update -->
+                <StackPanel x:Name="SecUpdate" Style="{StaticResource SettingsSection}">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.update.heading}" Style="{StaticResource SectionTitleText}" />
+                    <Button x:Name="CheckUpdatesBtn" Style="{StaticResource GhostButton}" Content="{c:Tr Key=settings.update.check}" />
+                </StackPanel>
+
+                <!-- Developer options: revealed with verbose errors (tap the version 5x). -->
+                <StackPanel x:Name="SecDeveloper" Style="{StaticResource SettingsSection}" Visibility="Collapsed">
+                    <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.developer.heading}" Style="{StaticResource SectionTitleText}" />
+                    <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.developer.description}" Style="{StaticResource DescriptionText}" />
+                    <StackPanel Tag="settings-toggles">
+                        <c:ToggleRow SwitchName="HubInTunnelToggle"
+                                     Title="{c:Tr Key=settings.developer.hubInTunnel.title}" Hint="{c:Tr Key=settings.developer.hubInTunnel.hint}" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- #transportPane: the censorship bypass picker takes over the pane, one row per method. -->
+        <ScrollViewer x:Name="TransportPane" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+            <StackPanel Padding="18,14,18,24" UseLayoutRounding="False">
+                <!-- .subpane-head: gap 6px, margin-bottom 4px -->
+                <Grid Tag="subpane-head" Margin="0,0,0,4" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="TransportBackBtn" Style="{StaticResource SubpaneBackButton}" />
+                    <TextBlock Grid.Column="1" Tag="subpane-title" Text="{c:Tr Key=settings.transport.heading}" Style="{StaticResource SubpaneTitleText}" />
+                </Grid>
+                <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.transport.description}" Style="{StaticResource DescriptionText}" />
+                <StackPanel x:Name="TransportOptions" Tag="option-list" Spacing="6" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- #provisioningPane: the methods stack rather than pick one, so they stay switches. -->
+        <ScrollViewer x:Name="ProvisioningPane" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+            <StackPanel Padding="18,14,18,24" UseLayoutRounding="False">
+                <Grid Tag="subpane-head" Margin="0,0,0,4" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="ProvisioningBackBtn" Style="{StaticResource SubpaneBackButton}" />
+                    <TextBlock Grid.Column="1" Tag="subpane-title" Text="{c:Tr Key=settings.provisioning.heading}" Style="{StaticResource SubpaneTitleText}" />
+                </Grid>
+                <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.provisioning.description}" Style="{StaticResource DescriptionText}" />
+                <!-- .hub-active: gap 7px, margin 0 0 8px, 0.78rem secondary -->
+                <StackPanel Tag="hub-active" Orientation="Horizontal" Spacing="7" Margin="0,0,0,8">
+                    <Ellipse x:Name="HubActiveDot" Width="7" Height="7" VerticalAlignment="Center" Fill="{ThemeResource TextMuted}" />
+                    <TextBlock x:Name="HubActiveText" FontFamily="{StaticResource BodyFont}" FontSize="12.48" LineHeight="16"
+                               LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+                </StackPanel>
+                <StackPanel x:Name="HubMethodList" Tag="option-list" Spacing="6" />
+                <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.provisioning.deadDrop.description}" Style="{StaticResource DescriptionText}" />
+                <StackPanel x:Name="DeadDropList" Tag="option-list" Spacing="6" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- #splitTunnelPane: the app picker; its head and search stay put while the list scrolls. -->
+        <Grid x:Name="SplitTunnelPane" Grid.Column="1" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <!-- .split-pane-top: padding 14px 18px 8px on bg-base, margin-bottom 6px -->
+            <StackPanel Tag="split-pane-top" Padding="18,14,18,8" Margin="0,0,0,6" Background="{ThemeResource BgBase}" UseLayoutRounding="False">
+                <Grid Tag="subpane-head" Margin="0,0,0,4" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SplitTunnelBackBtn" Style="{StaticResource SubpaneBackButton}" />
+                    <TextBlock x:Name="SplitTunnelPaneTitle" Grid.Column="1" Text="{c:Tr Key=settings.splitTunnel.apps.title}" Style="{StaticResource SubpaneTitleText}" />
+                </Grid>
+                <TextBox x:Name="SplitTunnelSearch" Margin="0,6,0,0" Style="{StaticResource SplitSearchInput}"
+                         PlaceholderText="{c:Tr Key=settings.splitTunnel.apps.search}" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                <StackPanel Padding="18,0,18,24" UseLayoutRounding="False">
+                    <!-- .split-pane-note: wraps (gap 4px 10px), margin 0 0 8px, 0.78rem -->
+                    <StackPanel x:Name="SplitTunnelPaneNote" Margin="0,0,0,8" Spacing="4" Visibility="Collapsed">
+                        <TextBlock x:Name="SplitTunnelPaneNoteText" FontFamily="{StaticResource BodyFont}" FontSize="12.48" LineHeight="17.472"
+                                   LineStackingStrategy="MaxHeight" TextWrapping="Wrap" />
+                        <Button x:Name="SplitTunnelTurnOnBtn" Style="{StaticResource InlinePillButton}" HorizontalAlignment="Left"
+                                Content="{c:Tr Key=settings.splitTunnel.turnOn}" Visibility="Collapsed" />
+                    </StackPanel>
+                    <StackPanel x:Name="SplitTunnelList" Tag="split-list" Spacing="6" />
+                    <!-- .btn-ghost.split-browse: margin-top 10px, padding 7px 14px, 0.8rem -->
+                    <Button x:Name="SplitTunnelBrowseBtn" Style="{StaticResource GhostButton}" Margin="0,10,0,0" Padding="14,7" FontSize="12.8">
+                        <TextBlock Text="{c:Tr Key=settings.splitTunnel.apps.browse}" LineHeight="17" LineStackingStrategy="BlockLineHeight" />
+                    </Button>
+                    <StackPanel x:Name="SplitTunnelPaneHints" Tag="split-hints" Margin="0,12,0,0" Spacing="4" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>
