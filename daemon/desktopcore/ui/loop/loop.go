@@ -40,7 +40,6 @@ type Loop struct {
 	byID    map[int]*timer
 
 	current *task
-	yield   chan struct{}
 
 	// AfterTurn runs on the loop after each macrotask and its microtasks.
 	AfterTurn func()
@@ -60,7 +59,6 @@ func newLoop(virtual bool, epoch time.Time) *Loop {
 		epoch:   epoch,
 		wake:    make(chan struct{}, 1),
 		byID:    map[int]*timer{},
-		yield:   make(chan struct{}),
 	}
 }
 
@@ -239,9 +237,9 @@ func (h timerHeap) Less(i, j int) bool {
 	}
 	return h[i].seq < h[j].seq
 }
-func (h timerHeap) Swap(i, j int)  { h[i], h[j] = h[j], h[i]; h[i].index = i; h[j].index = j }
-func (h *timerHeap) Push(x any)    { t := x.(*timer); t.index = len(*h); *h = append(*h, t) }
-func (h *timerHeap) Pop() any      { old := *h; t := old[len(old)-1]; *h = old[:len(old)-1]; return t }
+func (h timerHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i]; h[i].index = i; h[j].index = j }
+func (h *timerHeap) Push(x any)   { t := x.(*timer); t.index = len(*h); *h = append(*h, t) }
+func (h *timerHeap) Pop() any     { old := *h; t := old[len(old)-1]; *h = old[:len(old)-1]; return t }
 func (l *Loop) peekTimer() *timer {
 	for len(l.timers) > 0 && l.timers[0].dead {
 		heap.Pop(&l.timers)
