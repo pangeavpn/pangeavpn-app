@@ -1,0 +1,13 @@
+{
+  "module": "src/shared/hubHosts.ts",
+  "adapter": "adapters/shared/hubHosts.ts",
+  "go": "daemon/internal/clientkit/hub/hosts.go",
+  "goMethods": [
+    "HUB_HOSTNAME",
+    "HUB_MIRROR_HOSTNAME",
+    "normalHubHosts"
+  ],
+  "tests": [
+    "src/shared/hubHosts.test.ts"
+  ]
+}
