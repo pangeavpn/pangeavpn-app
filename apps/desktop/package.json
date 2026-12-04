@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "node ./scripts/dev.mjs",
     "preview": "node ./scripts/preview/serve.mjs --watch",
-    "test": "tsc -p tsconfig.test.json && node ./scripts/verify-i18n.mjs && node ../../scripts/export-i18n.mjs --check && node ../../scripts/export-vectors.mjs --check && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"src/**/*.test.ts\"",
+    "test": "tsc -p tsconfig.test.json && node ./scripts/verify-i18n.mjs && node ../../scripts/export-i18n.mjs --check && node ../../scripts/export-ui-html.mjs --check && node ../../scripts/export-vectors.mjs --check && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"src/**/*.test.ts\"",
     "test:conformance": "node ./conformance/run.mjs",
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node ./scripts/copy-static.mjs",
     "pack": "npm run build && node ./scripts/build-daemon.mjs && node ./scripts/build-installer-art.mjs && node ./scripts/verify-pack-resources.mjs && electron-builder"

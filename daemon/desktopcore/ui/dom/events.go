@@ -13,6 +13,8 @@ type Event struct {
 	Key string
 	// SelectionStart is the caret the shell reported with an input event, -1 if unknown.
 	SelectionStart int
+	// ClientX and ClientY are a pointer event's viewport position.
+	ClientX, ClientY float64
 
 	defaultPrevented bool
 	stopped          bool
@@ -49,6 +51,19 @@ func (n *Node) AddEventListenerOnce(typ string, fn func(*Event)) {
 		n.listeners = map[string][]*listener{}
 	}
 	n.listeners[typ] = append(n.listeners[typ], &listener{fn: fn, once: true})
+}
+
+// Listen is addEventListener returning its removeEventListener.
+func (n *Node) Listen(typ string, fn func(*Event)) (remove func()) {
+	if n.listeners == nil {
+		n.listeners = map[string][]*listener{}
+	}
+	l := &listener{fn: fn}
+	n.listeners[typ] = append(n.listeners[typ], l)
+	return func() {
+		l.gone = true
+		n.listeners[typ] = slices.DeleteFunc(n.listeners[typ], func(x *listener) bool { return x == l })
+	}
 }
 
 // HasListeners reports whether anything listens for typ on n.
