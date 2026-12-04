@@ -1,0 +1,13 @@
+{
+  "DiagnosticsModal": "#diagnosticsModal",
+  "DiagnosticsModalCard": ".diagnostics-modal-card",
+  "DiagnosticsCloseBtn": "#diagnosticsCloseBtn",
+  "DiagnosticsTitle": "#diagnosticsTitle",
+  "DiagnosticsResult": "#diagnosticsResult",
+  "DiagnosticsResultTitle": "#diagnosticsResultTitle",
+  "DiagnosticsCodeBox": "#diagnosticsCode",
+  "DiagnosticsResultBody": "#diagnosticsResultBody",
+  "DiagnosticsResultActions": ".diagnostics-actions",
+  "DiagnosticsCopyCodeBtn": "#diagnosticsCopyCodeBtn",
+  "DiagnosticsDoneBtn": "#diagnosticsDoneBtn"
+}
