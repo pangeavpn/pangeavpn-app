@@ -1,0 +1,6 @@
+bin/
+obj/
+.vs/
+*.user
+# Built by scripts/build-core.mjs
+native/
