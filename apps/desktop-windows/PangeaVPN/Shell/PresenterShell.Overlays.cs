@@ -19,6 +19,12 @@ internal sealed partial class PresenterShell
     private Panel? regionSlots;
     private bool? pickerShown;
     private bool? entryPopShown;
+    private UpdateModalView? updateView;
+    private DiagnosticsModalView? diagnosticsView;
+    private DevicesModalView? devicesView;
+    private bool? updateShown;
+    private bool? diagnosticsShown;
+    private bool? devicesShown;
 
     private void BindOverlays(FrameworkElement root)
     {
@@ -31,6 +37,25 @@ internal sealed partial class PresenterShell
             picker.Driven = true;
             picker.RegionActivated += (row, node) => ClickKey("serverPickerOverlayList", node?.DomKey ?? row.DomKey);
             picker.ExpandRequested += region => ClickKey("serverPickerOverlayList", region.ExpandKey);
+        }
+        // A click on a modal's backdrop is a click on its .update-overlay, which closes it.
+        updateView = root.FindName("UpdateView") as UpdateModalView;
+        diagnosticsView = root.FindName("DiagnosticsView") as DiagnosticsModalView;
+        devicesView = root.FindName("DevicesView") as DevicesModalView;
+        if (updateView is not null)
+        {
+            updateView.Driven = true;
+            updateView.BackdropClicked += () => session.Click("updateOverlay");
+        }
+        if (diagnosticsView is not null)
+        {
+            diagnosticsView.Driven = true;
+            diagnosticsView.BackdropClicked += () => session.Click("diagnosticsModal");
+        }
+        if (devicesView is not null)
+        {
+            devicesView.Driven = true;
+            devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
         if (entryPop is not null)
         {
@@ -51,6 +76,55 @@ internal sealed partial class PresenterShell
     {
         SyncPicker(d);
         SyncEntryPop(d);
+        SyncModals(d);
+    }
+
+    /// <summary>Shows or hides a view as its element's state flips, once per flip.</summary>
+    private static void Toggle(bool open, ref bool? shown, Action show, Action hide)
+    {
+        if (open == (shown ?? false))
+        {
+            return;
+        }
+        shown = open;
+        if (open)
+        {
+            show();
+        }
+        else
+        {
+            hide();
+        }
+    }
+
+    // The .update-overlay modals: #updateOverlay, #diagnosticsModal, #devicesModal.
+    private void SyncModals(UiDocument d)
+    {
+        if (updateView is not null && d["updateOverlay"] is { } update)
+        {
+            Mirror(updateView, d, "updateCurrentVersion", "updateLatestVersion", "updateDownloadBtn", "updateMessage");
+            Toggle(update.Has("visible"), ref updateShown, updateView.Open, updateView.Hide);
+        }
+        if (diagnosticsView is not null && d["diagnosticsModal"] is { } diagnostics)
+        {
+            Mirror(diagnosticsView, d, "diagnosticsConfirm", "diagnosticsCancelBtn", "diagnosticsSendBtn", "diagnosticsResult",
+                "diagnosticsResultTitle", "diagnosticsCode", "diagnosticsResultBody", "diagnosticsCopyCodeBtn", "diagnosticsDoneBtn");
+            // The code's box is the native element; #diagnosticsCode is its text.
+            if (diagnosticsView.FindName("DiagnosticsCodeBox") is FrameworkElement codeBox)
+            {
+                codeBox.Visibility = d["diagnosticsCode"] is { Hidden: false } ? Visibility.Visible : Visibility.Collapsed;
+            }
+            Toggle(diagnostics.Has("visible"), ref diagnosticsShown, diagnosticsView.Open, diagnosticsView.Hide);
+        }
+        if (devicesView is not null && d["devicesModal"] is { } devices)
+        {
+            if (d["devicesModalList"] is { } list)
+            {
+                devicesView.Render(list, ui);
+            }
+            Mirror(devicesView, d, "devicesModalMessage");
+            Toggle(devices.Has("visible"), ref devicesShown, devicesView.Open, devicesView.Hide);
+        }
     }
 
     /// <summary>Clicks the element with this key under the element with this id.</summary>
