@@ -32,5 +32,6 @@
   "ServerPickerBtn": "#serverPickerBtn",
   "MultihopBtn": "#multihopBtn",
   "ServerRotateBtn": "#serverRotateBtn",
-  "ServerConnectBtn": "#serverConnectBtn"
+  "ServerConnectBtn": "#serverConnectBtn",
+  "ServerDisconnectBtn": "#serverDisconnectBtn"
 }
