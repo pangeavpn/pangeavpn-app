@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 )
 
@@ -184,7 +183,9 @@ func (m *Manager) expectedWindowsServiceDaemonPath() string {
 	if programData == "" {
 		programData = `C:\ProgramData`
 	}
-	return platform.JoinPath(programData, "PangeaVPN", "PangeaDaemon.exe")
+	// path.join on the Windows machine this runs on; win32 rules on any host
+	// so the check is the same wherever it is tested.
+	return clientkit.NodePathWin32Join(programData, "PangeaVPN", "PangeaDaemon.exe")
 }
 
 // imagePathPattern is /^\s*ImagePath\s+REG_(?:EXPAND_)?SZ\s+(.+)$/im with
@@ -231,5 +232,5 @@ func parseServiceExecutablePath(regQueryOutput string) (string, bool) {
 }
 
 func sameWindowsPath(a, b string) bool {
-	return clientkit.JSToLower(platform.NormalizePath(a)) == clientkit.JSToLower(platform.NormalizePath(b))
+	return clientkit.JSToLower(clientkit.NodePathWin32Normalize(a)) == clientkit.JSToLower(clientkit.NodePathWin32Normalize(b))
 }
