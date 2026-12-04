@@ -44,40 +44,55 @@ func (f *fakeOS) arg(name string) []any {
 	return f.args[name]
 }
 
-func (f *fakeOS) CreateWindow(o host.WindowOptions)       { f.rec("CreateWindow", o) }
-func (f *fakeOS) SetWindowBounds(r host.Rect)             { f.rec("SetWindowBounds", r) }
-func (f *fakeOS) SetWindowPosition(x, y int)              { f.rec("SetWindowPosition", x, y) }
-func (f *fakeOS) WindowPosition() host.Point              { f.rec("WindowPosition"); return host.Point{X: 3, Y: 4} }
-func (f *fakeOS) SetWindowOpacity(o float64)              { f.rec("SetWindowOpacity", o) }
-func (f *fakeOS) ShowWindow()                             { f.rec("ShowWindow") }
-func (f *fakeOS) HideWindow()                             { f.rec("HideWindow") }
-func (f *fakeOS) FocusWindow()                            { f.rec("FocusWindow") }
-func (f *fakeOS) RestoreWindow()                          { f.rec("RestoreWindow") }
-func (f *fakeOS) SetVisibleOnAllWorkspaces(v bool)        { f.rec("SetVisibleOnAllWorkspaces", v) }
-func (f *fakeOS) CreateTray(icon, tip string)             { f.rec("CreateTray", icon, tip) }
-func (f *fakeOS) SetTrayImage(icon string)                { f.rec("SetTrayImage", icon) }
-func (f *fakeOS) SetTrayToolTip(text string)              { f.rec("SetTrayToolTip", text) }
-func (f *fakeOS) SetTrayMenu(items []host.MenuItem)       { f.rec("SetTrayMenu", items) }
-func (f *fakeOS) DestroyTray()                            { f.rec("DestroyTray") }
-func (f *fakeOS) NotificationsSupported() bool            { f.rec("NotificationsSupported"); return true }
-func (f *fakeOS) ShowNotification(n host.Notification)    { f.rec("ShowNotification", n) }
-func (f *fakeOS) UnregisterShortcut(acc string)           { f.rec("UnregisterShortcut", acc) }
-func (f *fakeOS) SetAppUserModelID(id string)             { f.rec("SetAppUserModelID", id) }
-func (f *fakeOS) FocusApp()                               { f.rec("FocusApp") }
-func (f *fakeOS) Quit()                                   { f.rec("Quit") }
-func (f *fakeOS) Relaunch(argv []string)                  { f.rec("Relaunch", argv) }
-func (f *fakeOS) SetDockVisible(v bool)                   { f.rec("SetDockVisible", v) }
-func (f *fakeOS) SetDockIcon(icon string)                 { f.rec("SetDockIcon", icon) }
-func (f *fakeOS) Locale() string                          { f.rec("Locale"); return "en-GB" }
-func (f *fakeOS) TrayBounds() host.Rect                   { f.rec("TrayBounds"); return host.Rect{} }
-func (f *fakeOS) CursorScreenPoint() host.Point           { f.rec("CursorScreenPoint"); return host.Point{X: 10, Y: 20} }
-func (f *fakeOS) IsShortcutRegistered(acc string) bool    { f.rec("IsShortcutRegistered", acc); return acc == "Alt+P" }
-func (f *fakeOS) RegisterShortcut(acc string) bool        { f.rec("RegisterShortcut", acc); return acc == "Alt+P" }
-func (f *fakeOS) OpenPath(p string) string                { f.rec("OpenPath", p); return "" }
-func (f *fakeOS) PrimaryDisplay() host.Display            { f.rec("PrimaryDisplay"); return display }
-func (f *fakeOS) AllDisplays() []host.Display             { f.rec("AllDisplays"); return []host.Display{display} }
-func (f *fakeOS) WindowState() host.WindowState           { f.rec("WindowState"); return host.WindowState{Exists: true, Visible: true} }
-func (f *fakeOS) FileIcon(p, size string) (string, error) { f.rec("FileIcon", p, size); return "data:image/png;base64,AA==", nil }
+func (f *fakeOS) CreateWindow(o host.WindowOptions)    { f.rec("CreateWindow", o) }
+func (f *fakeOS) SetWindowBounds(r host.Rect)          { f.rec("SetWindowBounds", r) }
+func (f *fakeOS) SetWindowPosition(x, y int)           { f.rec("SetWindowPosition", x, y) }
+func (f *fakeOS) WindowPosition() host.Point           { f.rec("WindowPosition"); return host.Point{X: 3, Y: 4} }
+func (f *fakeOS) SetWindowOpacity(o float64)           { f.rec("SetWindowOpacity", o) }
+func (f *fakeOS) ShowWindow()                          { f.rec("ShowWindow") }
+func (f *fakeOS) HideWindow()                          { f.rec("HideWindow") }
+func (f *fakeOS) FocusWindow()                         { f.rec("FocusWindow") }
+func (f *fakeOS) RestoreWindow()                       { f.rec("RestoreWindow") }
+func (f *fakeOS) SetVisibleOnAllWorkspaces(v bool)     { f.rec("SetVisibleOnAllWorkspaces", v) }
+func (f *fakeOS) CreateTray(icon, tip string)          { f.rec("CreateTray", icon, tip) }
+func (f *fakeOS) SetTrayImage(icon string)             { f.rec("SetTrayImage", icon) }
+func (f *fakeOS) SetTrayToolTip(text string)           { f.rec("SetTrayToolTip", text) }
+func (f *fakeOS) SetTrayMenu(items []host.MenuItem)    { f.rec("SetTrayMenu", items) }
+func (f *fakeOS) DestroyTray()                         { f.rec("DestroyTray") }
+func (f *fakeOS) NotificationsSupported() bool         { f.rec("NotificationsSupported"); return true }
+func (f *fakeOS) ShowNotification(n host.Notification) { f.rec("ShowNotification", n) }
+func (f *fakeOS) UnregisterShortcut(acc string)        { f.rec("UnregisterShortcut", acc) }
+func (f *fakeOS) SetAppUserModelID(id string)          { f.rec("SetAppUserModelID", id) }
+func (f *fakeOS) FocusApp()                            { f.rec("FocusApp") }
+func (f *fakeOS) Quit()                                { f.rec("Quit") }
+func (f *fakeOS) Relaunch(argv []string)               { f.rec("Relaunch", argv) }
+func (f *fakeOS) SetDockVisible(v bool)                { f.rec("SetDockVisible", v) }
+func (f *fakeOS) SetDockIcon(icon string)              { f.rec("SetDockIcon", icon) }
+func (f *fakeOS) Locale() string                       { f.rec("Locale"); return "en-GB" }
+func (f *fakeOS) TrayBounds() host.Rect                { f.rec("TrayBounds"); return host.Rect{} }
+func (f *fakeOS) CursorScreenPoint() host.Point {
+	f.rec("CursorScreenPoint")
+	return host.Point{X: 10, Y: 20}
+}
+func (f *fakeOS) IsShortcutRegistered(acc string) bool {
+	f.rec("IsShortcutRegistered", acc)
+	return acc == "Alt+P"
+}
+func (f *fakeOS) RegisterShortcut(acc string) bool {
+	f.rec("RegisterShortcut", acc)
+	return acc == "Alt+P"
+}
+func (f *fakeOS) OpenPath(p string) string     { f.rec("OpenPath", p); return "" }
+func (f *fakeOS) PrimaryDisplay() host.Display { f.rec("PrimaryDisplay"); return display }
+func (f *fakeOS) AllDisplays() []host.Display  { f.rec("AllDisplays"); return []host.Display{display} }
+func (f *fakeOS) WindowState() host.WindowState {
+	f.rec("WindowState")
+	return host.WindowState{Exists: true, Visible: true}
+}
+func (f *fakeOS) FileIcon(p, size string) (string, error) {
+	f.rec("FileIcon", p, size)
+	return "data:image/png;base64,AA==", nil
+}
 func (f *fakeOS) ReadShortcutLink(p string) (host.ShortcutLink, error) {
 	f.rec("ReadShortcutLink", p)
 	return host.ShortcutLink{}, errors.New("shortcut links are a Windows feature")
