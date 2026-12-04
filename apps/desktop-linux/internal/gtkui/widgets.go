@@ -205,7 +205,10 @@ var logoPNG []byte
 var logoSurface *cairo.Surface
 
 // brandLogo is .brand-logo: logo-africa.png as a mask over the brand colour.
-func brandLogo(size int) *gtk.DrawingArea {
+func brandLogo(size int) *gtk.DrawingArea { return brandMark(size, "brand") }
+
+// brandMark is logo-africa.png as a mask over the colour token tok.
+func brandMark(size int, tok string) *gtk.DrawingArea {
 	a := gtk.NewDrawingArea()
 	a.SetContentWidth(size)
 	a.SetContentHeight(size)
@@ -219,7 +222,7 @@ func brandLogo(size int) *gtk.DrawingArea {
 			}
 			logoSurface = cairo.CreateSurfaceFromImage(img)
 		}
-		c := token("brand")
+		c := token(tok)
 		cr.SetSourceRGBA(c.R, c.G, c.B, 1)
 		// mask: no-repeat center / contain, from a 112px square.
 		s := float64(min(w, h)) / 112

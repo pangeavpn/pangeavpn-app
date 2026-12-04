@@ -293,6 +293,18 @@ func parseSelector(s string) (selector, error) {
 func parseCompound(s string) (compound, error) {
 	var c compound
 	for s != "" {
+		// :disabled and :not(:disabled) are the one pseudo-class a rule
+		// needs: the element's disabled state, kept as a reserved class.
+		if rest, ok := strings.CutPrefix(s, ":not(:disabled)"); ok {
+			c.not = append(c.not, disabledState)
+			s = rest
+			continue
+		}
+		if rest, ok := strings.CutPrefix(s, ":disabled"); ok {
+			c.classes = append(c.classes, disabledState)
+			s = rest
+			continue
+		}
 		if rest, ok := strings.CutPrefix(s, ":not(."); ok {
 			end := strings.IndexByte(rest, ')')
 			if end < 0 {
@@ -322,6 +334,17 @@ func parseCompound(s string) (compound, error) {
 	return c, nil
 }
 
+// disabledState stands for :disabled among a compound's classes.
+const disabledState = ":disabled"
+
+// has is n.Has, with :disabled for the element's disabled state.
+func has(n *uitree.Node, cl string) bool {
+	if cl == disabledState {
+		return n.Disabled
+	}
+	return n.Has(cl)
+}
+
 func (c compound) match(n *uitree.Node) bool {
 	if n == nil || n.IsText() {
 		return false
@@ -333,12 +356,12 @@ func (c compound) match(n *uitree.Node) bool {
 		return false
 	}
 	for _, cl := range c.classes {
-		if !n.Has(cl) {
+		if !has(n, cl) {
 			return false
 		}
 	}
 	for _, cl := range c.not {
-		if n.Has(cl) {
+		if has(n, cl) {
 			return false
 		}
 	}
