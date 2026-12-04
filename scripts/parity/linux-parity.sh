@@ -32,7 +32,8 @@ for c in "$@"; do
   # The oracle reads after 3.5s: fonts, the first status poll and the 1.4s drift.
   sleep "$settle"
   xwininfo -id "$id" | grep -E 'Absolute|Width|Height'
-  import -window "$id" "$dir/native.png"
+  # ImageMagick 7 may only ship "magick import".
+  if command -v import > /dev/null; then import -window "$id" "$dir/native.png"; else magick import -window "$id" "$dir/native.png"; fi
   kill $pid 2>/dev/null; wait $pid 2>/dev/null
   echo "-- app log"; cat "$dir/native.log"
   line=$(python3 "$here/pixeldiff.py" "$dir/oracle.png" "$dir/native.png" "$dir/diff.png" | tail -n1)
