@@ -32,6 +32,8 @@ public sealed record MainViewState
     public bool ShowConnect { get; init; } = true;
     public bool ConnectEnabled { get; init; } = true;
     public string Message { get; init; } = "";
+    /// <summary>Overrides the assembly version, as the preview's mock bridge does.</summary>
+    public string? Version { get; init; }
 }
 
 public sealed partial class MainWindow : Window
@@ -126,6 +128,8 @@ public sealed partial class MainWindow : Window
                 FontSize = 9.28,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 CharacterSpacing = 100,
+                // CSS letter-spacing follows the last letter too: .1em of 9.28px.
+                Margin = new Thickness(0, 0, 0.928, 0),
                 Height = 12,
                 LineHeight = 12,
                 LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
@@ -146,7 +150,8 @@ public sealed partial class MainWindow : Window
 
     private static TextBlock FactValue() => new TextBlock
     {
-        Margin = new Thickness(0, 3, 0, 0),
+        // -.02em of letter-spacing after the last letter as well.
+        Margin = new Thickness(0, 3, -0.256, 0),
         FontFamily = (FontFamily)Application.Current.Resources["MonoFont"],
         FontSize = 12.8,
         CharacterSpacing = -20,
@@ -168,6 +173,10 @@ public sealed partial class MainWindow : Window
 
     public void Render(MainViewState s)
     {
+        if (s.Version is { } version)
+        {
+            AppVersion.Text = "v" + version;
+        }
         var state = s.State;
         Map.SetState(state, s.Offline);
 

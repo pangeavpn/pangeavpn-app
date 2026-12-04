@@ -40,6 +40,9 @@ internal sealed record Preview(MainViewState? State, bool Light, string? Accent,
             Via = live ? "Stealth" : "—",
             Regions = regions,
             MoreCount = "1 more",
+            // canRotate(): connected, with another server left to try.
+            CanRotate = live,
+            Version = "0.0.0-preview",
             ShowConnect = state is not ("CONNECTED" or "CONNECTING"),
             Message = live ? "Connected." : "",
         }, q.GetValueOrDefault("theme") == "light", q.GetValueOrDefault("accent"), q.GetValueOrDefault("lang"));

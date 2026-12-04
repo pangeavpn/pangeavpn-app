@@ -32,12 +32,17 @@ let rows = 0;
 for (const [name, sel] of Object.entries(map)) {
   const n = fromNative(name);
   const o = fromOracle(sel);
+  // Shown in neither: the element belongs to another state.
+  if (!n && !o) continue;
   if (!n || !o) {
     console.log(`${name.padEnd(22)} ${!n ? "missing in native" : ""}${!o ? " missing in renderer" : ""}`);
     continue;
   }
   const d = { x: n.x - o.x, y: n.y - o.y, w: n.w - o.w, h: n.h - o.h };
-  const off = Math.max(...Object.values(d).map(Math.abs));
+  // A block of text in the renderer is as wide as its container, a TextBlock
+  // as wide as its text, so a narrower native text box is not a difference.
+  const textual = (o.text !== undefined || n.w === 0) && d.w < 0;
+  const off = Math.max(...Object.entries(d).filter(([k]) => !(textual && k === "w")).map(([, v]) => Math.abs(v)));
   worst = Math.max(worst, off);
   rows++;
   if (off > 0.5) {
