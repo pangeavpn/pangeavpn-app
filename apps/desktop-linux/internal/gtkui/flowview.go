@@ -57,6 +57,7 @@ type flowWidget struct {
 	in      container    // where outer is packed, nil when not
 	over    *gtk.Overlay // holds the box and the positioned children
 	kids    []int64
+	id      string
 	classes []string
 	markup  string
 
@@ -329,6 +330,7 @@ func (f *flowView) update(w *flowWidget, it flow.Item) {
 		}
 	}
 	w.classes = it.Classes
+	w.id = it.ID
 	if name := flowName(it); w.main.Name() != name {
 		w.main.SetName(name)
 	}
