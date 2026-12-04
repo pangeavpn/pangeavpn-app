@@ -5,6 +5,7 @@ package clientkit
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -58,13 +59,13 @@ func JSToLowerCase(s string) string {
 	b.Grow(len(s))
 	for i, r := range runes {
 		switch r {
-		case 'İ':
-			b.WriteString("i̇")
-		case 'Σ':
+		case '\u0130':
+			b.WriteString("i\u0307")
+		case '\u03a3':
 			if jsFinalSigma(runes, i) {
-				b.WriteRune('ς')
+				b.WriteRune('\u03c2')
 			} else {
-				b.WriteRune('σ')
+				b.WriteRune('\u03c3')
 			}
 		default:
 			b.WriteRune(unicode.ToLower(r))
@@ -114,8 +115,8 @@ func jsCased(r rune) bool {
 // Word_Break MidLetter, MidNumLet and Single_Quote characters.
 func jsCaseIgnorable(r rune) bool {
 	switch r {
-	case '\'', '.', ':', '·', '·', '՟', '״', '‘', '’',
-		'․', '‧', '︓', '﹒', '﹕', '＇', '．', '：':
+	case '\'', '.', ':', '\u00b7', '\u0387', '\u055f', '\u05f4', '\u2018', '\u2019',
+		'\u2024', '\u2027', '\ufe13', '\ufe52', '\ufe55', '\uff07', '\uff0e', '\uff1a':
 		return true
 	}
 	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk)
@@ -314,7 +315,7 @@ func dpIsWhiteSpace(c rune) bool {
 }
 
 func dpIsLineTerminator(c rune) bool {
-	return c == '\n' || c == '\r' || c == ' ' || c == ' '
+	return c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029'
 }
 
 type dpTokenizer struct {
@@ -874,4 +875,448 @@ func jsLocalToUTC(localMs float64) float64 {
 		best = local - offsetAt(earliest)
 	}
 	return float64(best)
+}
+
+// JSDecodeUTF8 is Buffer#toString("utf8"): the WHATWG UTF-8 decoder, which
+// replaces each maximal ill-formed subsequence with one U+FFFD (Go's own
+// decoding replaces byte by byte) and keeps a leading BOM.
+func JSDecodeUTF8(b []byte) string {
+	var out strings.Builder
+	out.Grow(len(b))
+	needed, seen := 0, 0
+	lower, upper := byte(0x80), byte(0xBF)
+	var cp rune
+	for i := 0; i < len(b); {
+		c := b[i]
+		if needed == 0 {
+			switch {
+			case c <= 0x7F:
+				out.WriteByte(c)
+			case c >= 0xC2 && c <= 0xDF:
+				needed, cp = 1, rune(c&0x1F)
+			case c >= 0xE0 && c <= 0xEF:
+				if c == 0xE0 {
+					lower = 0xA0
+				} else if c == 0xED {
+					upper = 0x9F
+				}
+				needed, cp = 2, rune(c&0x0F)
+			case c >= 0xF0 && c <= 0xF4:
+				if c == 0xF0 {
+					lower = 0x90
+				} else if c == 0xF4 {
+					upper = 0x8F
+				}
+				needed, cp = 3, rune(c&0x07)
+			default:
+				out.WriteRune(utf8.RuneError)
+			}
+			i++
+			continue
+		}
+		if c < lower || c > upper {
+			// Ill-formed: replace what was gathered and look at c afresh.
+			needed, seen, cp = 0, 0, 0
+			lower, upper = 0x80, 0xBF
+			out.WriteRune(utf8.RuneError)
+			continue
+		}
+		lower, upper = 0x80, 0xBF
+		cp = cp<<6 | rune(c&0x3F)
+		seen++
+		i++
+		if seen == needed {
+			out.WriteRune(cp)
+			needed, seen, cp = 0, 0, 0
+		}
+	}
+	if needed != 0 {
+		out.WriteRune(utf8.RuneError)
+	}
+	return out.String()
+}
+
+// jsUnbase64 is node's base64 decoding table: both the standard and the URL
+// alphabet, 255 for anything else ('=' included).
+var jsUnbase64 = func() (t [256]byte) {
+	for i := range t {
+		t[i] = 255
+	}
+	const std = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	for i := 0; i < len(std); i++ {
+		t[std[i]] = byte(i)
+	}
+	t['-'], t['_'] = 62, 63
+	return t
+}()
+
+// JSBufferFromBase64 is Buffer.from(s, "base64"): node's lenient decoder. It
+// skips characters outside both alphabets, stops at the first '=', drops a
+// final lone character, and reads each UTF-16 code unit by its low byte (so
+// "Ł", U+0141, decodes as "A"). Ported from node's Base64DecodeFast and
+// Base64DecodeGroupSlow.
+func JSBufferFromBase64(s string) []byte {
+	src := utf16.Encode([]rune(s))
+	srclen := len(src)
+	size := srclen
+	if size >= 2 && src[size-1] == '=' {
+		size--
+		if src[size-1] == '=' {
+			size--
+		}
+	}
+	dstlen := 0
+	if srclen >= 2 && size > 1 {
+		dstlen = (size/4)*3 + (size%4+1)/2
+	}
+	dst := make([]byte, dstlen)
+	unb := func(i int) byte { return jsUnbase64[byte(src[i])] }
+
+	i, k := 0, 0
+	// groupSlow decodes one group, skipping illegal characters; false means
+	// decoding is over.
+	groupSlow := func() bool {
+		var hi, lo byte
+		read := func() bool {
+			for {
+				c := byte(src[i])
+				lo = jsUnbase64[c]
+				i++
+				if lo < 64 {
+					return true
+				}
+				if c == '=' || i >= srclen {
+					return false
+				}
+			}
+		}
+		after := func() bool { return i < srclen && k < dstlen }
+		if !read() || !after() {
+			return false
+		}
+		hi = lo
+		if !read() {
+			return false
+		}
+		dst[k] = (hi&0x3F)<<2 | (lo&0x30)>>4
+		k++
+		if !after() {
+			return false
+		}
+		hi = lo
+		if !read() {
+			return false
+		}
+		dst[k] = (hi&0x0F)<<4 | (lo&0x3C)>>2
+		k++
+		if !after() {
+			return false
+		}
+		hi = lo
+		if !read() {
+			return false
+		}
+		dst[k] = (hi&0x03)<<6 | lo&0x3F
+		k++
+		return after()
+	}
+
+	maxK := dstlen / 3 * 3
+	maxI := srclen / 4 * 4
+	for i < maxI && k < maxK {
+		a, b, c, d := unb(i), unb(i+1), unb(i+2), unb(i+3)
+		if (a|b|c|d)&0x80 != 0 {
+			if !groupSlow() {
+				return dst[:k]
+			}
+			maxI = i + (srclen-i)/4*4
+			continue
+		}
+		dst[k] = a<<2 | b>>4
+		dst[k+1] = b<<4 | c>>2
+		dst[k+2] = c<<6 | d
+		i += 4
+		k += 3
+	}
+	if i < srclen && k < dstlen {
+		groupSlow()
+	}
+	return dst[:k]
+}
+
+// JSParseJSON is JSON.parse, producing what encoding/json would (nil, bool,
+// float64, string, []any, map[string]any) with JSON.parse's semantics where
+// encoding/json differs: a number too large for a double is ±Infinity rather
+// than an error, nesting has no depth limit (the parser is iterative, as
+// V8's is), and a later duplicate key wins. A lone surrogate escape, which a
+// Go string cannot hold, becomes U+FFFD.
+func JSParseJSON(text string) (any, error) {
+	p := &jsJSONParser{s: text}
+	v, err := p.parse()
+	if err != nil {
+		return nil, err
+	}
+	p.space()
+	if p.i != len(p.s) {
+		return nil, p.fail()
+	}
+	return v, nil
+}
+
+type jsJSONParser struct {
+	s string
+	i int
+}
+
+type jsJSONError struct{ at int }
+
+func (e *jsJSONError) Error() string {
+	return "SyntaxError: unexpected token in JSON at position " + strconv.Itoa(e.at)
+}
+
+func (p *jsJSONParser) fail() error { return &jsJSONError{at: p.i} }
+
+func (p *jsJSONParser) space() {
+	for p.i < len(p.s) {
+		switch p.s[p.i] {
+		case ' ', '\t', '\n', '\r':
+			p.i++
+		default:
+			return
+		}
+	}
+}
+
+func (p *jsJSONParser) literal(word string, v any) (any, error) {
+	if strings.HasPrefix(p.s[p.i:], word) {
+		p.i += len(word)
+		return v, nil
+	}
+	return nil, p.fail()
+}
+
+// jsJSONFrame is an array or object still being read.
+type jsJSONFrame struct {
+	arr []any
+	obj map[string]any
+	key string
+}
+
+// key reads `"key" :` inside an object.
+func (p *jsJSONParser) key(f *jsJSONFrame) error {
+	p.space()
+	if p.i >= len(p.s) || p.s[p.i] != '"' {
+		return p.fail()
+	}
+	k, err := p.string()
+	if err != nil {
+		return err
+	}
+	p.space()
+	if p.i >= len(p.s) || p.s[p.i] != ':' {
+		return p.fail()
+	}
+	p.i++
+	f.key = k.(string)
+	return nil
+}
+
+// parse reads one value, keeping open containers on an explicit stack.
+func (p *jsJSONParser) parse() (any, error) {
+	var stack []*jsJSONFrame
+	for {
+		p.space()
+		if p.i >= len(p.s) {
+			return nil, p.fail()
+		}
+		var v any
+		var err error
+		switch c := p.s[p.i]; {
+		case c == '{':
+			p.i++
+			p.space()
+			if p.i < len(p.s) && p.s[p.i] == '}' {
+				p.i++
+				v = map[string]any{}
+				break
+			}
+			f := &jsJSONFrame{obj: map[string]any{}}
+			if err := p.key(f); err != nil {
+				return nil, err
+			}
+			stack = append(stack, f)
+			continue
+		case c == '[':
+			p.i++
+			p.space()
+			if p.i < len(p.s) && p.s[p.i] == ']' {
+				p.i++
+				v = []any{}
+				break
+			}
+			stack = append(stack, &jsJSONFrame{arr: []any{}})
+			continue
+		case c == '"':
+			v, err = p.string()
+		case c == 't':
+			v, err = p.literal("true", true)
+		case c == 'f':
+			v, err = p.literal("false", false)
+		case c == 'n':
+			v, err = p.literal("null", nil)
+		case c == '-' || (c >= '0' && c <= '9'):
+			v, err = p.number()
+		default:
+			return nil, p.fail()
+		}
+		if err != nil {
+			return nil, err
+		}
+		// v is complete: add it to the open containers, closing those that end.
+		for {
+			if len(stack) == 0 {
+				return v, nil
+			}
+			f := stack[len(stack)-1]
+			if f.obj != nil {
+				f.obj[f.key] = v
+			} else {
+				f.arr = append(f.arr, v)
+			}
+			p.space()
+			if p.i >= len(p.s) {
+				return nil, p.fail()
+			}
+			c := p.s[p.i]
+			if c == ',' {
+				p.i++
+				if f.obj != nil {
+					if err := p.key(f); err != nil {
+						return nil, err
+					}
+				}
+				break // read the next value
+			}
+			if (f.obj != nil && c == '}') || (f.obj == nil && c == ']') {
+				p.i++
+				if f.obj != nil {
+					v = f.obj
+				} else {
+					v = f.arr
+				}
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			return nil, p.fail()
+		}
+	}
+}
+
+func (p *jsJSONParser) number() (any, error) {
+	start := p.i
+	digits := func() int {
+		n := 0
+		for p.i < len(p.s) && p.s[p.i] >= '0' && p.s[p.i] <= '9' {
+			p.i++
+			n++
+		}
+		return n
+	}
+	if p.s[p.i] == '-' {
+		p.i++
+	}
+	if p.i < len(p.s) && p.s[p.i] == '0' {
+		p.i++
+	} else if digits() == 0 {
+		return nil, p.fail()
+	}
+	if p.i < len(p.s) && p.s[p.i] == '.' {
+		p.i++
+		if digits() == 0 {
+			return nil, p.fail()
+		}
+	}
+	if p.i < len(p.s) && (p.s[p.i] == 'e' || p.s[p.i] == 'E') {
+		p.i++
+		if p.i < len(p.s) && (p.s[p.i] == '+' || p.s[p.i] == '-') {
+			p.i++
+		}
+		if digits() == 0 {
+			return nil, p.fail()
+		}
+	}
+	// Out of range, ParseFloat returns ±Inf or ±0, as JavaScript does.
+	f, _ := strconv.ParseFloat(p.s[start:p.i], 64)
+	return f, nil
+}
+
+func (p *jsJSONParser) hex4() (rune, bool) {
+	if p.i+4 > len(p.s) {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(p.s[p.i:p.i+4], 16, 32)
+	if err != nil || strings.ContainsAny(p.s[p.i:p.i+4], "+-") {
+		return 0, false
+	}
+	p.i += 4
+	return rune(n), true
+}
+
+func (p *jsJSONParser) string() (any, error) {
+	p.i++ // opening quote
+	var b strings.Builder
+	for {
+		if p.i >= len(p.s) {
+			return nil, p.fail()
+		}
+		c := p.s[p.i]
+		switch {
+		case c == '"':
+			p.i++
+			return b.String(), nil
+		case c < 0x20:
+			return nil, p.fail()
+		case c != '\\':
+			b.WriteByte(c)
+			p.i++
+			continue
+		}
+		p.i++ // backslash
+		if p.i >= len(p.s) {
+			return nil, p.fail()
+		}
+		e := p.s[p.i]
+		p.i++
+		switch e {
+		case '"', '\\', '/':
+			b.WriteByte(e)
+		case 'b':
+			b.WriteByte('\b')
+		case 'f':
+			b.WriteByte('\f')
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case 'u':
+			r, ok := p.hex4()
+			if !ok {
+				return nil, p.fail()
+			}
+			if utf16.IsSurrogate(r) && r < 0xDC00 && strings.HasPrefix(p.s[p.i:], `\u`) {
+				save := p.i
+				p.i += 2
+				if r2, ok := p.hex4(); ok && r2 >= 0xDC00 && r2 <= 0xDFFF {
+					r = utf16.DecodeRune(r, r2)
+				} else {
+					p.i = save
+				}
+			}
+			b.WriteRune(r) // a lone surrogate is written as U+FFFD
+		default:
+			return nil, p.fail()
+		}
+	}
 }
