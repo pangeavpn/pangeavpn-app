@@ -94,6 +94,11 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
   (`--host-selftest=<file>` exercises them).
 - Windows installer: native NSIS that upgrades over the Electron install
   (`npm run package:windows`); built in CI, never run on a dev machine yet.
+- macOS installer: the pkg without electron-builder (`npm run package:macos`,
+  see [Packaging](#packaging)); built, installed over Electron 0.8.2 and
+  launched in CI, ad-hoc signed only. The Developer ID and notarization
+  path has not run yet, and the release workflow still ships
+  `build-bin:mac`.
 - Linux: `apps/desktop-linux`, GTK 4 + libadwaita through gotk4. The main
   and sign-in screens, the drift map (cairo) and the header menu are built;
   `internal/gtkui/host.go` implements every `host.Host` call (tray over SNI
@@ -105,8 +110,7 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
 
 ### Not started
 
-- The macOS (SwiftUI) shell, and packaging (pkg with notarization, deb and
-  AppImage).
+- Linux packaging (deb and AppImage).
 - Linux: settings, the server picker, popovers, modals, toasts, logs and
   the remaining full screens.
 - Removing Electron from the repository.
@@ -129,11 +133,72 @@ cd daemon && go test ./desktopcore/... ./internal/clientkit/...
   26.04, Fedora 44). `--ui-preview=state=CONNECTED&platform=linux` runs the
   presenter on the mock bridge; `accent=<name>` seeds the stored accent.
 
+## Packaging
+
+Each platform's installer is built without electron-builder and upgrades
+over the Electron install in place: same names, identifiers, install
+locations, scripts and service steps, so the release pipeline, the in-app
+updater and an existing install see no difference.
+
+- **Windows:** `npm run package:windows` (scripts/package-windows.mjs,
+  apps/desktop-windows/installer/pangeavpn.nsi, checked by
+  scripts/verify-windows-package.mjs).
+- **macOS:** `npm run package:macos` (scripts/package-macos.mjs, checked by
+  scripts/verify-macos-package.mjs), on a Mac with Xcode, XcodeGen and Go.
+
+### macOS pkg
+
+`scripts/package-macos.mjs [--arch arm64|x64]` replaces `build-bin:mac`
+(scripts/build-bin/mac.mjs + electron-builder). Per arch:
+
+| electron-builder / mac.mjs | package-macos.mjs |
+| --- | --- |
+| Electron app from `npm run build` | `xcodebuild` Release of apps/desktop-macos for the arch, over the universal `libpangeacore.a`; `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` from apps/desktop/package.json (electron-builder's `CFBundleShortVersionString` / `CFBundleVersion`) |
+| daemon: `go build -tags with_utls[,naive_cgo]` | the same build, same caches, `PANGEA_REQUIRE_NAIVE` honoured |
+| `extraResources` (daemon, icns, tray templates, dock icons, PNGs) | project.yml's copy phase, then the arch's daemon at `Contents/Resources/daemon/daemon`; the verify script compares every resource with its source |
+| `mac.identity` + `hardenedRuntime` + entitlements | `codesign` inside-out, hardened runtime, apps/desktop-macos/PangeaVPN.entitlements, secure timestamp; `"Developer ID Application: $MAC_CODESIGN_IDENTITY"` or ad-hoc. Ad-hoc builds keep the hardened runtime too, so CI runs what a signed build runs |
+| PkgTarget: `pkgbuild --analyze`, component plist (`isRelocatable: false`, scripts on the bundle, `ChildBundles` dropped), `pkgbuild --identifier com.pangea.pangeavpn --install-location /Applications --version <CFBundleShortVersionString> --scripts apps/desktop/build/pkg-scripts` | the same calls and edits |
+| `productbuild --synthesize` with arch + minimum OS, `rootVolumeOnly`, `<domains>` (no anywhere / home), `productbuild --sign "Developer ID Installer: …"` | the same |
+| notarytool + stapler + `spctl --assess --type install` | the same, when `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` are set |
+| `dist/installers/PangeaVPN-<v>-arm64.pkg`, `PangeaVPN-<v>.pkg` (x64) → `dist/bin/mac/installer/<arch>/PangeaVPN-<v>-<arch>.pkg`, `dist/bin/mac/daemon/daemon-<arch>`, `dist/bin/mac/manifest.json` | the same paths, names and manifest fields |
+| pkg-scripts check, `codesign --verify --deep --strict`, app/daemon Team ID match | verify-macos-package.mjs: those, plus the PackageInfo the daemon's update check reads (one component, identifier, version, `/Applications`), non-relocatable and `upgrade-bundle`, root-owned 755 daemon in the BOM, scripts byte for byte, Distribution arch and minimum OS, Info.plist keys, URL schemes, entitlements, hardened runtime, and the daemon's own Developer ID and notarization regexes |
+
+The in-app updater downloads `PangeaVPN-<version>-<arch>.pkg`
+(`app.MacPackageAssetFor`) and the root daemon installs it only if
+`pkgutil --check-signature` shows Developer ID Installer of its own team,
+`spctl` says notarized, the pkg has one component `com.pangea.pangeavpn`,
+and its version is newer than `/Applications/PangeaVPN.app`'s
+`CFBundleShortVersionString` (daemon/internal/platform/selfupdate_darwin.go).
+A natively built pkg meets each of these only when built with
+`MAC_CODESIGN_IDENTITY` and the notary key; an ad-hoc pkg installs by hand
+but is refused by the updater, as an ad-hoc Electron pkg was.
+
+Info.plist: the native app keeps every key electron-builder wrote except
+Electron's and Chromium's own (the camera, microphone, audio capture and
+Bluetooth usage descriptions, `NSMainNibFile`, `AtomApplication`,
+`LSEnvironment`, `ElectronAsarIntegrity`). Neither app registers
+`pangeavpn://` or sets `LSUIElement`. The icon is the same file under the
+name `PangeaVPN.icns` instead of `icon.icns`. project.yml has the list.
+
+Entitlements: none. Electron's only one, `com.apple.security.cs.allow-jit`,
+was for V8; the reasons nothing else is needed (network, keychain, Apple
+Events, library validation) are in apps/desktop-macos/PangeaVPN.entitlements.
+
+CI (`package` in .github/workflows/build-desktop-macos-native.yml) builds the
+arm64 pkg ad-hoc, verifies it, installs the released Electron 0.8.2 pkg and
+then this one over it, and checks that nothing of Electron is left in the
+bundle, the staged daemon was replaced and its launchd service runs, and
+that the installed app runs `--host-selftest`.
+
 ## Open decisions
 
 - macOS minimum goes from 12 to 14 so the iOS app's `@Observable` stores
-  can be shared.
-- Installers: Windows is packaged natively (`node scripts/package-windows.mjs`,
-  apps/desktop-windows/installer/pangeavpn.nsi, checked by
-  scripts/verify-windows-package.mjs). The pkg, AppImage and deb packaging is
-  still driven by electron-builder and has to be rebuilt per platform.
+  can be shared. The native pkg's Distribution allows macOS 14 and later
+  (the app's `LSMinimumSystemVersion`), so on macOS 12 and 13 Installer
+  refuses it: a user there who updates in-app gets a failed install and
+  stays on the Electron app, and the updater offers the same release again.
+  Either keep 12 (drop `@Observable` on the Mac), or have the hub stop
+  offering native releases to macOS 12/13 before the first one ships.
+- The release workflow (build-desktop.yml) still builds the Electron pkg
+  with `build-bin:mac`; switching it to `package:macos` is the cut-over.
+- Linux: AppImage and deb packaging is still driven by electron-builder.
