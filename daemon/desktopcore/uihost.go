@@ -29,6 +29,10 @@ import (
 //	ui.event    ui.Event — input from the shell (see ui.Event for the types)
 //	ui.stop     {}  tear the presenter down
 //
+// Outside preview the presenter talks to the main-process port, which the
+// shell starts with app.ready once its HostService answers host calls (see
+// mainprocess.go); a preview never starts it.
+//
 // Events
 //
 //	ui.patch    dom.Patch — changed/new nodes in full, removed nids, and the
