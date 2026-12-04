@@ -200,20 +200,6 @@ public sealed partial class SettingsView : UserControl
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
-    /// <summary>
-    /// Run by the presenter: opening, closing and the pickers follow the
-    /// element tree (<see cref="ShowSubpane"/>), and the controls only report.
-    /// </summary>
-    public bool Driven { get; set; }
-
-    private void Local(Action action)
-    {
-        if (!Driven)
-        {
-            action();
-        }
-    }
-
     /// <summary>The picker whose pane the presenter shows (transportPane, provisioningPane, splitTunnelPane), or none.</summary>
     public void ShowSubpane(string? paneId)
     {
@@ -557,20 +543,12 @@ public sealed partial class SettingsView : UserControl
 
     private void Wire()
     {
-        SettingsOverlayCloseBtn.Click += (_, _) => Local(Close);
         foreach (var item in navItems)
         {
             item.Click += (_, _) => JumpTo(item);
         }
         SettingsPane.ViewChanged += (_, _) => SyncNav();
         SettingsPane.SizeChanged += (_, _) => SizeTail();
-        TransportPickerBtn.Click += (_, _) => Local(() => OpenSubpane(TransportPane));
-        ProvisioningPickerBtn.Click += (_, _) => Local(() => OpenSubpane(ProvisioningPane));
-        SplitTunnelPickerBtn.Click += (_, _) => Local(() => OpenSubpane(SplitTunnelPane));
-        TransportBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
-        ProvisioningBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
-        SplitTunnelBackBtn.Click += (_, _) => Local(() => CloseSubpane(true));
-        SettingsOverlay.KeyDown += OnKeyDown;
 
         DnsPresetSelect.SelectionChanged += value =>
         {
@@ -667,25 +645,6 @@ public sealed partial class SettingsView : UserControl
             }
         }
         return methods;
-    }
-
-    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        // Driven: Escape goes on to the presenter, which closes what index.ts would.
-        if (e.Key != Windows.System.VirtualKey.Escape || Driven)
-        {
-            return;
-        }
-        e.Handled = true;
-        // A picker filling the pane is a layer of its own: back out of it first.
-        if (activeSubpane is not null)
-        {
-            CloseSubpane(true);
-        }
-        else
-        {
-            Close();
-        }
     }
 
     // ── Rendering ──────────────────────────────────────────────
@@ -1081,21 +1040,6 @@ public sealed partial class SettingsView : UserControl
         UpdateLayout();
         var y = target.TransformToVisual(SettingsPaneContent).TransformPoint(default).Y;
         SettingsPane.ChangeView(null, Math.Max(0, y - JumpGutter), null, false);
-    }
-
-    /// <summary>Opens the pane on a section, as a nav click does (preview: section=appearance).</summary>
-    public void ShowSection(string section, bool animate)
-    {
-        var item = navItems.FirstOrDefault(i => string.Equals(i.Target, "Sec" + section, StringComparison.OrdinalIgnoreCase));
-        if (item is null || FindName(item.Target) is not FrameworkElement target)
-        {
-            return;
-        }
-        MarkNav(item.Target);
-        spyLockUntil = Environment.TickCount64 + 700;
-        UpdateLayout();
-        var y = target.TransformToVisual(SettingsPaneContent).TransformPoint(default).Y;
-        SettingsPane.ChangeView(null, Math.Max(0, y - JumpGutter), null, !animate);
     }
 
     private void MarkNav(string target)
