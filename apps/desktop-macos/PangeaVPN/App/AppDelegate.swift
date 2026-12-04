@@ -138,6 +138,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeContent() -> NSView {
         guard let session = self.session, let shell = self.shell else { return NSView() }
         let view = NSHostingView(rootView: RootView(session: session, shell: shell))
+        // The window's size is main's (createWindow, setWindowBounds). By
+        // default the hosting view sets the window's minimum to its own,
+        // which counts the hidden title bar's inset: 640x472, not 440.
+        view.sizingOptions = []
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 440)
         return view
     }
