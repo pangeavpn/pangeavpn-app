@@ -112,3 +112,63 @@ window.pangea button.login-button:disabled {
 window.pangea button.update-download-btn {
   margin-top: 2px;
 }
+
+/* ── The diagnostics modal ─────────────────────────────────── */
+
+/* 13px at line-height 1.5. */
+window.pangea label.diagnostics-text {
+  font-size: 13px;
+  line-height: 19.5px;
+  color: @text_secondary;
+}
+
+/* 12px 600: normal is 14px. */
+window.pangea label.diagnostics-note-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+/* 35px: a 15px line, padding 9px 12px and the border. */
+window.pangea entry.diagnostics-note {
+  min-height: 33px;
+  padding: 0 12px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-color: @bg_elevated;
+  color: @text_primary;
+  caret-color: @text_primary;
+  font-size: 13px;
+}
+
+window.pangea entry.diagnostics-note:focus-within {
+  border-color: @accent;
+  box-shadow: 0 0 0 2px @accent_glow;
+}
+
+window.pangea entry.diagnostics-note text placeholder {
+  color: #757575;
+}
+
+window.pangea .diagnostics-actions {
+  margin-top: 4px;
+}
+
+/* 15px 600: normal is 18px. */
+window.pangea label.diagnostics-result-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* 20px 700 in monospace (DejaVu Sans Mono): normal is 24px. */
+window.pangea label.diagnostics-code {
+  padding: 12px;
+  border: 1px solid @border;
+  border-radius: 12px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: 2.4px;
+}
