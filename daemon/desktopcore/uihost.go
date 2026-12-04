@@ -1,0 +1,172 @@
+package desktopcore
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge/mock"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
+)
+
+// The presenter host: a shell that draws the renderer's element tree.
+//
+// Methods
+//
+//	ui.start    {platform, preview?, storage?, osLocale?, userAgent?}
+//	            Builds the presenter and runs the renderer's startup. preview
+//	            is a preview-server query ("state=CONNECTED&servers=many"):
+//	            the presenter then talks to the Go mock bridge instead of the
+//	            main-process port, exactly as `--preview=<query>` would.
+//	            storage is the persisted localStorage. Returns the full tree
+//	            (a dom.Patch whose nodes replace anything held).
+//	ui.snapshot {}  the full tree again (e.g. after the shell lost state)
+//	ui.event    ui.Event — input from the shell (see ui.Event for the types)
+//	ui.stop     {}  tear the presenter down
+//
+// Events
+//
+//	ui.patch    dom.Patch — changed/new nodes in full, removed nids, and the
+//	            shell requests queued in that turn (ui.Req*: focus, select,
+//	            setSelectionRange, scrollTop, scrollIntoView, clipboard)
+//	ui.storage  {key, value|null} — localStorage changed; persist it
+//
+// Node identity: nid is unique for a node's lifetime; key is stable across
+// re-renders (the id, or parent key + data-key/-value/…, or parent key +
+// tag:index) for shells that diff by key.
+type uiHost struct {
+	p      *ui.Presenter
+	cancel context.CancelFunc
+}
+
+type emitStorage struct {
+	*ui.MapStorage
+	emit func(kind string, data any)
+}
+
+func (s emitStorage) SetItem(key, value string) {
+	s.MapStorage.SetItem(key, value)
+	s.emit("ui.storage", map[string]any{"key": key, "value": value})
+}
+
+func (s emitStorage) RemoveItem(key string) {
+	s.MapStorage.RemoveItem(key)
+	s.emit("ui.storage", map[string]any{"key": key, "value": nil})
+}
+
+func (c *Core) uiMethods() map[string]method {
+	return map[string]method{
+		"ui.start": func(_ context.Context, args json.RawMessage) (any, error) {
+			var a struct {
+				Platform  string            `json:"platform"`
+				Preview   *string           `json:"preview"`
+				Storage   map[string]string `json:"storage"`
+				OSLocale  string            `json:"osLocale"`
+				UserAgent string            `json:"userAgent"`
+			}
+			if err := decodeArgs(args, &a); err != nil {
+				return nil, err
+			}
+			c.stopUI()
+			bus, platform, seed := c.bus, a.Platform, a.Storage
+			var clicks []mock.LoadClick
+			if a.Preview != nil {
+				pv, err := mock.Parse(*a.Preview)
+				if err != nil {
+					return nil, err
+				}
+				bus = bridge.NewBus()
+				if err := pv.Register(bus); err != nil {
+					return nil, err
+				}
+				platform = pv.Platform
+				seed = map[string]string{}
+				for k, v := range a.Storage {
+					seed[k] = v
+				}
+				for k, v := range pv.Storage {
+					seed[k] = v
+				}
+				clicks = pv.LoadClicks
+			}
+			p, err := ui.New(ui.Options{
+				Platform:  platform,
+				Bus:       bus,
+				Storage:   emitStorage{ui.NewMapStorage(seed), c.emit},
+				OSLocale:  a.OSLocale,
+				UserAgent: a.UserAgent,
+				OnFlush:   func(patch dom.Patch) { c.emit("ui.patch", patch) },
+			})
+			if err != nil {
+				return nil, err
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			go p.Loop().Run(ctx)
+			p.Start()
+			var snap dom.Patch
+			p.Loop().Call(func() {
+				for _, lc := range clicks {
+					id := lc.ID
+					p.Loop().SetTimeout(func() {
+						if n := p.Doc().GetElementByID(id); n != nil {
+							n.Click()
+						}
+					}, float64(lc.DelayMs))
+				}
+				snap = p.Doc().Snapshot()
+			})
+			c.mu.Lock()
+			c.ui = &uiHost{p: p, cancel: cancel}
+			c.mu.Unlock()
+			return snap, nil
+		},
+		"ui.snapshot": func(context.Context, json.RawMessage) (any, error) {
+			p, err := c.presenter()
+			if err != nil {
+				return nil, err
+			}
+			var snap dom.Patch
+			p.Loop().Call(func() { snap = p.Doc().Snapshot() })
+			return snap, nil
+		},
+		"ui.event": func(_ context.Context, args json.RawMessage) (any, error) {
+			p, err := c.presenter()
+			if err != nil {
+				return nil, err
+			}
+			var ev ui.Event
+			if err := decodeArgs(args, &ev); err != nil {
+				return nil, err
+			}
+			p.Loop().Call(func() { err = p.HandleEvent(ev) })
+			if err != nil {
+				return nil, &callError{Code: CodeBadArguments, Message: err.Error()}
+			}
+			return nil, nil
+		},
+		"ui.stop": func(context.Context, json.RawMessage) (any, error) {
+			c.stopUI()
+			return nil, nil
+		},
+	}
+}
+
+func (c *Core) presenter() (*ui.Presenter, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ui == nil {
+		return nil, &callError{Code: CodeBadArguments, Message: "ui.start has not been called"}
+	}
+	return c.ui.p, nil
+}
+
+func (c *Core) stopUI() {
+	c.mu.Lock()
+	h := c.ui
+	c.ui = nil
+	c.mu.Unlock()
+	if h != nil {
+		h.cancel()
+	}
+}
