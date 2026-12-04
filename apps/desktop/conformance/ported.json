@@ -1,0 +1,19 @@
+{
+  "//": "Each Electron module whose logic now lives in daemon/desktopcore. `npm run test:conformance` runs the listed test files UNCHANGED, with the module swapped for the adapter that forwards to Go. Methods not listed under `goMethods` still run the original TypeScript. Add an entry when a module is ported; never edit the old test to make Go pass.",
+  "modules": [
+    {
+      "module": "src/main/daemonTokenPaths.ts",
+      "adapter": "adapters/daemonTokenPaths.ts",
+      "go": "daemon/desktopcore/tokenpaths.go",
+      "goMethods": ["daemonTokenCandidatePaths"],
+      "tests": ["src/main/daemonTokenPaths.test.ts"]
+    },
+    {
+      "module": "src/main/daemonClient.ts",
+      "adapter": "adapters/daemonClient.ts",
+      "go": "daemon/desktopcore/daemonclient.go",
+      "goMethods": ["getStatus", "connect", "switch", "disconnect", "ping"],
+      "tests": ["src/main/daemonClient.test.ts"]
+    }
+  ]
+}
