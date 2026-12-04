@@ -13,9 +13,11 @@ func init() {
 		// A row: the name and date, then the buttons; text-align: left.
 		Rule{Sel: ".device-item", L: Layout{Display: Flex, Align: Center, Justify: Between, Gap: 12, TextAlign: Start}},
 		Rule{Sel: ".device-info", L: Layout{Display: Flex, Column: true, Gap: 2, Grow: true}},
-		// The name ellipsises; the current device's badge is an
-		// inline-block pill after it, so the line is a row.
-		Rule{Sel: ".device-name", L: Layout{Display: Flex, Align: Center}},
+		// One nowrap line, overflow hidden, ellipsised: the name, then the
+		// current device's badge (an inline-block pill). Where they do not
+		// both fit, as in the devices modal, the line clips: the badge goes
+		// and the name ellipsises.
+		Rule{Sel: ".device-name", L: Layout{Display: Flex, Align: Center, InlineLine: true}},
 		Rule{Sel: ".device-name > span:not(.device-current-badge)", L: Layout{Ellipsis: true}},
 		Rule{Sel: ".device-current-badge", L: Layout{Upper: true, NoWrap: true}},
 		Rule{Sel: ".device-actions", L: Layout{Display: Flex, Align: Center, Gap: 6}},

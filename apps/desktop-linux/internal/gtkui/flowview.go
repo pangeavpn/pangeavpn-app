@@ -176,6 +176,10 @@ func (f *flowView) newBox(l flow.Layout) (gtk.Widgetter, container, *gtk.Grid) {
 		fb.SetMaxChildrenPerLine(64)
 		return fb, flowBoxContainer{fb}, nil
 	}
+	if l.InlineLine {
+		b := newInlineLine()
+		return b, b, nil
+	}
 	b := box(!l.IsRow(), l.Gap)
 	return b, b, nil
 }

@@ -103,6 +103,11 @@ type Layout struct {
 	// a grid column sized by its content): its text asks for its unwrapped
 	// width, as a max-content box does, rather than taking its column's.
 	FitWidth bool
+	// InlineLine is a nowrap, overflow: hidden, text-overflow: ellipsis
+	// line of inline parts (text, then inline-blocks): when they do not
+	// all fit, the line clips where it overflows, so the later parts go
+	// and the first ellipsises.
+	InlineLine bool
 }
 
 // Insets reads Inset: each side and whether it is set.
@@ -121,9 +126,10 @@ func (l Layout) Insets() (v [4]int, set [4]bool) {
 }
 
 func (l Layout) sig() string {
-	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v",
+	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v%v",
 		l.Display, l.Row, l.Column, l.Cols, l.Align, l.Justify, l.Wrap, l.Grow, l.AlignSelf != 0, l.MarginStartAuto,
-		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize, l.NoPointer)
+		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize, l.NoPointer,
+		l.InlineLine)
 }
 
 // IsRow reports children laid side by side.
@@ -195,6 +201,7 @@ func (l *Layout) merge(o Layout) {
 	l.MidY = l.MidY || o.MidY
 	l.NoPointer = l.NoPointer || o.NoPointer
 	l.FitWidth = l.FitWidth || o.FitWidth
+	l.InlineLine = l.InlineLine || o.InlineLine
 	if o.Inset != "" {
 		l.Inset = o.Inset
 	}
