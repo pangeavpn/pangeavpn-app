@@ -9,11 +9,11 @@ func TestNormalizeFrontedEndpoint(t *testing.T) {
 	for in, want := range map[string]string{
 		"Relay-A.Example.WORKERS.dev": "relay-a.example.workers.dev",
 		"  relay.example.com  ":       "relay.example.com",
-		"relay.eKample.com":           "relay.ekample.com", // Kelvin sign: JS lowercases it to k
+		"relay.e\u212aample.com":      "relay.ekample.com", // Kelvin sign: JS lowercases it to k
 		"https://relay.example.com":   "",
 		"relay":                       "",
 		"8.8.8.8":                     "",
-		"İrelay.example.com":          "", // JS lowercases İ to i + U+0307, not a bare i
+		"\u0130relay.example.com":     "", // JS lowercases İ to i + U+0307, not a bare i
 		"relay..example.com":          "",
 	} {
 		got, ok := NormalizeFrontedEndpoint(in)

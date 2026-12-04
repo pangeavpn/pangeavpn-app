@@ -25,7 +25,7 @@ func TestIsHubRealityCreds(t *testing.T) {
 		"number name":       func(m map[string]any) { m["serverName"] = 5.0 },
 		"missing name":      func(m map[string]any) { delete(m, "serverName") },
 		"fractional port":   func(m map[string]any) { m["remotePort"] = 443.5 },
-		"kelvin in shortId": func(m map[string]any) { m["shortId"] = "KK" },
+		"kelvin in shortId": func(m map[string]any) { m["shortId"] = "\u212a\u212a" },
 	} {
 		n := realityNode("192.0.2.10")
 		mutate(n)
