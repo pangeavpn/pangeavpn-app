@@ -1,0 +1,17 @@
+{
+  "module": "src/main/connectAttempt.ts",
+  "adapter": "adapters/main/connectAttempt.ts",
+  "go": "daemon/desktopcore/app/connectattempt.go",
+  "goMethods": [
+    "beginAttempt",
+    "commitAttempt",
+    "cancelAttempt",
+    "isCancelled",
+    "endAttempt",
+    "hasActiveAttempt",
+    "resetAttemptsForTest"
+  ],
+  "tests": [
+    "src/main/connectAttempt.test.ts"
+  ]
+}
