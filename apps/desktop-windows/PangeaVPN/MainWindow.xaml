@@ -186,7 +186,7 @@
                             <ScrollViewer x:Name="Logs" Padding="10" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
                                           VerticalScrollBarVisibility="Auto">
                                 <TextBlock x:Name="LogsText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.48"
-                                           LineHeight="18.1" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource LogsText}"
+                                           LineHeight="18" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource LogsText}"
                                            IsTextSelectionEnabled="True" />
                             </ScrollViewer>
                         </Border>
