@@ -18,7 +18,11 @@ public sealed record RegionRow(
     bool Current,
     bool Disabled,
     LoadInfo? Load,
-    string? EntryBadge);
+    string? EntryBadge)
+{
+    /// <summary>The flag as the presenter drew it (an &lt;svg&gt; element); wins over <see cref="Country"/>.</summary>
+    public string? FlagSvg { get; init; }
+}
 
 /// <summary>buildLoadIndicator(): a clamped, rounded percentage and its level.</summary>
 public sealed record LoadInfo(int Pct, string Level, string Label, string Title);
@@ -57,7 +61,7 @@ public sealed class RegionTile : Button
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         // .region-flag: 38x27, radius 5px, a 1px ring.
-        var flag = new VectorIcon { Flag = row.Country, Width = 38, Height = 27, HorizontalAlignment = HorizontalAlignment.Left };
+        var flag = new VectorIcon { Flag = row.FlagSvg is null ? row.Country : null, Markup = row.FlagSvg, Width = 38, Height = 27, HorizontalAlignment = HorizontalAlignment.Left };
         var flagFrame = new Border
         {
             Tag = "region-flag",
