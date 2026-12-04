@@ -1,0 +1,20 @@
+{
+  "DeviceLimitScreen": "#deviceLimitScreen",
+  "device-limit-content": ".device-limit-content",
+  "login-logo": ".login-logo",
+  "DeviceLimitTitle": "#deviceLimitTitle",
+  "DeviceLimitSubtitle": "#deviceLimitSubtitle",
+  "DeviceList": "#deviceList",
+  "device-item[0]": ".device-item[0]",
+  "device-info[0]": ".device-info[0]",
+  "device-name[0]": ".device-name[0]",
+  "device-date[0]": ".device-date[0]",
+  "device-remove-btn[0]": ".device-remove-btn[0]",
+  "device-item[1]": ".device-item[1]",
+  "device-remove-btn[1]": ".device-remove-btn[1]",
+  "device-item[2]": ".device-item[2]",
+  "device-remove-btn[2]": ".device-remove-btn[2]",
+  "device-limit-actions": ".device-limit-actions",
+  "DeviceLimitLogoutBtn": "#deviceLimitLogoutBtn",
+  "DeviceLimitMessage": "#deviceLimitMessage"
+}

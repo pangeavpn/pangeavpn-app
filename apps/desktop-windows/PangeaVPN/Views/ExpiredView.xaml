@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #expiredScreen: fixed below the 46px header on the base
+  colour (padding 4px 24px 12px, scrolling with no bar), its column centred
+  (place-items: safe center). .expired-content: at most 340px, gap 8px,
+  centred: the hourglass mark (40px, accent on accent-glow), the warning
+  kicker, the headline, the body, the date, the actions (margin-top 8px,
+  gap 7px, .btn-lg with 8px block padding) and the folded message line.
+  Names follow the element ids; the presenter fills and folds them.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.ExpiredView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    Visibility="Collapsed">
+
+    <ScrollViewer x:Name="ExpiredScreen" Margin="0,46,0,0" Padding="24,4,24,12" Background="{ThemeResource BgBase}"
+                  HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
+        <StackPanel x:Name="ExpiredContent" Tag="expired-content" Width="340" Spacing="8"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="False">
+            <Border x:Name="ExpiredMark" Tag="expired-mark" Width="40" Height="40" CornerRadius="20"
+                    HorizontalAlignment="Center" Background="{StaticResource AccentGlow}">
+                <c:VectorIcon x:Name="ExpiredMarkIcon" Width="20" Height="20" Foreground="{StaticResource Accent}" />
+            </Border>
+            <!-- .hero-kicker.expired-kicker strong: 0.66rem/700, .16em, uppercase, warning -->
+            <TextBlock x:Name="ExpiredKicker" Tag="hero-kicker" HorizontalAlignment="Center" Height="14"
+                       FontFamily="{StaticResource BodyFont}" FontSize="10.56" FontWeight="Bold"
+                       LineHeight="14" LineStackingStrategy="BlockLineHeight" />
+            <!-- .expired-headline: Sora 1.4rem/600, -.03em, line-height 1.15 -->
+            <TextBlock x:Name="ExpiredTitle" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource DisplayFont}" FontSize="22.4" FontWeight="SemiBold" CharacterSpacing="-30"
+                       LineHeight="25.76" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextPrimary}" />
+            <!-- .expired-body: 0.82rem, line-height 1.5, secondary -->
+            <TextBlock x:Name="ExpiredBody" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource BodyFont}" FontSize="13.12" LineHeight="19.68"
+                       LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+            <!-- .expired-date: 0.74rem muted -->
+            <TextBlock x:Name="ExpiredDate" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource BodyFont}" FontSize="11.84" LineHeight="16"
+                       LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
+            <StackPanel Tag="expired-actions" Margin="0,8,0,0" Spacing="7">
+                <Button x:Name="ExpiredBillingBtn" Style="{StaticResource PrimaryLgButton}" Height="38" Padding="24,0" CornerRadius="19" />
+                <Button x:Name="ExpiredRecheckBtn" Style="{StaticResource GhostButton}" Height="38" Padding="24,0" CornerRadius="19"
+                        FontSize="14.4" HorizontalAlignment="Stretch" />
+                <Button x:Name="ExpiredDisconnectBtn" Style="{StaticResource QuietLgButton}" Height="38" Padding="24,0" CornerRadius="19" />
+                <Button x:Name="ExpiredSignOutBtn" Style="{StaticResource QuietLgButton}" Height="38" Padding="24,0" CornerRadius="19" />
+            </StackPanel>
+            <!-- .expired-message.is-shown: margin-top 2px, 0.76rem, line-height 1.4, secondary -->
+            <TextBlock x:Name="ExpiredMessage" Margin="0,2,0,0" Visibility="Collapsed" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="{StaticResource BodyFont}" FontSize="12.16" LineHeight="17.02"
+                       LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

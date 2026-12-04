@@ -1,0 +1,15 @@
+{
+  "ExpiredScreen": "#expiredScreen",
+  "ExpiredContent": ".expired-content",
+  "ExpiredMark": ".expired-mark",
+  "ExpiredKicker": ".expired-kicker",
+  "ExpiredTitle": "#expiredTitle",
+  "ExpiredBody": "#expiredBody",
+  "ExpiredDate": "#expiredDate",
+  "expired-actions": ".expired-actions",
+  "ExpiredBillingBtn": "#expiredBillingBtn",
+  "ExpiredRecheckBtn": "#expiredRecheckBtn",
+  "ExpiredSignOutBtn": "#expiredSignOutBtn",
+  "MenuBtn": "#menuBtn",
+  "AppVersion": "#appVersion"
+}

@@ -126,6 +126,46 @@ public sealed class UiNode
     /// <summary>querySelector(".cls") under this node.</summary>
     public UiNode? FindClass(string cls) => Find(n => n.Has(cls));
 
+    /// <summary>
+    /// What a view drawn from this subtree depends on, as one string: tags,
+    /// classes, attributes, hidden, disabled, checked and text, in order.
+    /// Field values are left out so typing does not count as a change.
+    /// </summary>
+    public string Signature()
+    {
+        var sb = new StringBuilder();
+        Write(this, sb);
+        return sb.ToString();
+
+        static void Write(UiNode n, StringBuilder sb)
+        {
+            if (n.IsText)
+            {
+                sb.Append('"').Append(n.Text).Append('"');
+                return;
+            }
+            sb.Append('<').Append(n.Tag).Append(' ').Append(n.Key);
+            foreach (var c in n.Classes.Order())
+            {
+                sb.Append('.').Append(c);
+            }
+            foreach (var (k, v) in n.Attrs.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                sb.Append(' ').Append(k).Append('=').Append(v);
+            }
+            foreach (var (k, v) in n.Style.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                sb.Append(' ').Append(k).Append(':').Append(v);
+            }
+            sb.Append(n.Hidden ? " H" : "").Append(n.Disabled ? " D" : "").Append(n.Checked switch { true => " C", false => " c", _ => "" });
+            foreach (var c in n.Children)
+            {
+                Write(c, sb);
+            }
+            sb.Append('>');
+        }
+    }
+
     /// <summary>Every descendant element matching the predicate, in document order.</summary>
     public IEnumerable<UiNode> FindAll(Func<UiNode, bool> match)
     {

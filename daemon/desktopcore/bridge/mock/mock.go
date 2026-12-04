@@ -33,6 +33,10 @@ type Preview struct {
 	// LoadClicks are the elements the mock clicks after load: login=browser
 	// clicks browserSignInBtn 300 ms after load.
 	LoadClicks []LoadClick
+	// Pushes are what the mock's on* subscriptions deliver after load:
+	// update=available announces 0.12.0 at 400 ms, update=progress also
+	// reports a download under way at 900 ms.
+	Pushes []LoadPush
 	// Now is the clock for wireguard.lastHandshakeUnix; nil means time.Now.
 	Now func() time.Time
 
@@ -45,6 +49,13 @@ type Preview struct {
 // LoadClick is a click on the element with ID, DelayMs after the page loads.
 type LoadClick struct {
 	ID      string
+	DelayMs int
+}
+
+// LoadPush is a push on Channel with Payload, DelayMs after the page loads.
+type LoadPush struct {
+	Channel string
+	Payload json.RawMessage
 	DelayMs int
 }
 
@@ -71,6 +82,14 @@ func Parse(query string) (*Preview, error) {
 	if q.Get("login") == "browser" {
 		p.LoadClicks = append(p.LoadClicks, LoadClick{ID: "browserSignInBtn", DelayMs: 300})
 	}
+	// The JS subscriptions fire their timers when the renderer subscribes,
+	// which it does while loading.
+	if update := q.Get("update"); update != "" {
+		p.Pushes = append(p.Pushes, LoadPush{Channel: bridge.ChUpdateAvailable, Payload: json.RawMessage(`{"version":"0.12.0"}`), DelayMs: 400})
+		if update == "progress" {
+			p.Pushes = append(p.Pushes, LoadPush{Channel: bridge.ChUpdateProgress, Payload: json.RawMessage(`{"percent":42,"phase":"downloading"}`), DelayMs: 900})
+		}
+	}
 	return p, nil
 }
 
@@ -93,7 +112,7 @@ func (p *Preview) SetSub(next string) {
 }
 
 // Register installs a handler on bus for every channel preload.ts invokes.
-// Push-only channels get none: the mock never pushes.
+// Push-only channels get none: what the mock pushes is in Pushes.
 func (p *Preview) Register(bus *bridge.Bus) error {
 	for _, m := range methods {
 		if err := bus.Handle(m.Channel, p.handler(m)); err != nil {
@@ -109,7 +128,7 @@ func (p *Preview) handler(m method) bridge.Handler {
 			return p.window(m.Method, args), nil
 		}
 		p.log(m.API, m.Method, args)
-		return p.answer(ctx, m.Method)
+		return p.answer(ctx, m.Method, args)
 	}
 }
 
@@ -138,7 +157,7 @@ var errDaemonUnavailable = errors.New("daemon unavailable")
 
 // answer is the JS answers table, keyed by method name; anything unlisted
 // answers like an idle install: getters false, actions {ok:true}.
-func (p *Preview) answer(ctx context.Context, method string) (any, error) {
+func (p *Preview) answer(ctx context.Context, method string, args []json.RawMessage) (any, error) {
 	q := p.Query
 	switch method {
 	case "getStatus":
@@ -153,6 +172,10 @@ func (p *Preview) answer(ctx context.Context, method string) (any, error) {
 	case "login":
 		if q.Get("login") == "fail" {
 			return json.RawMessage(`{"authenticated":false,"user":null,"error":"INVALID_ACCOUNT_NUMBER"}`), nil
+		}
+		// ?login=limit: the account already has its maximum number of devices.
+		if q.Get("login") == "limit" {
+			return json.RawMessage(`{"authenticated":false,"user":null,"error":"DEVICE_LIMIT_REACHED"}`), nil
 		}
 		p.setAuthenticated(true)
 		return json.RawMessage(`{"authenticated":true,"user":{"email":"","name":""}}`), nil
@@ -197,6 +220,10 @@ func (p *Preview) answer(ctx context.Context, method string) (any, error) {
 		return or(q.Get("lang"), "en"), nil
 	case "getPreferredTransport":
 		return or(q.Get("transport"), "auto"), nil
+	case "listDevices":
+		return p.devices(), nil
+	case "getLogs":
+		return p.logs(args), nil
 	case "getAccountNumber":
 		if q.Get("signin") == "browser" {
 			return json.RawMessage(`{"kind":"browser"}`), nil
@@ -231,7 +258,6 @@ const hubMethodsJSON = `{"directIp":true,"reality":true,"shadowsocks":true,"fron
 var staticAnswers = map[string]string{
 	"getAppVersion":              `"0.0.0-preview"`,
 	"getConfig":                  `{"profiles":[]}`,
-	"getLogs":                    `[]`,
 	"startBrowserSignIn":         `{"ok":true,"pairingCode":"297 264"}`,
 	"getHubMethods":              hubMethodsJSON,
 	"getHubStatus":               `{"methods":` + hubMethodsJSON + `,"active":"directIp","detail":null}`,
@@ -243,9 +269,92 @@ var staticAnswers = map[string]string{
 	"getTransportRace":           `true`,
 	"getGamingMode":              `false`,
 	"getRememberedAccountNumber": `null`,
-	"listDevices":                `[]`,
 	"getIsPackaged":              `false`,
 	"getDoh":                     `true`,
+}
+
+// deviceNames are ?devices=<n>'s devices, this one first.
+var deviceNames = []string{"Swift Fox", "Calm Owl", "Iron Stag", "Pale Wren", "Bold Hawk"}
+
+type device struct {
+	ID              string `json:"id"`
+	FriendlyName    string `json:"friendlyName"`
+	CreatedAt       string `json:"createdAt"`
+	Status          string `json:"status"`
+	IsCurrentDevice bool   `json:"isCurrentDevice"`
+}
+
+// devices lists ?devices=<n> devices, added a month apart (Number(n) || 0,
+// sliced like the JS: a negative count drops that many from the end).
+func (p *Preview) devices() []device {
+	n := jsCount(p.Query.Get("devices"))
+	names := deviceNames
+	switch {
+	case n < 0:
+		names = names[:max(0, len(names)+n)]
+	case n < len(names):
+		names = names[:n]
+	}
+	out := []device{}
+	for i, name := range names {
+		out = append(out, device{
+			ID:              "dev-" + strconv.Itoa(i+1),
+			FriendlyName:    name,
+			CreatedAt:       "2026-0" + strconv.Itoa(9-i) + "-1" + strconv.Itoa(i) + "T12:00:00Z",
+			Status:          "active",
+			IsCurrentDevice: i == 0,
+		})
+	}
+	return out
+}
+
+// jsCount is Number(s || 0) truncated as slice() truncates it; NaN is 0.
+func jsCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || math.IsNaN(f) {
+		return 0
+	}
+	return int(math.Max(-1e6, math.Min(1e6, math.Trunc(f))))
+}
+
+type logEntry struct {
+	TS     int64  `json:"ts"`
+	Level  string `json:"level"`
+	Source string `json:"source"`
+	Msg    string `json:"msg"`
+}
+
+// previewLogs are ?logs=1's lines, seven seconds apart from 2026-11-06 09:41 UTC.
+var previewLogs = [][3]string{
+	{"info", "daemon", "service started (pid 4120)"},
+	{"info", "hub", "provisioned via directIp in 182ms"},
+	{"warn", "transport", "reality handshake slow (1.9s), keeping it"},
+	{"info", "wireguard", "tunnel up on utun4, mtu 1280"},
+	{"error", "dns", "resolver 10.64.0.1 timed out, retrying"},
+	{"info", "killswitch", "armed: 3 rules installed"},
+}
+
+// logs answers getLogs(since): the lines at or after since (since || 0).
+func (p *Preview) logs(args []json.RawMessage) []logEntry {
+	out := []logEntry{}
+	if p.Query.Get("logs") != "1" {
+		return out
+	}
+	var since float64
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &since)
+	}
+	base := time.Date(2026, 11, 6, 9, 41, 0, 0, time.UTC).UnixMilli()
+	for i, l := range previewLogs {
+		e := logEntry{TS: base + int64(i)*7000, Level: l[0], Source: l[1], Msg: l[2]}
+		if float64(e.TS) >= since {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 type user struct {

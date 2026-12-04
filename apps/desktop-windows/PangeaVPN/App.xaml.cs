@@ -28,31 +28,26 @@ public partial class App : Application
             core = new CoreClient(version);
             UiLog.Write("app: core loaded, opening window");
             var argv = Environment.GetCommandLineArgs();
-            var preview = Preview.FromArgs(argv);
-            // --ui-preview=<query>: the presenter on the Go mock bridge, the
-            // same query the renderer's preview server takes.
-            var uiPreview = argv.FirstOrDefault(a => a.StartsWith("--ui-preview=", StringComparison.Ordinal))?["--ui-preview=".Length..];
-            ThemeManager.Initialize(preview.Light, preview.Accent);
-            Strings.Load(core, preview.Locale);
-            Vectors.Load(core);
-            Controls.DriftMapView.Load(core);
-            window = new MainWindow(core, uiPreview is null ? preview.State : new MainViewState());
-            window.Closed += (_, _) =>
+            // --preview=<query> (or --ui-preview=<query>): the presenter on the
+            // Go mock bridge, the query the renderer's preview server takes.
+            // The host self-test runs over a preview window too.
+            var preview = PreviewQuery(argv)
+                ?? (argv.Any(a => a.StartsWith("--host-selftest=", StringComparison.Ordinal)) ? "" : null);
+            if (preview is null)
+            {
+                StartMain(argv);
+                return;
+            }
+            // The window is built in the language, theme and accent the
+            // presenter's first tree has.
+            presenter = new Shell.PresenterShell(core, Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), preview);
+            BuildWindow();
+            window!.Closed += (_, _) =>
             {
                 presenter?.Dispose();
-                host?.Dispose();
                 core.Dispose();
             };
-            if (uiPreview is not null)
-            {
-                presenter = new Shell.PresenterShell(core, window, uiPreview);
-            }
-            else if (preview.State is null)
-            {
-                // The OS surface main.ts drove through Electron (tray, hotkeys,
-                // notifications, window placement), now driven by the core.
-                host = new Shell.HostService(core, window);
-            }
+            presenter.Attach(window);
             window.Activate();
             LayoutDump.Schedule(window, Environment.GetCommandLineArgs());
             Shell.HostSelfTest.Schedule(window, core, Environment.GetCommandLineArgs());
@@ -63,6 +58,100 @@ public partial class App : Application
             UiLog.Write($"app: launch failed {ex}");
             throw;
         }
+    }
+
+    private static string? PreviewQuery(string[] argv)
+    {
+        foreach (var flag in new[] { "--preview", "--ui-preview" })
+        {
+            if (argv.FirstOrDefault(a => a == flag || a.StartsWith(flag + "=", StringComparison.Ordinal)) is { } arg)
+            {
+                return arg.Length > flag.Length ? arg[(flag.Length + 1)..] : "";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The window, in the theme, accent and language of the presenter's first tree.</summary>
+    private void BuildWindow()
+    {
+        ThemeManager.Initialize(presenter!.Light, presenter.Accent);
+        Strings.Load(core!, presenter.Lang);
+        Vectors.Load(core!);
+        Controls.DriftMapView.Load(core!);
+        window = new MainWindow();
+    }
+
+    // requestSingleInstanceLock's lock: held for the life of the process.
+    private static Mutex? instanceLock;
+
+    /// <summary>
+    /// The app: main.ts, ported into the core, runs from app.ready and
+    /// drives the OS through the host. Its createWindow is when the window
+    /// is built, in the language and theme of the presenter's first tree;
+    /// main.ts shows it (or keeps it in the tray with --hidden).
+    /// </summary>
+    private void StartMain(string[] argv)
+    {
+        instanceLock = new Mutex(true, @"Local\PangeaVPN-desktop-instance", out var first);
+        if (!first)
+        {
+            // Another instance holds the lock: it shows its window ("second-instance").
+            for (var i = 0; i < 20 && !Shell.HostService.HandOff(argv); i++)
+            {
+                Thread.Sleep(100);
+            }
+            UiLog.Write("app: another instance is running; handed off");
+            Exit();
+            return;
+        }
+        // Closing the window is main.ts's to decide; the app lives in the tray.
+        DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+        var ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        host = new Shell.HostService(core!, ui);
+        host.WindowRequested += () => OpenMainWindow(ui);
+        core!.StartEvents();
+        var execPath = Environment.ProcessPath ?? "";
+        // app.isPackaged: false for a build run from source (Debug), as
+        // `electron .` was; it picks the daemon a dev build talks to.
+#if DEBUG
+        const bool isPackaged = false;
+#else
+        const bool isPackaged = true;
+#endif
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ready = await core.CallAsync("app.ready", new
+                {
+                    argv,
+                    isPackaged,
+                    execPath,
+                    // os.release(): "10.0.26100".
+                    osRelease = $"{Environment.OSVersion.Version.Major}.{Environment.OSVersion.Version.Minor}.{Environment.OSVersion.Version.Build}",
+                });
+                UiLog.Write($"app: app.ready {ready}");
+            }
+            catch (Exception ex)
+            {
+                UiLog.Write($"app: app.ready failed {ex.Message}");
+            }
+        });
+    }
+
+    private void OpenMainWindow(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    {
+        if (window is not null)
+        {
+            return;
+        }
+        presenter = new Shell.PresenterShell(core!, ui, null);
+        BuildWindow();
+        presenter.LinkRequested += url => host?.RequestOpen(url);
+        presenter.Attach(window!);
+        host!.Attach(window!);
+        UiLog.Write("app: window created");
     }
 }
 

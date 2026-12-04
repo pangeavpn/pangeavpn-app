@@ -1,0 +1,10 @@
+{
+  "LoginContent": ".login-content",
+  "BrowserSignInPanel": "#browserSignInPanel",
+  "BrowserSignInStatus": "#browserSignInStatus",
+  "BrowserSignInPairLabel": ".login-note",
+  "BrowserSignInPairBox": "#browserSignInPairCode",
+  "BrowserSignInEnterCodeBtn": "#browserSignInEnterCodeBtn",
+  "BrowserSignInCancelBtn": "#browserSignInCancelBtn",
+  "LoginScreenMessage": "#loginScreenMessage"
+}

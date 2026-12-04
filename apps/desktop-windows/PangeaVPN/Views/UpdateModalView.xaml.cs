@@ -25,46 +25,15 @@ public sealed partial class UpdateModalView : UserControl
         AutomationProperties.SetLabeledBy(UpdateOverlay, UpdateTitle);
     }
 
-    /// <summary>The download (or install) button was pressed.</summary>
-    public event Action? DownloadRequested;
+    // Opened, closed and filled by the presenter (.update-overlay.visible).
 
-    /// <summary>Closed by the button, the backdrop or Escape: the version counts as dismissed.</summary>
-    public event Action? Dismissed;
+    /// <summary>The backdrop was clicked: a click on the overlay element itself.</summary>
+    public event Action? BackdropClicked;
 
-    /// <summary>showUpdateModal: the versions and the button's label (update.download or update.install).</summary>
-    public void Show(string current, string latest, string buttonKey = "update.download")
-    {
-        UpdateCurrentVersion.Text = string.IsNullOrEmpty(current) ? "-" : current;
-        UpdateLatestVersion.Text = latest;
-        UpdateDownloadBtn.IsEnabled = true;
-        UpdateDownloadBtn.Content = Strings.T(buttonKey);
-        UpdateMessage.Text = "";
-        Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
-    }
-
-    /// <summary>The line under the button: progress, verifying, or an error.</summary>
-    public void SetMessage(string text) => UpdateMessage.Text = text;
-
-    /// <summary>The button's state while a download runs or after it settles.</summary>
-    public void SetButton(string labelKey, bool enabled)
-    {
-        UpdateDownloadBtn.Content = Strings.T(labelKey);
-        UpdateDownloadBtn.IsEnabled = enabled;
-    }
+    /// <summary>.visible: shown as it is.</summary>
+    public void Open() => Modal.Open(this, Backdrop, ShadowNear, ShadowFar);
 
     public void Hide() => Modal.Close(this);
 
-    private void OnDownload(object sender, RoutedEventArgs e) => DownloadRequested?.Invoke();
-
-    private void OnClose(object sender, RoutedEventArgs e)
-    {
-        Hide();
-        Dismissed?.Invoke();
-    }
-
-    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e)
-    {
-        Hide();
-        Dismissed?.Invoke();
-    }
+    private void OnBackdropTapped(object sender, TappedRoutedEventArgs e) => BackdropClicked?.Invoke();
 }

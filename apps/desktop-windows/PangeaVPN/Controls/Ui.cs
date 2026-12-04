@@ -57,6 +57,23 @@ internal static class Ui
 
     private static string Lang => Strings.Locale.Split('-')[0];
 
+    /// <summary>The locale's script is cursive (Arabic, Persian): Chromium draws it without letter-spacing.</summary>
+    public static bool Cursive => Lang is "ar" or "fa";
+
+    /// <summary>Takes the letter-spacing (and the trailing space it adds) off text in a cursive locale.</summary>
+    public static void Untrack(params TextBlock[] blocks)
+    {
+        if (!Cursive)
+        {
+            return;
+        }
+        foreach (var tb in blocks)
+        {
+            tb.CharacterSpacing = 0;
+            tb.Margin = new Thickness(tb.Margin.Left, tb.Margin.Top, 0, tb.Margin.Bottom);
+        }
+    }
+
     /// <summary>CSS's ch: the advance of "0" in the text block's own font.</summary>
     public static double Ch(TextBlock like)
     {
@@ -137,9 +154,23 @@ internal static class Ui
     /// <summary>The CSS text-transform: uppercase plus letter-spacing in em, with the trailing space CSS adds.</summary>
     public static TextBlock Tracked(this TextBlock tb, double em)
     {
-        // Chromium drops letter-spacing on cursive (Arabic) script.
-        if (string.IsNullOrEmpty(tb.Text) ? Lang is "ar" or "fa" : tb.Text.Any(c => c is >= '؀' and <= 'ۿ'))
+        // Chromium drops letter-spacing on cursive (Arabic) script, all but
+        // the spaces': those runs keep it.
+        if (string.IsNullOrEmpty(tb.Text) ? Cursive : tb.Text.Any(c => c is >= '؀' and <= 'ۿ'))
         {
+            if (tb.Text.Contains(' '))
+            {
+                var spacing = (int)Math.Round(em * 1000);
+                var text = tb.Text;
+                tb.Inlines.Clear();
+                foreach (var part in System.Text.RegularExpressions.Regex.Split(text, "( +)"))
+                {
+                    if (part.Length > 0)
+                    {
+                        tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = part, CharacterSpacing = part[0] == ' ' ? spacing : 0 });
+                    }
+                }
+            }
             return tb;
         }
         tb.CharacterSpacing = (int)Math.Round(em * 1000);
