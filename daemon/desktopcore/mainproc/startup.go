@@ -28,6 +28,11 @@ type retryOptions struct {
 }
 
 func withDaemonRestartOnUnavailable[T any](m *Main, operation func(ctx context.Context) (T, error), action string, options retryOptions) (T, error) {
+	// An async function of its own in main.ts: its caller resumes a tick after it returns.
+	return awaitCall(m, func() (T, error) { return withDaemonRestart(m, operation, action, options) })
+}
+
+func withDaemonRestart[T any](m *Main, operation func(ctx context.Context) (T, error), action string, options retryOptions) (T, error) {
 	allowRestart := options.allowRestart == nil || *options.allowRestart
 	result, firstError := await(m, operation)
 	if firstError == nil {
@@ -383,7 +388,7 @@ func (m *Main) buildApplicationMenu() {
 		},
 	}
 	role := func(r string) host.MenuItem { return host.MenuItem{Role: r, Enabled: true} }
-	sep := host.MenuItem{Separator: true}
+	sep := host.MenuItem{Separator: true, Enabled: true}
 	m.host.SetApplicationMenu([]host.MenuItem{
 		{Label: "PangeaVPN", Enabled: true, Submenu: []host.MenuItem{
 			role("about"),
