@@ -25,7 +25,6 @@ status=0
 # with renderer selectors, by the preview's name.
 map_for() {
   case "$1" in
-    signin*|login*) echo login ;;
     menu*) echo menu ;;
     settings-transport*) echo settings-transport ;;
     settings-provisioning*) echo settings-provisioning ;;
@@ -39,8 +38,13 @@ map_for() {
     diagnostics-result*) echo diagnostics-result ;;
     diagnostics*) echo diagnostics ;;
     recovery*) echo recovery ;;
+    device-limit*) echo device-limit ;;
+    expired*) echo expired ;;
+    logs*) echo logs ;;
+    browser-signin*|signin-browser*) echo browser-signin ;;
     toast*) echo toast ;;
     loading*) echo loading ;;
+    signin*|login*) echo login ;;
     *) echo main ;;
   esac
 }
@@ -91,7 +95,20 @@ for c in "$@"; do
   map="$here/maps/$(map_for "$name").json"
   if [ -f "$dir/native.json" ] && [ -f "$dir/oracle.json" ] && [ -f "$map" ]; then
     echo "-- boxes ($(basename "$map"))"
-    node "$here/compare.mjs" "$dir/oracle.json" "$dir/native.json" "$map" | tee "$dir/compare.txt"
+    # The flow view dumps the elements it draws under their selectors too
+    # (#id, .class): a map name the dump lacks is looked up by its selector.
+    node -e '
+      const fs = require("fs");
+      const [m, n] = process.argv.slice(1);
+      const names = new Set(JSON.parse(fs.readFileSync(n, "utf8")).map((b) => b.name));
+      const out = {};
+      for (const [k, sel] of Object.entries(JSON.parse(fs.readFileSync(m, "utf8")))) {
+        const own = names.has(k.replace(/\[\d+\]$/, "")) || sel.startsWith("~");
+        out[own ? k : sel] = sel;
+      }
+      console.log(JSON.stringify(out, null, 1));
+    ' "$map" "$dir/native.json" > "$dir/map.json"
+    node "$here/compare.mjs" "$dir/oracle.json" "$dir/native.json" "$dir/map.json" | tee "$dir/compare.txt"
     boxes=$(tail -n1 "$dir/compare.txt")
   fi
   printf '| %s | `%s` | %s | %s |\n' "$name" "$query" "$line" "$boxes" >> "$out/summary.md"
