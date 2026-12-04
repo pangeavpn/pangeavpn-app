@@ -46,7 +46,8 @@ func winRig(t *testing.T, replies ...reply) *rig {
 	return r
 }
 
-var winDaemon = platform.JoinPath(`C:\ProgramData`, "PangeaVPN", "PangeaDaemon.exe")
+// The service path main.ts expected on Windows, wherever the test runs.
+var winDaemon = `C:\ProgramData\PangeaVPN\PangeaDaemon.exe`
 
 func regReply(imagePath string) reply {
 	return reply{prefix: "reg.exe|", status: exit(0), stdout: "\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\PangeaDaemon\r\n    ImagePath    " + imagePath + "\r\n\r\n"}
