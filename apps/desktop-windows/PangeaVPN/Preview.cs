@@ -10,6 +10,9 @@ namespace PangeaVPN;
 /// </summary>
 internal sealed record Preview(MainViewState? State, bool Light, string? Accent, string? Locale)
 {
+    /// <summary>The whole query, for the overlays' parameters (Views/OverlayPreview.cs).</summary>
+    public static IReadOnlyDictionary<string, string> Query { get; private set; } = new Dictionary<string, string>();
+
     public static Preview FromArgs(string[] args)
     {
         var arg = args.FirstOrDefault(a => a.StartsWith("--preview", StringComparison.Ordinal));
@@ -21,6 +24,7 @@ internal sealed record Preview(MainViewState? State, bool Light, string? Accent,
         var q = query.Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(kv => kv.Split('=', 2))
             .ToDictionary(kv => kv[0], kv => kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : "");
+        Query = q;
         var state = (q.GetValueOrDefault("state") ?? "disconnected").ToUpperInvariant();
         // auth=0 (mock-bridge.js) signs out, so the login screen covers the shell.
         var login = q.GetValueOrDefault("auth") == "0" || state == "LOGIN";

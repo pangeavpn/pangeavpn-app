@@ -182,6 +182,7 @@ public sealed class BoxShadow : UserControl
     public static readonly DependencyProperty SpreadProperty = Register(nameof(Spread), 0.0);
     public static readonly DependencyProperty ShadowOpacityProperty = Register(nameof(ShadowOpacity), 1.0);
     public static readonly DependencyProperty UseAccentProperty = Register(nameof(UseAccent), true);
+    public static readonly DependencyProperty AccentGlowProperty = Register(nameof(AccentGlow), false);
 
     public double OffsetY { get => (double)GetValue(OffsetYProperty); set => SetValue(OffsetYProperty, value); }
     public double Blur { get => (double)GetValue(BlurProperty); set => SetValue(BlurProperty, value); }
@@ -189,6 +190,8 @@ public sealed class BoxShadow : UserControl
     public double ShadowOpacity { get => (double)GetValue(ShadowOpacityProperty); set => SetValue(ShadowOpacityProperty, value); }
     /// <summary>The accent (rgb(var(--accent-rgb) / a)); otherwise black.</summary>
     public bool UseAccent { get => (bool)GetValue(UseAccentProperty); set => SetValue(UseAccentProperty, value); }
+    /// <summary>var(--accent-glow): the accent at 0.15, or 0.10 in the light theme, times ShadowOpacity.</summary>
+    public bool AccentGlow { get => (bool)GetValue(AccentGlowProperty); set => SetValue(AccentGlowProperty, value); }
 
     private static DependencyProperty Register(string name, object value) =>
         DependencyProperty.Register(name, value.GetType(), typeof(BoxShadow),
@@ -198,7 +201,7 @@ public sealed class BoxShadow : UserControl
     {
         var e = Extent;
         double x0 = e - Spread, y0 = e + OffsetY - Spread, x1 = w - e + Spread, y1 = h - e + OffsetY + Spread;
-        double blur = Blur, opacity = ShadowOpacity;
+        double blur = Blur, opacity = ShadowOpacity * (AccentGlow ? (ThemeManager.IsLight ? 0.10 : 0.15) : 1);
         var color = UseAccent ? ThemeManager.AccentColor : Colors.Black;
         return (x, y) => PaintLayer.Px.Of(color, opacity * PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur));
     }

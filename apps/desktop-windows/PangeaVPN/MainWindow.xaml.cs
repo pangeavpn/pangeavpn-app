@@ -79,6 +79,7 @@ public sealed partial class MainWindow : Window
         if (preview is not null)
         {
             Render(preview);
+            Views.OverlayPreview.Apply(Root);
             return;
         }
 
