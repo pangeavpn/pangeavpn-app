@@ -143,7 +143,9 @@ func iconOf(n *uitree.Node) string {
 }
 
 // flag is .region-flag: the flag's <svg> stretched over a rounded box
-// (border-radius r) with a 1px hairline ring outside it.
+// (border-radius r) with a 1px hairline ring. CSS draws the ring outside
+// the box (box-shadow 0 0 0 1px); a widget cannot paint outside itself, so
+// it is laid over the flag's edge instead, keeping the flag where CSS puts it.
 type flag struct {
 	*gtk.DrawingArea
 	markup string
@@ -158,20 +160,9 @@ func newFlag(w, h int, radius float64) *flag {
 	f.SetHAlign(gtk.AlignStart)
 	f.SetVAlign(gtk.AlignStart)
 	f.SetCanTarget(false)
-	// The ring is drawn outside the box, as box-shadow 0 0 0 1px is.
-	f.SetOverflow(gtk.OverflowVisible)
 	f.SetDrawFunc(func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		fw, fh := float64(w), float64(h)
 		c := canvas{cr}
-		ring := token("flag_ring")
-		cr.Save()
-		c.NewPath()
-		svgdraw.Trace(c, svgdraw.RoundRect(-1, -1, fw+2, fh+2, f.radius+1, f.radius+1))
-		svgdraw.Trace(c, svgdraw.RoundRect(0, 0, fw, fh, f.radius, f.radius))
-		c.SetEvenOdd(true)
-		c.SetSourceRGBA(ring.R, ring.G, ring.B, ring.A)
-		cr.Fill()
-		cr.Restore()
 		if f.ic == nil {
 			return
 		}
@@ -183,9 +174,15 @@ func newFlag(w, h int, radius float64) *flag {
 		vb := f.ic.ViewBox
 		if vb[2] > 0 && vb[3] > 0 {
 			cr.Scale(fw/vb[2], fh/vb[3])
-			f.ic.Draw(c, vb[0], vb[1], vb[2], vb[3], svgdraw.Colors{Current: [4]float64{0, 0, 0, 1}, Var: cssVar})
+			f.ic.Draw(c, 0, 0, vb[2], vb[3], svgdraw.Colors{Current: [4]float64{0, 0, 0, 1}, Var: cssVar})
 		}
 		cr.Restore()
+		ring := token("flag_ring")
+		c.NewPath()
+		svgdraw.Trace(c, svgdraw.RoundRect(0.5, 0.5, fw-1, fh-1, f.radius-0.5, f.radius-0.5))
+		c.SetSourceRGBA(ring.R, ring.G, ring.B, ring.A)
+		c.SetLineWidth(1)
+		c.Stroke()
 	})
 	return f
 }
