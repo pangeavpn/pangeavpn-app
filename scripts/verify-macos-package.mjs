@@ -462,8 +462,15 @@ function verifyDistribution(distribution, opts) {
   if (!/<options\b[^>]*\brootVolumeOnly="true"/.test(distribution)) {
     problems.push("Distribution has no rootVolumeOnly=\"true\" (electron-builder adds it so macOS 26 does not ask for app data access)");
   }
-  if (!distribution.includes('<domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true" />')) {
-    problems.push("Distribution's <domains> differs from electron-builder's (allowAnywhere/allowCurrentUserHome false, allowRootDirectory true)");
+  // productbuild writes the distribution back in its own form (attribute
+  // order, quoting, self-closing or not), so the attributes are compared.
+  const domains = distribution.match(/<domains\b([^>]*?)\/?>/);
+  const attrs = Object.fromEntries([...(domains?.[1] ?? "").matchAll(/(\w+)\s*=\s*["']([^"']*)["']/g)].map((m) => [m[1], m[2]]));
+  if (!domains || attrs.enable_anywhere !== "false" || attrs.enable_currentUserHome !== "false" || attrs.enable_localSystem !== "true") {
+    problems.push(
+      "Distribution's <domains> differs from electron-builder's (allowAnywhere/allowCurrentUserHome false, allowRootDirectory true): " +
+        (domains ? domains[0] : "no <domains> element")
+    );
   }
   if (!new RegExp(`<pkg-ref\\b[^>]*\\bid="${escapeRe(BUNDLE_ID)}"`).test(distribution)) {
     problems.push(`Distribution has no pkg-ref ${BUNDLE_ID}`);
