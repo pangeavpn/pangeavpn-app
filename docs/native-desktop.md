@@ -82,11 +82,21 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
   (`--host-selftest=<file>` exercises them).
 - Windows installer: native NSIS that upgrades over the Electron install
   (`npm run package:windows`); built in CI, never run on a dev machine yet.
+- Linux: `apps/desktop-linux`, GTK 4 + libadwaita through gotk4. The main
+  and sign-in screens, the drift map (cairo) and the header menu are built;
+  `internal/gtkui/host.go` implements every `host.Host` call (tray over SNI
+  and dbusmenu, org.freedesktop.Notifications, the GlobalShortcuts portal
+  or XGrabKey, login1 sleep, GtkFileDialog, xdg-open, X11 placement). The
+  logic is in GTK-free packages tested on any OS; the GTK code is only
+  type-checked off Linux (`go run ./tools/cgocheck ./...`) and is built,
+  smoke-run and pixel-diffed by `.github/workflows/build-desktop-linux-native.yml`.
 
 ### Not started
 
-- The macOS (SwiftUI) and Linux (GTK4) shells, and their packaging (pkg with
-  notarization, deb and AppImage).
+- The macOS (SwiftUI) shell, and packaging (pkg with notarization, deb and
+  AppImage).
+- Linux: settings, the server picker, popovers, modals, toasts, logs and
+  the remaining full screens.
 - Removing Electron from the repository.
 
 ## Building
@@ -100,7 +110,10 @@ cd daemon && go test ./desktopcore/... ./internal/clientkit/...
 - **Windows:** `dotnet build apps/desktop-windows/PangeaVPN -c Debug -p:Platform=ARM64 -r win-arm64`
   (or x64). `--preview=state=CONNECTED&theme=light` shows a fixture with no daemon.
 - **macOS:** `cd apps/desktop-macos && xcodegen && open PangeaVPNMac.xcodeproj`
-- **Linux:** `cd apps/desktop-linux && go build .` (needs `libgtk-4-dev libadwaita-1-dev`)
+- **Linux:** `cd apps/desktop-linux && go build .` (needs `libgtk-4-dev libadwaita-1-dev`
+  at GTK >= 4.22 and libadwaita >= 1.9, which gotk4 is generated from: Ubuntu
+  26.04, Fedora 44). `--ui-preview=state=CONNECTED&platform=linux` runs the
+  presenter on the mock bridge; `accent=<name>` seeds the stored accent.
 
 ## Open decisions
 
