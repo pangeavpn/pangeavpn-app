@@ -287,6 +287,68 @@
         </Setter>
     </Style>
 
+    <!--
+      .multihop-chip: a 30px pill (padding 6px 11px 6px 8px, gap 7px), a
+      border hairline on the elevated surface, 0.74rem/600 secondary text.
+      Hover lights the border and text; the chosen chip (aria-checked) has
+      an accent border on the accent glow, set by the view. The hover rule
+      is the more specific one, so it also wins on the chosen chip.
+    -->
+    <Style x:Key="MultihopChip" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource BgElevated}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextSecondary}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="CornerRadius" Value="15" />
+        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
+        <Setter Property="FontSize" Value="11.84" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter
+                        x:Name="ContentPresenter"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}"
+                        Foreground="{TemplateBinding Foreground}"
+                        VerticalContentAlignment="Center"
+                        Content="{TemplateBinding Content}"
+                        AutomationProperties.AccessibilityView="Raw">
+                        <ContentPresenter.BackgroundTransition>
+                            <BrushTransition Duration="0:0:0.14" />
+                        </ContentPresenter.BackgroundTransition>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="ContentPresenter.BorderBrush" Value="{ThemeResource TextMuted}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource TextPrimary}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="ContentPresenter.BorderBrush" Value="{ThemeResource TextMuted}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource TextPrimary}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="ContentPresenter.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </ContentPresenter>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- .btn-ghost: the quiet pill (padding 10px 14px, 0.85rem/500, a transparent 1px border). -->
     <Style x:Key="GhostButton" TargetType="Button">
         <Setter Property="Background" Value="{ThemeResource BtnGhostBg}" />

@@ -114,6 +114,19 @@ internal static partial class PreviewFixtures
         return new ServerPickerState([new PickerGroup(Strings.T(multihop ? "multihop.exitRegions" : "serverPicker.all"), rows)]);
     }
 
+    /// <summary>The entry popover with Auto chosen: the exit's region disabled, the hint naming Auto's pick.</summary>
+    public static (IReadOnlyList<EntryChip> Chips, string Hint) EntryChips(bool many)
+    {
+        var exitKey = RegionKeyOf(LastServerId);
+        var regions = Group(Servers(many).Where(s => s.Multihop));
+        var auto = regions.Where(r => r.Key != exitKey).OrderBy(r => r.Best.Load).FirstOrDefault();
+        var chips = new List<EntryChip> { new("auto", null, Strings.T("multihop.auto"), true, false) };
+        chips.AddRange(regions.Select(r => new EntryChip(r.Key, r.Country, r.Name, false, r.Key == exitKey,
+            r.Key == exitKey ? Strings.T("multihop.sameAsExit") : null)));
+        var hint = auto is null ? Strings.T("multihop.noEntries") : Strings.T("multihop.autoVia", "region", auto.Name);
+        return (chips, hint);
+    }
+
     /// <summary>?devices=n: Swift Fox (this device), Calm Owl, Iron Stag, … added a month apart.</summary>
     public static IReadOnlyList<DeviceRow> Devices(int count)
     {
