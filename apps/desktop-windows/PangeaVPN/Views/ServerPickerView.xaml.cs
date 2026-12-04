@@ -10,6 +10,8 @@ namespace PangeaVPN.Views;
 public sealed partial class ServerPickerView : UserControl
 {
     private Microsoft.UI.Xaml.Media.Animation.Storyboard? running;
+    private readonly PickerRow.Hooks hooks = new();
+    private string? rendered;
 
     public ServerPickerView()
     {
@@ -20,11 +22,24 @@ public sealed partial class ServerPickerView : UserControl
         AutomationProperties.SetName(ServerPickerOverlayList, Strings.T("serverPicker.serversAriaLabel"));
         // padding: 14px 6px 22px 18px, physical sides.
         ServerPickerOverlayGroups.Margin = Ui.Phys(18, 14, 6, 22);
-        PickerRow.Activated += (key, node) => RegionActivated?.Invoke(key, node);
+        hooks.Activated = (row, node) => RegionActivated?.Invoke(row, node);
+    }
+
+    /// <summary>
+    /// Opened, closed and redrawn by the presenter (#serverPickerOverlay.visible):
+    /// the close button and the chevrons only report.
+    /// </summary>
+    public bool Driven
+    {
+        get => hooks.Expand is not null;
+        set => hooks.Expand = value ? r => ExpandRequested?.Invoke(r) : null;
     }
 
     /// <summary>A region (and a node, when picked from its disclosure) was chosen.</summary>
-    public event Action<string, string?>? RegionActivated;
+    public event Action<RegionRow, PickerNode?>? RegionActivated;
+
+    /// <summary>A region's chevron was clicked (driven only).</summary>
+    public event Action<PickerRegion>? ExpandRequested;
 
     public event Action? Closed;
 
@@ -33,6 +48,21 @@ public sealed partial class ServerPickerView : UserControl
     /// <summary>renderRegionPicker: headings and rows, or the empty notice.</summary>
     public void Render(ServerPickerState state)
     {
+        // Rebuilt only when a row changed; a disclosure turns in place.
+        var signature = PickerFromDom.Signature(state);
+        if (signature == rendered)
+        {
+            foreach (var (key, open) in PickerFromDom.Expanded(state))
+            {
+                if (hooks.Expanders.TryGetValue(key, out var turn))
+                {
+                    turn(open);
+                }
+            }
+            return;
+        }
+        rendered = signature;
+        hooks.Expanders.Clear();
         var list = ServerPickerOverlayGroups.Children;
         list.Clear();
         if (state.Empty is { } empty)
@@ -64,7 +94,7 @@ public sealed partial class ServerPickerView : UserControl
             var box = new StackPanel { Spacing = 8, Tag = "region-group" };
             foreach (var region in group.Regions)
             {
-                box.Children.Add(PickerRow.Build(region));
+                box.Children.Add(PickerRow.Build(region, hooks));
             }
             list.Add(box);
         }
@@ -112,6 +142,10 @@ public sealed partial class ServerPickerView : UserControl
 
     private void OnClose(object sender, RoutedEventArgs e)
     {
+        if (Driven)
+        {
+            return;
+        }
         Close();
         Closed?.Invoke();
     }
