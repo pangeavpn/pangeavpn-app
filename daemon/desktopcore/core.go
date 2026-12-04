@@ -48,14 +48,18 @@ type Options struct {
 	// UserRoots overrides the PEM shared with the daemon before a connect.
 	UserRoots func() string
 	Version   string
+	// UserData overrides app.getPath("userData"), where the presenter's
+	// localStorage is kept (tests, dev). Empty means platform.DetectHost's.
+	UserData string
 }
 
 // Core is one front end's handle on the control plane. Safe for concurrent
 // use: front ends call Call from worker threads and drain NextEvent on one.
 type Core struct {
-	daemon  *DaemonClient
-	version string
-	events  chan []byte
+	daemon   *DaemonClient
+	version  string
+	userData string
+	events   chan []byte
 
 	mu          sync.Mutex
 	stopWatch   context.CancelFunc
@@ -94,9 +98,10 @@ func New(opts Options) *Core {
 			SignRequests: opts.SignDaemonRequests,
 			UserRoots:    opts.UserRoots,
 		}),
-		version: opts.Version,
-		events:  make(chan []byte, eventQueueSize),
-		bus:     bridge.NewBus(),
+		version:  opts.Version,
+		userData: opts.UserData,
+		events:   make(chan []byte, eventQueueSize),
+		bus:      bridge.NewBus(),
 	}
 	c.methodTable = c.methods()
 	for name, m := range c.uiMethods() {

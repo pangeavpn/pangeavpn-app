@@ -6,8 +6,10 @@ import (
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge/mock"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/webstorage"
 )
 
 // The presenter host: a shell that draws the renderer's element tree.
@@ -19,7 +21,9 @@ import (
 //	            is a preview-server query ("state=CONNECTED&servers=many"):
 //	            the presenter then talks to the Go mock bridge instead of the
 //	            main-process port, exactly as `--preview=<query>` would.
-//	            storage is the persisted localStorage. Returns the full tree
+//	            storage seeds localStorage; without it (and outside preview)
+//	            the core keeps localStorage itself in userData, carrying over
+//	            what the Electron app stored (see webstorage). Returns the full tree
 //	            (a dom.Patch whose nodes replace anything held).
 //	ui.snapshot {}  the full tree again (e.g. after the shell lost state)
 //	ui.event    ui.Event — input from the shell (see ui.Event for the types)
@@ -43,16 +47,35 @@ type uiHost struct {
 type emitStorage struct {
 	*ui.MapStorage
 	emit func(kind string, data any)
+	// disk, when set, persists every change (the core keeps localStorage).
+	disk *webstorage.Store
 }
 
 func (s emitStorage) SetItem(key, value string) {
 	s.MapStorage.SetItem(key, value)
+	if s.disk != nil {
+		// localStorage.setItem only throws when storage is full; a failed
+		// write costs the preference, as it did then.
+		_ = s.disk.Set(key, &value)
+	}
 	s.emit("ui.storage", map[string]any{"key": key, "value": value})
 }
 
 func (s emitStorage) RemoveItem(key string) {
 	s.MapStorage.RemoveItem(key)
+	if s.disk != nil {
+		_ = s.disk.Set(key, nil)
+	}
 	s.emit("ui.storage", map[string]any{"key": key, "value": nil})
+}
+
+// webStorage opens the localStorage file under userData.
+func (c *Core) webStorage() (*webstorage.Store, error) {
+	dir := c.userData
+	if dir == "" {
+		dir = platform.DetectHost().UserData()
+	}
+	return webstorage.Open(dir)
 }
 
 func (c *Core) uiMethods() map[string]method {
@@ -70,6 +93,7 @@ func (c *Core) uiMethods() map[string]method {
 			}
 			c.stopUI()
 			bus, platform, seed := c.bus, a.Platform, a.Storage
+			var disk *webstorage.Store
 			var clicks []mock.LoadClick
 			if a.Preview != nil {
 				pv, err := mock.Parse(*a.Preview)
@@ -89,11 +113,18 @@ func (c *Core) uiMethods() map[string]method {
 					seed[k] = v
 				}
 				clicks = pv.LoadClicks
+			} else if seed == nil {
+				store, err := c.webStorage()
+				if store == nil {
+					return nil, err
+				}
+				// An unreadable file still yields an empty store that saves.
+				disk, seed = store, store.Snapshot()
 			}
 			p, err := ui.New(ui.Options{
 				Platform:  platform,
 				Bus:       bus,
-				Storage:   emitStorage{ui.NewMapStorage(seed), c.emit},
+				Storage:   emitStorage{ui.NewMapStorage(seed), c.emit, disk},
 				OSLocale:  a.OSLocale,
 				UserAgent: a.UserAgent,
 				OnFlush:   func(patch dom.Patch) { c.emit("ui.patch", patch) },
