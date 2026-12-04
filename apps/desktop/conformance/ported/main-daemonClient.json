@@ -5,9 +5,30 @@
   "goMethods": [
     "getStatus",
     "connect",
-    "switch",
+    "pqOffer",
+    "pqFinish",
+    "pqEncapsulate",
+    "getSplitTunnel",
+    "setSplitTunnel",
+    "startSsProxy",
+    "stopSsProxy",
+    "startRealityProxy",
+    "stopRealityProxy",
     "disconnect",
-    "ping"
+    "clearTransportMemory",
+    "clearKillSwitch",
+    "selfUninstall",
+    "installUpdate",
+    "permitHosts",
+    "engageKillSwitch",
+    "switch",
+    "getLogs",
+    "getFileLogs",
+    "getCrashLog",
+    "getConfig",
+    "setConfig",
+    "ping",
+    "signedAuthorization"
   ],
   "tests": [
     "src/main/daemonClient.test.ts"
