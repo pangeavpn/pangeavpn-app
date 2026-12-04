@@ -32,6 +32,7 @@ internal sealed partial class PresenterShell
     private bool? recoveryShown;
     private bool? recoveryWorking;
     private DeviceLimitView? deviceLimit;
+    private ExpiredView? expired;
 
     private void BindOverlays(FrameworkElement root)
     {
@@ -65,6 +66,7 @@ internal sealed partial class PresenterShell
             devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
         deviceLimit = root.FindName("DeviceLimitView") as DeviceLimitView;
+        expired = root.FindName("ExpiredView") as ExpiredView;
         loading = root.FindName("LoadingView") as LoadingView;
         recovery = root.FindName("DaemonRecoveryView") as DaemonRecoveryView;
         toasts = root.FindName("ToastContainer") as ToastHost;
@@ -105,9 +107,17 @@ internal sealed partial class PresenterShell
         SyncScreens(d);
     }
 
-    // The screens that cover the window: #deviceLimitScreen[hidden].
+    // The screens that cover the window or the stage: #deviceLimitScreen[hidden], #expiredScreen[hidden].
     private void SyncScreens(UiDocument d)
     {
+        if (expired is not null && d["expiredScreen"] is { } screen)
+        {
+            expired.Visibility = screen.Hidden ? Visibility.Collapsed : Visibility.Visible;
+            if (!screen.Hidden)
+            {
+                expired.Render(screen, d);
+            }
+        }
         if (deviceLimit is not null && d["deviceLimitScreen"] is { } limit)
         {
             deviceLimit.Visibility = limit.Hidden ? Visibility.Collapsed : Visibility.Visible;

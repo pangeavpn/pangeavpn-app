@@ -147,6 +147,8 @@
             </Grid>
         </Grid>
 
+        <!-- #expiredScreen covers the stage, not the header (z-index 50). -->
+        <v:ExpiredView x:Name="ExpiredView" />
         <!-- .hero-message: fixed at left 14px, bottom 12px -->
         <TextBlock x:Name="UiMessage" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,12" MaxWidth="260"
                    FontFamily="{StaticResource BodyFont}" FontSize="10.88" Foreground="{ThemeResource TextMuted}" TextWrapping="Wrap"
