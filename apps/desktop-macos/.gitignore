@@ -1,0 +1,7 @@
+# XcodeGen output and Xcode state
+*.xcodeproj/
+Generated/
+DerivedData/
+xcuserdata/
+# Built by scripts/build-core.mjs
+Core/build/
