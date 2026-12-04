@@ -92,6 +92,12 @@ enum HostSelfTest {
         } else {
             ShellLog.write("selftest: results are not JSON")
         }
+        // Quit the way the app does, so the run shows that path finishing;
+        // the core's before-quit wait is 3s, so past 10s it is stuck.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+            ShellLog.write("selftest: quit did not finish in 10s; exiting")
+            exit(3)
+        }
         NSApp.terminate(nil)
     }
 }
