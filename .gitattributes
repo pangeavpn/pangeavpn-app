@@ -1,3 +1,12 @@
 # Shell scripts must keep LF line endings (macOS/Linux)
 *.sh text eol=lf
 apps/desktop/build/pkg-scripts/* text eol=lf
+
+# Generated from the Electron renderer and embedded by the Go core: the
+# --check exports compare them byte for byte, and go:embed takes the bytes
+# as checked out, so a CRLF checkout (Windows runners) must not change them.
+apps/desktop/src/renderer/index.html text eol=lf
+daemon/desktopcore/ui/index.html text eol=lf
+daemon/internal/clientkit/i18n/*.json text eol=lf
+daemon/internal/clientkit/vectors/vectors.json text eol=lf
+apps/desktop-linux/internal/stylesheet/*.css text eol=lf
