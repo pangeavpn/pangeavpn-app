@@ -632,7 +632,22 @@ func (n *Node) Value() string {
 		}
 		return collapseSpace(n.TextContent())
 	}
+	if n.checkable() {
+		// Value mode "default/on": the attribute, else "on".
+		if v, ok := n.GetAttribute("value"); ok {
+			return v
+		}
+		return "on"
+	}
 	return n.value
+}
+
+func (n *Node) checkable() bool {
+	if n.Tag != "input" {
+		return false
+	}
+	t := n.Type()
+	return t == "checkbox" || t == "radio"
 }
 
 // SetValue is el.value = v.
@@ -656,6 +671,10 @@ func (n *Node) SetValue(v string) {
 		}
 		return
 	case "option":
+		n.SetAttribute("value", v)
+		return
+	}
+	if n.checkable() {
 		n.SetAttribute("value", v)
 		return
 	}
