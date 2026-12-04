@@ -1,0 +1,13 @@
+{
+  "module": "src/main/diagnosticsRedact.ts",
+  "adapter": "adapters/main/diagnosticsRedact.ts",
+  "go": "daemon/desktopcore/diag/redact.go",
+  "goMethods": [
+    "isKeptIpv4",
+    "isKeptIpv6",
+    "redactDiagnostics"
+  ],
+  "tests": [
+    "src/main/diagnosticsRedact.test.ts"
+  ]
+}

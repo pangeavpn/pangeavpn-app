@@ -118,7 +118,10 @@ func TestJSStringAndCase(t *testing.T) {
 	if got := JSToLowerCase("ΟΔΟΣ İ"); got != "οδος i̇" {
 		t.Errorf("toLowerCase: %q", got)
 	}
-	if JSLength("a😀") != 3 || JSSlice("a😀b", 0, 3) != "a😀" {
+	if JSParseInt("fe80", 16) != 0xfe80 || JSParseInt("0x1fz", 16) != 31 || JSParseInt(" -12px", 10) != -12 || !math.IsNaN(JSParseInt("zz", 16)) {
+		t.Error("parseInt")
+	}
+	if JSLength("a😀") != 3|| JSSlice("a😀b", 0, 3) != "a😀" {
 		t.Error("UTF-16 length or slice")
 	}
 }

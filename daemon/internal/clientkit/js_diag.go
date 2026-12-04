@@ -202,6 +202,51 @@ func absInt(n int) int {
 	return n
 }
 
+// JSParseInt is Number.parseInt(s, radix) for radix 2..36 (0 means 10, or
+// 16 after a 0x prefix): leading whitespace and a sign are skipped, then the
+// longest run of valid digits is read; NaN when there is none.
+func JSParseInt(s string, radix int) float64 {
+	s = strings.TrimLeftFunc(s, IsJSWhitespace)
+	sign := 1.0
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		if s[0] == '-' {
+			sign = -1
+		}
+		s = s[1:]
+	}
+	stripPrefix := radix == 0 || radix == 16
+	if radix == 0 {
+		radix = 10
+	}
+	if radix < 2 || radix > 36 {
+		return math.NaN()
+	}
+	if stripPrefix && len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		s, radix = s[2:], 16
+	}
+	value, digits := 0.0, 0
+	for _, c := range s {
+		d := 99
+		switch {
+		case c >= '0' && c <= '9':
+			d = int(c - '0')
+		case c >= 'a' && c <= 'z':
+			d = int(c-'a') + 10
+		case c >= 'A' && c <= 'Z':
+			d = int(c-'A') + 10
+		}
+		if d >= radix {
+			break
+		}
+		value = value*float64(radix) + float64(d)
+		digits++
+	}
+	if digits == 0 {
+		return math.NaN()
+	}
+	return sign * value
+}
+
 // JSStringer is a value whose String() conversion only the JavaScript side
 // can perform (an object with its own toString, a Symbol). JSString returns
 // what it reports; ok false means the conversion threw.
