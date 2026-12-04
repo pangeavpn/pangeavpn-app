@@ -105,8 +105,7 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
 
 ### Not started
 
-- The macOS (SwiftUI) shell, and packaging (pkg with notarization, deb and
-  AppImage).
+- The macOS (SwiftUI) shell, and its packaging (pkg with notarization).
 - Linux: settings, the server picker, popovers, modals, toasts, logs and
   the remaining full screens.
 - Removing Electron from the repository.
@@ -133,5 +132,12 @@ cd daemon && go test ./desktopcore/... ./internal/clientkit/...
   can be shared.
 - Installers: Windows is packaged natively (`node scripts/package-windows.mjs`,
   apps/desktop-windows/installer/pangeavpn.nsi, checked by
-  scripts/verify-windows-package.mjs). The pkg, AppImage and deb packaging is
-  still driven by electron-builder and has to be rebuilt per platform.
+  scripts/verify-windows-package.mjs). Linux is packaged natively too
+  (`node scripts/package-linux.mjs --app <pangeavpn> --daemon <daemon>
+  --version <v>`): a .deb that keeps the Electron package's name and
+  /opt/PangeaVPN layout so it upgrades it in place, depending on GTK 4.22 and
+  libadwaita 1.9 instead of Electron's libraries, and an AppImage that does
+  not bundle GTK; CI builds both, installs and removes the .deb in its
+  container. Neither installs the daemon's systemd service, which
+  scripts/install-linux.sh still sets up, as with Electron. The macOS pkg is
+  still driven by electron-builder.
