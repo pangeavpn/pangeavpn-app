@@ -16,6 +16,8 @@
     "package:windows:x64": "node ./scripts/package-windows.mjs --arch x64",
     "build-bin:mac": "node ./scripts/build-bin/mac.mjs",
     "build-bin:mac:arm64": "node ./scripts/build-bin/mac.mjs --arch arm64",
+    "package:macos": "node ./scripts/package-macos.mjs",
+    "package:macos:arm64": "node ./scripts/package-macos.mjs --arch arm64",
     "build-bin:linux": "node ./scripts/build-bin/linux.mjs",
     "build-bin": "node ./scripts/build-bin/all.mjs"
   },
