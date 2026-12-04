@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  index.html's #multihopEntryPop, opened from the Entry tile: absolutely
+  placed in the hero card 6px under the tiles, inset-inline 0 20px. Padding
+  10px 12px 12px, radius 14px, the elevated surface with a border hairline
+  and a 0 14px 40px black/.45 shadow; it scrolls (padding included) past
+  its max-height. The ENTRY label, the wrapping chips (gap 6px) and the
+  mono hint line.
+-->
+<UserControl
+    x:Class="PangeaVPN.Views.MultihopPopoverView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
+    Visibility="Collapsed">
+
+    <Grid x:Name="PopHost" HorizontalAlignment="Left" VerticalAlignment="Top" UseLayoutRounding="False">
+        <c:BoxShadow x:Name="PopShadow" UseAccent="False" OffsetY="14" Blur="40" ShadowOpacity="0.45" />
+        <Border x:Name="MultihopEntryPop" CornerRadius="14" BorderThickness="1"
+                Background="{ThemeResource BgElevated}" BorderBrush="{ThemeResource Border}">
+            <ScrollViewer x:Name="PopScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Hidden">
+                <StackPanel Padding="12,10,12,12">
+                    <TextBlock x:Name="MultihopEntryLabel" Tag="multihop-entry-label" Margin="0,0,0,8"
+                               FontFamily="{StaticResource BodyFont}" FontSize="8.48" FontWeight="Bold"
+                               LineHeight="11" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
+                    <c:WrapPanel x:Name="MultihopEntryChips" Spacing="6" />
+                    <TextBlock x:Name="MultihopEntryHint" Margin="0,8,0,0" TextWrapping="Wrap"
+                               FontFamily="{StaticResource MonoFont}" FontSize="10.56"
+                               LineHeight="12" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextSecondary}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

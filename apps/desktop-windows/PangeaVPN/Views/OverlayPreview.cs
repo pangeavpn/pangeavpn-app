@@ -32,6 +32,27 @@ internal static class OverlayPreview
             }
         }
 
+        // open=multihop: the entry popover under the tiles, as a click on the Entry tile opens it.
+        if (Get("open") == "multihop" && Find<MultihopPopoverView>("MultihopPopover") is { } pop
+            && Find<FrameworkElement>("HeroCard") is { } card && Find<FrameworkElement>("RegionSlots") is { } slots)
+        {
+            var (chips, hint) = PreviewFixtures.EntryChips(many);
+            pop.Render(chips, hint);
+            void Place(object? s, RoutedEventArgs? e)
+            {
+                root.Loaded -= Place;
+                pop.Open(card, slots);
+            }
+            if (root.IsLoaded)
+            {
+                Place(null, null);
+            }
+            else
+            {
+                root.Loaded += Place;
+            }
+        }
+
         // update=available|progress: the mock announces 0.12.0 on load; macOS installs in place.
         if (Get("update") is { } update && Find<UpdateModalView>("UpdateView") is { } updateView)
         {

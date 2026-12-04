@@ -154,6 +154,7 @@
         <!-- #loginScreen covers the shell until the user is signed in. -->
         <v:LoginView x:Name="Login" Visibility="Collapsed" />
         <!-- Overlays, in the renderer's z-order. -->
+        <v:MultihopPopoverView x:Name="MultihopPopover" />
         <v:ServerPickerView x:Name="ServerPicker" />
         <v:DevicesModalView x:Name="DevicesView" />
         <v:DiagnosticsModalView x:Name="DiagnosticsView" />
