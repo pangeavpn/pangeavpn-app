@@ -62,12 +62,21 @@ func (c *Client) hubFetch(path string, options hubFetchOptions) (*hubResponse, e
 		return errors.New("Hub API timeout (path resolution)")
 	}
 	ensured := make(chan error, 1)
+	started := make(chan struct{})
 	go func() {
 		c.mu.Lock()
+		close(started)
 		err := c.ensureHub()
 		c.mu.Unlock()
 		ensured <- err
 	}()
+	// The TS evaluated ensureHub() before raceAbort looked at the signal, so
+	// it ran up to its first await even for a call already cancelled. Do the
+	// same: hand the lock over and take it back once ensureHub first yields.
+	// Otherwise a cancelled call's ensureHub would run whenever the lock
+	// next frees, possibly after the path was reset, starting a cascade the
+	// TS never did.
+	c.await(func() { <-started })
 	var err error
 	if deadline.Err() != nil {
 		err = abortErr()
