@@ -26,6 +26,11 @@ internal sealed partial class PresenterShell
     private bool? diagnosticsShown;
     private bool? devicesShown;
     private ToastHost? toasts;
+    private LoadingView? loading;
+    private DaemonRecoveryView? recovery;
+    private string? loadingState;
+    private bool? recoveryShown;
+    private bool? recoveryWorking;
 
     private void BindOverlays(FrameworkElement root)
     {
@@ -58,6 +63,8 @@ internal sealed partial class PresenterShell
             devicesView.Driven = true;
             devicesView.BackdropClicked += () => session.Click("devicesModal");
         }
+        loading = root.FindName("LoadingView") as LoadingView;
+        recovery = root.FindName("DaemonRecoveryView") as DaemonRecoveryView;
         toasts = root.FindName("ToastContainer") as ToastHost;
         if (toasts is not null)
         {
@@ -91,6 +98,53 @@ internal sealed partial class PresenterShell
         if (toasts is not null && d["toastContainer"] is { } container)
         {
             toasts.Sync(container);
+        }
+        SyncBoot(d);
+    }
+
+    // #loadingScreen until display: none (animateOut fades it first), and #daemonRecoveryScreen[hidden].
+    private void SyncBoot(UiDocument d)
+    {
+        if (loading is not null && d["loadingScreen"] is { } screen)
+        {
+            Mirror(loading, d, "loadingMessage");
+            var state = screen.Css("display") == "none" ? "gone" : screen.Css("opacity") == "0" ? "leaving" : "shown";
+            if (state != loadingState)
+            {
+                var was = loadingState;
+                loadingState = state;
+                switch (state)
+                {
+                    case "shown":
+                        loading.Show(d["loadingMessage"]?.TextContent ?? "");
+                        break;
+                    case "leaving":
+                        loading.Hide();
+                        break;
+                    case "gone" when was != "leaving":
+                        loading.Visibility = Visibility.Collapsed;
+                        break;
+                }
+            }
+        }
+        if (recovery is not null && d["daemonRecoveryScreen"] is { } rec)
+        {
+            var working = rec.Attr("data-state") == "working";
+            if (working != (recoveryWorking ?? false))
+            {
+                recoveryWorking = working;
+                recovery.SetWorking(working);
+            }
+            Mirror(recovery, d, "daemonRecoveryTitle", "daemonRecoveryDescription", "daemonRecoveryBtn", "daemonRecoveryMessage");
+            if (d["daemonRecoveryBtn"]?.FindClass("daemon-recovery-button-label") is { } label)
+            {
+                recovery.SetButtonLabel(label.TextContent);
+            }
+            Toggle(!rec.Hidden, ref recoveryShown, () => recovery.Visibility = Visibility.Visible, () =>
+            {
+                recovery.Hide();
+                recoveryWorking = null;
+            });
         }
     }
 
