@@ -100,6 +100,9 @@ func (c *Core) uiMethods() map[string]method {
 				if err != nil {
 					return nil, err
 				}
+				c.mu.Lock()
+				c.preview = true
+				c.mu.Unlock()
 				bus = bridge.NewBus()
 				if err := pv.Register(bus); err != nil {
 					return nil, err
