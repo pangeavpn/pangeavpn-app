@@ -12,6 +12,7 @@ package clientkit
 // every code point.
 
 import (
+	"math"
 	"strings"
 	"unicode"
 )
@@ -191,4 +192,151 @@ func JSToUpper(s string) string {
 		b.WriteRune(unicode.ToUpper(r))
 	}
 	return b.String()
+}
+
+// jsLowerDiff maps each code point whose toLowerCase() on its own differs
+// from unicode.ToLower to what JavaScript produces. Capital sigma is not in
+// it: its lower case depends on its neighbours (see JSToLower).
+var jsLowerDiff = map[rune]string{
+	0x0130:  "\u0069\u0307",
+	0x1C89:  "\u1c8a",
+	0xA7CB:  "\u0264",
+	0xA7CC:  "\ua7cd",
+	0xA7CE:  "\ua7cf",
+	0xA7D2:  "\ua7d3",
+	0xA7D4:  "\ua7d5",
+	0xA7DA:  "\ua7db",
+	0xA7DC:  "\u019b",
+	0x10D50: "\U00010d70",
+	0x10D51: "\U00010d71",
+	0x10D52: "\U00010d72",
+	0x10D53: "\U00010d73",
+	0x10D54: "\U00010d74",
+	0x10D55: "\U00010d75",
+	0x10D56: "\U00010d76",
+	0x10D57: "\U00010d77",
+	0x10D58: "\U00010d78",
+	0x10D59: "\U00010d79",
+	0x10D5A: "\U00010d7a",
+	0x10D5B: "\U00010d7b",
+	0x10D5C: "\U00010d7c",
+	0x10D5D: "\U00010d7d",
+	0x10D5E: "\U00010d7e",
+	0x10D5F: "\U00010d7f",
+	0x10D60: "\U00010d80",
+	0x10D61: "\U00010d81",
+	0x10D62: "\U00010d82",
+	0x10D63: "\U00010d83",
+	0x10D64: "\U00010d84",
+	0x10D65: "\U00010d85",
+	0x16EA0: "\U00016ebb",
+	0x16EA1: "\U00016ebc",
+	0x16EA2: "\U00016ebd",
+	0x16EA3: "\U00016ebe",
+	0x16EA4: "\U00016ebf",
+	0x16EA5: "\U00016ec0",
+	0x16EA6: "\U00016ec1",
+	0x16EA7: "\U00016ec2",
+	0x16EA8: "\U00016ec3",
+	0x16EA9: "\U00016ec4",
+	0x16EAA: "\U00016ec5",
+	0x16EAB: "\U00016ec6",
+	0x16EAC: "\U00016ec7",
+	0x16EAD: "\U00016ec8",
+	0x16EAE: "\U00016ec9",
+	0x16EAF: "\U00016eca",
+	0x16EB0: "\U00016ecb",
+	0x16EB1: "\U00016ecc",
+	0x16EB2: "\U00016ecd",
+	0x16EB3: "\U00016ece",
+	0x16EB4: "\U00016ecf",
+	0x16EB5: "\U00016ed0",
+	0x16EB6: "\U00016ed1",
+	0x16EB7: "\U00016ed2",
+	0x16EB8: "\U00016ed3",
+}
+
+const (
+	capitalSigma = 0x03A3
+	smallSigma   = 0x03C3
+	finalSigma   = 0x03C2
+)
+
+// JSToLower is String.prototype.toLowerCase: full Unicode case mapping,
+// including "İ" to "i" plus a combining dot and the Final_Sigma rule
+// ("ΑΣ" becomes "ας").
+func JSToLower(s string) string {
+	runes := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for i, r := range runes {
+		if r == capitalSigma {
+			if isFinalSigma(runes, i) {
+				b.WriteRune(finalSigma)
+			} else {
+				b.WriteRune(smallSigma)
+			}
+			continue
+		}
+		if mapped, ok := jsLowerDiff[r]; ok {
+			b.WriteString(mapped)
+			continue
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+// isFinalSigma is Unicode's Final_Sigma condition for runes[i]: a cased
+// letter before it and none after it, skipping case-ignorable characters
+// either way. As in ICU, a character that is both case-ignorable and cased
+// is skipped.
+func isFinalSigma(runes []rune, i int) bool {
+	before := false
+	for j := i - 1; j >= 0; j-- {
+		if isCaseIgnorable(runes[j]) {
+			continue
+		}
+		before = isCased(runes[j])
+		break
+	}
+	if !before {
+		return false
+	}
+	for k := i + 1; k < len(runes); k++ {
+		if isCaseIgnorable(runes[k]) {
+			continue
+		}
+		return !isCased(runes[k])
+	}
+	return true
+}
+
+// isCased is Unicode's Cased property.
+func isCased(r rune) bool {
+	return unicode.In(r, unicode.Lu, unicode.Ll, unicode.Lt, unicode.Other_Lowercase, unicode.Other_Uppercase)
+}
+
+// isCaseIgnorable is Unicode's Case_Ignorable property: Mn, Me, Cf, Lm, Sk,
+// and the Word_Break classes MidLetter, MidNumLet and Single_Quote.
+func isCaseIgnorable(r rune) bool {
+	switch r {
+	case 0x0027, // Single_Quote
+		0x002E, 0x2018, 0x2019, 0x2024, 0xFE52, 0xFF07, 0xFF0E, // MidNumLet
+		0x003A, 0x00B7, 0x0387, 0x055F, 0x05F4, 0x2027, 0xFE13, 0xFE55, 0xFF1A: // MidLetter
+		return true
+	}
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk)
+}
+
+// JSRound is Math.round: the nearest integer, ties toward +Infinity, keeping
+// -0 for inputs in [-0.5, -0] and passing NaN and the infinities through.
+// It rounds as V8 does, from the ceiling, which stays exact where
+// Floor(x+0.5) would not (0.49999999999999994 rounds to 0).
+func JSRound(x float64) float64 {
+	c := math.Ceil(x)
+	if c-0.5 > x {
+		c--
+	}
+	return c
 }

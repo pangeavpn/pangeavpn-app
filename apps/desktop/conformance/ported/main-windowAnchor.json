@@ -1,0 +1,17 @@
+{
+  "module": "src/main/windowAnchor.ts",
+  "adapter": "adapters/main/windowAnchor.ts",
+  "go": "daemon/internal/clientkit/view/window_anchor.go",
+  "goMethods": [
+    "hasTrayBounds",
+    "pickDisplay",
+    "panelEdge",
+    "anchorPosition",
+    "samePoint",
+    "requestedOzonePlatform",
+    "canAnchorWindow"
+  ],
+  "tests": [
+    "src/main/windowAnchor.test.ts"
+  ]
+}
