@@ -1,0 +1,14 @@
+{
+  "module": "src/shared/tectonicProfile.ts",
+  "adapter": "adapters/shared/tectonicProfile.ts",
+  "go": "daemon/internal/clientkit/profile/tectonic.go",
+  "goMethods": [
+    "splitNode",
+    "buildTectonicProfile",
+    "tectonicNodeHost",
+    "tectonicNodeHosts"
+  ],
+  "tests": [
+    "src/shared/tectonicProfile.test.ts"
+  ]
+}
