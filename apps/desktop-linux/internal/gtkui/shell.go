@@ -272,8 +272,14 @@ func (s *Shell) request(r dom.Request) {
 		if text, ok := r.Data["text"].(string); ok {
 			s.win.Clipboard().SetText(text)
 		}
-	case "scrollTop", "scrollIntoView":
-		// Nothing the main and sign-in screens scroll.
+	case "scrollTop":
+		// The main and sign-in screens do not scroll; the flow view's
+		// scrollers do.
+		top, _ := r.Data["top"].(float64)
+		s.flow.scrollTop(r.NID, top)
+	case "scrollIntoView":
+		block, _ := r.Data["block"].(string)
+		s.flow.scrollIntoView(r.NID, block)
 	}
 }
 

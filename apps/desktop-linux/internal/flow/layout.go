@@ -30,7 +30,8 @@ const (
 	Start
 	Center
 	End
-	Between // justify-content: space-between
+	Between  // justify-content: space-between
+	Baseline // align-items: baseline (a row's items on their first baseline)
 	// Fill is an explicit stretch across the parent (align-self: stretch,
 	// or width: 100% in a column that centres its items).
 	Fill
@@ -93,6 +94,15 @@ type Layout struct {
 	// from the parent's border box (CSS's padding box plus its border).
 	Abs   bool
 	Inset string
+	// MidY centres a positioned child across its parent (top: 50% with
+	// translateY(-50%)).
+	MidY bool
+	// NoPointer is pointer-events: none: presses go to what lies beneath.
+	NoPointer bool
+	// FitWidth is a shrink-to-fit box (a flex item that does not grow, or
+	// a grid column sized by its content): its text asks for its unwrapped
+	// width, as a max-content box does, rather than taking its column's.
+	FitWidth bool
 }
 
 // Insets reads Inset: each side and whether it is set.
@@ -111,9 +121,9 @@ func (l Layout) Insets() (v [4]int, set [4]bool) {
 }
 
 func (l Layout) sig() string {
-	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d",
+	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v",
 		l.Display, l.Row, l.Column, l.Cols, l.Align, l.Justify, l.Wrap, l.Grow, l.AlignSelf != 0, l.MarginStartAuto,
-		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize)
+		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize, l.NoPointer)
 }
 
 // IsRow reports children laid side by side.
@@ -182,6 +192,9 @@ func (l *Layout) merge(o Layout) {
 		l.Special = o.Special
 	}
 	l.Abs = l.Abs || o.Abs
+	l.MidY = l.MidY || o.MidY
+	l.NoPointer = l.NoPointer || o.NoPointer
+	l.FitWidth = l.FitWidth || o.FitWidth
 	if o.Inset != "" {
 		l.Inset = o.Inset
 	}
