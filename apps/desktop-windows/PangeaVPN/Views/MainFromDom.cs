@@ -50,6 +50,7 @@ internal static class MainFromDom
             Up = Text("txBytes"),
             Via = Text("factVia"),
             Regions = Regions(d["regionSlots"]),
+            MultihopSlots = d["regionSlots"]?.Has("is-multihop") == true,
             MoreCount = Text("regionMoreCount"),
             MultihopVisible = multihop is { Hidden: false },
             MultihopOn = multihop?.Attr("aria-pressed") == "true",
@@ -69,6 +70,8 @@ internal static class MainFromDom
             return [];
         }
         var rows = new List<RegionRow>();
+        // .region-slots.is-multihop .server-picker-overlay-item-load { display: none }
+        var multihop = slots.Has("is-multihop");
         foreach (var row in slots.Elements.Where(n => n.Has("region-row")))
         {
             rows.Add(new RegionRow(
@@ -78,10 +81,13 @@ internal static class MainFromDom
                 row.FindClass("region-sub")?.TextContent ?? "",
                 row.Attr("aria-current") == "true",
                 row.Disabled,
-                Load(row.FindClass("server-picker-overlay-item-load")),
+                multihop ? null : Load(row.FindClass("server-picker-overlay-item-load")),
                 row.FindClass("region-entry-badge")?.TextContent)
             {
                 FlagSvg = row.FindClass("region-flag")?.SvgMarkup,
+                Role = row.FindClass("region-role") is { Hidden: false } role ? role.TextContent : null,
+                EntrySlot = row.Has("region-entry-slot"),
+                Missing = row.Has("is-missing"),
             });
         }
         return rows;
