@@ -1,0 +1,15 @@
+{
+  "module": "src/shared/multihop.ts",
+  "adapter": "adapters/shared/multihop.ts",
+  "go": "daemon/internal/clientkit/profile/multihop.go",
+  "goMethods": [
+    "regionKeyOf",
+    "normalizeMultihopPrefs",
+    "normalizeEntryServer",
+    "entryCandidates",
+    "resolveEntry"
+  ],
+  "tests": [
+    "src/shared/multihop.test.ts"
+  ]
+}
