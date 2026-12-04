@@ -158,6 +158,20 @@ func (r *Remote) DockVisible() (ok bool) {
 	return ok
 }
 
+func (r *Remote) SetOpenAtLogin(enabled bool) error {
+	return r.ask(nil, "setOpenAtLogin", enabled)
+}
+
+func (r *Remote) OpenAtLogin() (enabled bool, err error) {
+	err = r.ask(&enabled, "openAtLogin")
+	return enabled, err
+}
+
+func (r *Remote) OpenedAtLogin() (opened bool) {
+	_ = r.ask(&opened, "openedAtLogin")
+	return opened
+}
+
 func (r *Remote) WindowPosition() (p Point) {
 	_ = r.ask(&p, "windowPosition")
 	return p

@@ -183,6 +183,15 @@ type Host interface {
 	SetDockIcon(iconPath string)
 	// DockVisible is app.dock.isVisible(); false where there is no dock.
 	DockVisible() bool
+	// SetOpenAtLogin and OpenAtLogin are the macOS login item (SMAppService
+	// .mainApp), what app.setLoginItemSettings / getLoginItemSettings
+	// reached there: platform.MacLoginService. Windows and Linux keep their
+	// login item in the core and never call them.
+	SetOpenAtLogin(enabled bool) error
+	OpenAtLogin() (bool, error)
+	// OpenedAtLogin is app.getLoginItemSettings().wasOpenedAtLogin: the
+	// launch was the login item's. macOS only (elsewhere --hidden says so).
+	OpenedAtLogin() bool
 	// SetApplicationMenu is Menu.setApplicationMenu; nil removes the menu.
 	// Item clicks arrive as "app.menu" {id}.
 	SetApplicationMenu(items []MenuItem)
