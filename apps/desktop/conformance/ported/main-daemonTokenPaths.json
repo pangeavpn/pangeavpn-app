@@ -1,0 +1,11 @@
+{
+  "module": "src/main/daemonTokenPaths.ts",
+  "adapter": "adapters/main/daemonTokenPaths.ts",
+  "go": "daemon/desktopcore/tokenpaths.go",
+  "goMethods": [
+    "daemonTokenCandidatePaths"
+  ],
+  "tests": [
+    "src/main/daemonTokenPaths.test.ts"
+  ]
+}

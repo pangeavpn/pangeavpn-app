@@ -1,6 +1,8 @@
-// npm run test:conformance — builds daemon/cmd/pangeacore-conformance and
-// runs the Electron app's own test files, unchanged, with each ported module
-// swapped for its Go-backed adapter (see ported.json and hooks.mjs).
+// npm run test:conformance [-- <module or test path>...] — builds
+// daemon/cmd/pangeacore-conformance and runs the Electron app's own test
+// files, unchanged, with each ported module swapped for its Go-backed
+// adapter (see ported/*.json and hooks.mjs). With arguments, only the
+// entries whose module or tests match one of them run.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,7 +27,17 @@ if (build.error || build.status !== 0) {
   process.exit(build.status ?? 1);
 }
 
-const { modules } = JSON.parse(fs.readFileSync(path.join(conformanceDir, "ported.json"), "utf8"));
+const portedDir = path.join(conformanceDir, "ported");
+const filters = process.argv.slice(2).map((f) => f.replaceAll("\\", "/"));
+const modules = fs
+  .readdirSync(portedDir)
+  .filter((name) => name.endsWith(".json"))
+  .map((name) => JSON.parse(fs.readFileSync(path.join(portedDir, name), "utf8")))
+  .filter((m) => filters.length === 0 || filters.some((f) => m.module.includes(f) || m.tests.some((t) => t.includes(f))));
+if (modules.length === 0) {
+  console.error(`no ported module matches ${filters.join(", ")}`);
+  process.exit(1);
+}
 const tests = [...new Set(modules.flatMap((m) => m.tests))];
 for (const m of modules) {
   console.log(`conformance: ${m.module} -> ${m.go} [${m.goMethods.join(", ")}]`);
