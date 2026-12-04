@@ -1,0 +1,12 @@
+{
+  "module": "src/main/diagnosticsUpload.ts",
+  "adapter": "adapters/main/diagnosticsUpload.ts",
+  "go": "daemon/desktopcore/diag/upload.go",
+  "goMethods": [
+    "DIAGNOSTICS_ROUTE",
+    "uploadDiagnostics"
+  ],
+  "tests": [
+    "src/main/diagnosticsUpload.test.ts"
+  ]
+}
