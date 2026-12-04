@@ -44,6 +44,7 @@ type Shell struct {
 	root    *gtk.Overlay
 	bg      *gtk.DrawingArea
 	main    *mainView
+	menu    *menuView
 	login   *loginView
 	loading *loadingView
 
@@ -77,6 +78,8 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	s.main = newMainView(s)
 	s.root.AddOverlay(s.main.root)
 	s.root.AddOverlay(s.main.message)
+	s.menu = newMenuView(s)
+	s.root.AddOverlay(s.menu.root)
 	s.login = newLoginView(s)
 	s.root.AddOverlay(s.login.root)
 	s.loading = newLoadingView()
@@ -143,6 +146,7 @@ func (s *Shell) changed(c uitree.Change) {
 	s.applyTheme(views.ThemeOf(d))
 	s.loading.update(d)
 	s.main.update(d)
+	s.menu.update(d)
 	s.login.update(d)
 	if s.painter != nil {
 		m := views.MainOf(d)
