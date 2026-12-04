@@ -47,7 +47,13 @@ for (const [name, sel] of Object.entries(map)) {
   // A block of text in the renderer is as wide as its container, a TextBlock
   // as wide as its text, so a narrower native text box is not a difference.
   const textual = (o.text !== undefined || n.w === 0) && d.w < 0;
-  const off = Math.max(...Object.entries(d).filter(([k]) => !(textual && k === "w")).map(([, v]) => Math.abs(v)));
+  // Right to left, the narrower box hugs the text's right edge instead.
+  const fromRight = textual && Math.abs(d.x + d.w) <= 0.5;
+  const off = Math.max(
+    ...Object.entries(d)
+      .filter(([k]) => !(textual && k === "w") && !(fromRight && k === "x"))
+      .map(([, v]) => Math.abs(v))
+  );
   worst = Math.max(worst, off);
   rows++;
   if (off > 0.5) {
