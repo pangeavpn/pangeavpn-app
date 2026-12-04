@@ -274,35 +274,20 @@ enum Fonts {
 
     private static var monoCache: [String: NSFont] = [:]
 
-    /// SF Mono as Chrome draws the renderer's mono stack: on the design's
-    /// 0.6em advance. The monospaced system font sizes optically, which at
-    /// the rail's 0.68rem widens it to ~0.618em, enough to truncate values
-    /// the renderer fit. So the system font with optical sizing off, or SF
-    /// Mono by family, whichever is on 0.6em; the system font if neither.
+    /// The renderer's mono stack ("SF Mono", "Cascadia Mono", ui-monospace,
+    /// monospace) as Chromium resolves it on macOS: SF Mono is not found by
+    /// name, so it falls through to the default monospace font, Menlo (0.602em
+    /// advance). The monospaced system font is SF Mono at 0.618em at every
+    /// size, which ran rail values wide enough to truncate early. Menlo's
+    /// faces are Regular and Bold; CSS weight matching takes Bold from 600.
     static func monoNS(_ size: Double, _ weight: NSFont.Weight = .regular) -> NSFont {
         let key = "\(size)@\(weight.rawValue)"
         if let cached = monoCache[key] { return cached }
-        let system = NSFont.monospacedSystemFont(ofSize: size, weight: weight)
-        let opticalSize = NSFontDescriptor.AttributeName(rawValue: "NSCTFontOpticalSizeAttribute")
-        let candidates: [(String, NSFont?)] = [
-            ("optical-size none", NSFont(descriptor: system.fontDescriptor.addingAttributes([opticalSize: "none"]), size: size)),
-            ("SF Mono", NSFont(descriptor: NSFontDescriptor(fontAttributes: [
-                .family: "SF Mono",
-                .traits: [NSFontDescriptor.TraitKey.weight: weight.rawValue],
-            ]), size: size)),
-        ]
-        var chosen = system
-        var how = "system"
-        for (name, font) in candidates {
-            if let font, font.fontDescriptor.symbolicTraits.contains(.monoSpace), abs(zeroAdvance(font) / size - 0.6) < 0.004 {
-                chosen = font
-                how = name
-                break
-            }
-        }
-        ShellLog.write("fonts: mono \(key) \(how) (\(chosen.fontName), 0 advances \(String(format: "%.4f", zeroAdvance(chosen) / size))em; system \(String(format: "%.4f", zeroAdvance(system) / size))em)")
-        monoCache[key] = chosen
-        return chosen
+        let name = weight.rawValue >= NSFont.Weight.semibold.rawValue ? "Menlo-Bold" : "Menlo-Regular"
+        let font = NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: weight)
+        ShellLog.write("fonts: mono \(key) \(font.fontName), 0 advances \(String(format: "%.4f", zeroAdvance(font) / size))em")
+        monoCache[key] = font
+        return font
     }
 
     private static func zeroAdvance(_ font: NSFont) -> Double {
@@ -310,10 +295,6 @@ enum Fonts {
         var glyph = CGGlyph()
         CTFontGetGlyphsForCharacters(font as CTFont, &chars, &glyph, 1)
         return CTFontGetAdvancesForGlyphs(font as CTFont, .horizontal, &glyph, nil, 1)
-    }
-
-    static func mono(_ size: Double, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
     }
 
     /// rem in px.
