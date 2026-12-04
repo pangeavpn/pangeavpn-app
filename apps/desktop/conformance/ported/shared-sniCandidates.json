@@ -1,0 +1,9 @@
+{
+  "module": "src/shared/sniCandidates.ts",
+  "adapter": "adapters/shared/sniCandidates.ts",
+  "go": "daemon/internal/clientkit/hub/snicandidates.go",
+  "goMethods": [
+    "SNI_PROBE_CANDIDATES"
+  ],
+  "tests": []
+}

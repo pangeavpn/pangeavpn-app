@@ -1,0 +1,18 @@
+{
+  "module": "src/shared/hubShadowsocksCreds.ts",
+  "adapter": "adapters/shared/hubShadowsocksCreds.ts",
+  "go": "daemon/internal/clientkit/hub/shadowsocks.go",
+  "goMethods": [
+    "DEFAULT_HUB_SHADOWSOCKS",
+    "isHubShadowsocksCreds",
+    "sameHubShadowsocks",
+    "mergeAdvertisedCreds",
+    "promoteCreds",
+    "firstWorkingCreds",
+    "restoreCachedCreds",
+    "seedCachedCreds"
+  ],
+  "tests": [
+    "src/shared/hubShadowsocksCreds.test.ts"
+  ]
+}

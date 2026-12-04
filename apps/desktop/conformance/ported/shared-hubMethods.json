@@ -1,0 +1,18 @@
+{
+  "module": "src/shared/hubMethods.ts",
+  "adapter": "adapters/shared/hubMethods.ts",
+  "go": "daemon/internal/clientkit/hub/methods.go",
+  "goMethods": [
+    "HUB_METHOD_ORDER",
+    "DEFAULT_HUB_METHODS",
+    "HUB_METHODS_REV",
+    "isHubMethod",
+    "enabledHubMethods",
+    "applyHubMethod",
+    "normalizeHubMethods",
+    "persistableHubMethods"
+  ],
+  "tests": [
+    "src/shared/hubMethods.test.ts"
+  ]
+}
