@@ -108,6 +108,10 @@ type Layout struct {
 	// all fit, the line clips where it overflows, so the later parts go
 	// and the first ellipsises.
 	InlineLine bool
+	// HiddenHeight: the rule's display beats the [hidden] attribute (the
+	// user-agent's display: none loses to an author rule), so a hidden
+	// element still lays out, empty: a box this tall, its margins.
+	HiddenHeight int
 }
 
 // Insets reads Inset: each side and whether it is set.
@@ -126,10 +130,10 @@ func (l Layout) Insets() (v [4]int, set [4]bool) {
 }
 
 func (l Layout) sig() string {
-	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v%v",
+	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v%v%d",
 		l.Display, l.Row, l.Column, l.Cols, l.Align, l.Justify, l.Wrap, l.Grow, l.AlignSelf != 0, l.MarginStartAuto,
 		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize, l.NoPointer,
-		l.InlineLine)
+		l.InlineLine, l.HiddenHeight)
 }
 
 // IsRow reports children laid side by side.
@@ -202,6 +206,9 @@ func (l *Layout) merge(o Layout) {
 	l.NoPointer = l.NoPointer || o.NoPointer
 	l.FitWidth = l.FitWidth || o.FitWidth
 	l.InlineLine = l.InlineLine || o.InlineLine
+	if o.HiddenHeight != 0 {
+		l.HiddenHeight = o.HiddenHeight
+	}
 	if o.Inset != "" {
 		l.Inset = o.Inset
 	}

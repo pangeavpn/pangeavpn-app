@@ -101,7 +101,9 @@ func init() {
 		// An empty 7px dot.
 		Rule{Sel: ".hub-active-dot", L: Layout{Special: "box", Width: 7, Height: 7}},
 		Rule{Sel: ".hub-badge", L: Layout{Upper: true}},
-		Rule{Sel: ".hub-test-result", L: Layout{Display: Block}},
+		// display: block beats [hidden]: with no result yet it is an empty
+		// block, its 4px margin-top all that shows.
+		Rule{Sel: ".hub-test-result", L: Layout{Display: Block, HiddenHeight: 4}},
 
 		// ── Split tunnelling ──
 		// flex-wrap: wrap; the button follows the text when it shows.
