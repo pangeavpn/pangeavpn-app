@@ -19,7 +19,6 @@ import (
 // front ends localise from the code.
 const (
 	CodeUnknownMethod     = "unknown_method"
-	CodeNotPorted         = "not_ported"
 	CodeBadArguments      = "bad_arguments"
 	CodeDaemonUnavailable = "daemon_unavailable"
 	CodeDaemonAuth        = "daemon_auth"
@@ -201,9 +200,6 @@ func (c *Core) Call(name string, args []byte) []byte {
 	}
 	m, ok := c.methodTable[name]
 	if !ok {
-		if source, planned := plannedMethods[name]; planned {
-			return encodeReply(nil, &callError{Code: CodeNotPorted, Message: name + " is not ported yet (from " + source + ")"})
-		}
 		return encodeReply(nil, &callError{Code: CodeUnknownMethod, Message: name})
 	}
 	if len(args) == 0 {
