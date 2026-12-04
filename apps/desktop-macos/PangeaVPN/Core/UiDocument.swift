@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// One element or text node of the presenter's tree (desktopcore/ui), as
 /// dom.NodeJSON sends it. Text nodes have tag "#text".
@@ -172,6 +173,12 @@ struct UiChange {
 
 /// The shell's copy of the presenter's element tree. Snapshots replace it;
 /// patches carry changed nodes in full and the nids that left.
+///
+/// Observable: a view that reads the tree in its body redraws on every
+/// patch. Views take the document as an input, and SwiftUI compares a
+/// class input by identity, which never changes, so without this only the
+/// root view redrew and the screens stayed as first drawn.
+@Observable
 final class UiDocument {
     private var nodes: [Int64: UiNode] = [:]
     private var parents: [Int64: Int64] = [:]
