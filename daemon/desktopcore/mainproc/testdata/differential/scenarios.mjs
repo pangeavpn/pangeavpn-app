@@ -389,7 +389,7 @@ export const scenarios = [
       invoke("app:sendDiagnostics", "it broke"),
       invoke("app:sendDiagnostics", 7),
       invoke("app:openLogsFolder"),
-      invoke("app:openExternal", "https://pangeavpn.com/help"),
+      invoke("app:openExternal", "https://pangeavpn.org/help"),
       invoke("app:openExternal", "javascript:alert(1)")
     ]
   },
@@ -432,6 +432,40 @@ export const scenarios = [
     name: "split tunnel browse picks a file",
     rules: { "host.showOpenDialog": [{ value: { canceled: false, filePaths: ["C:\\Apps\\tool.exe"] } }] },
     steps: [invoke("splitTunnel:browseApp")]
+  },
+  {
+    name: "split tunnel writes queue",
+    rules: {
+      "daemon.setSplitTunnel": [
+        { value: { ok: true, config: { ...SPLIT, enabled: true, apps: ["C:\\Apps\\a.exe"] } } },
+        { error: { name: "DaemonHttpError", status: 400, body: '{"error":"invalid","invalid":[{"field":"apps","index":0,"code":"notFound"}]}' } },
+        { value: null }
+      ]
+    },
+    steps: [
+      {
+        parallel: [
+          invoke("settings:setSplitTunnelApp", "C:\\Apps\\a.exe", true),
+          invoke("settings:setSplitTunnelApp", "C:\\Apps\\b.exe", true),
+          invoke("settings:setSplitTunnelEnabled", true)
+        ]
+      },
+      invoke("settings:setSplitTunnelCidrs", "10.0.0.0/8")
+    ]
+  },
+  {
+    name: "settings writes queue",
+    steps: [
+      {
+        parallel: [
+          invoke("settings:setNotifications", false),
+          invoke("settings:setLocale", "ja"),
+          invoke("pangea:setAllowLan", false),
+          invoke("settings:setMultihop", { enabled: true, entryServerId: "s1" })
+        ]
+      },
+      { advance: 100 }
+    ]
   },
   {
     name: "servers and devices",
