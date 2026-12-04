@@ -184,7 +184,9 @@ struct SettingsPane: View {
                 }
                 .padding(EdgeInsets(top: 14, leading: 18, bottom: 24, trailing: 18))
             }
-            .scrollIndicators(.automatic)
+            // AppKit's legacy scroller takes width from the cards; the
+            // renderer's pane showed no bar beside them.
+            .scrollIndicators(.hidden)
             .onChange(of: scroll.serial) { _, _ in
                 if scroll.toTop {
                     if scroll.container == pane.id {
@@ -230,6 +232,11 @@ struct SettingsBlock: View {
                 .background(RoundedRectangle(cornerRadius: 14).fill(p.bgSurface.color))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.borderSubtle.color, lineWidth: 1))
             )
+        }
+        // The account bar's subscription link: a row, label and renewal
+        // spread apart with the external-link icon after them.
+        if n.has("settings-action") {
+            return AnyView(SettingsAction(node: n))
         }
         if n.has("settings-section-title") {
             return AnyView(CSSText(n.textContent, Fonts.bodyNS(14.72, .semibold), p.textPrimary.color, tracking: -0.147)
