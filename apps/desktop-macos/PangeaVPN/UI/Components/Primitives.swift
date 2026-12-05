@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Text set the way a CSS rule sets it: one font, a colour, letter-spacing
 /// (which also follows the last letter, as CSS's does), an optional
-/// line-height (the extra split above and below each line, as CSS's
+/// line-height (the extra split above and below each line, as Blink's
 /// half-leading), and text-transform: uppercase.
 struct CSSText: View {
     let text: String
@@ -38,6 +38,10 @@ struct CSSText: View {
     var body: some View {
         let target = lineHeight ?? natural
         let extra = max(0, target - natural)
+        // Blink floors the half-leading above a line's glyphs and gives the
+        // rest below; split evenly, a 1.92px leading put the settings
+        // description a pixel low.
+        let above = (extra / 2).rounded(.down)
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
             .tracking(tracking)
@@ -46,7 +50,8 @@ struct CSSText: View {
             .lineLimit(lines)
             .multilineTextAlignment(align)
             .lineSpacing(extra)
-            .padding(.vertical, extra / 2)
+            .padding(.top, above)
+            .padding(.bottom, extra - above)
             .fixedSize(horizontal: false, vertical: true)
             // A line box tighter than the font's natural height: CSS
             // centres the glyphs in it (negative half-leading); SwiftUI
