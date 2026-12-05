@@ -77,6 +77,14 @@ func updateEntryPop(s *Shell, slot *gtk.Box, d *uitree.Document) {
 		if fw := s.flow.nodes[n.NID]; fw != nil {
 			if sw, ok := fw.outer.(*gtk.ScrolledWindow); ok {
 				sw.SetMaxContentHeight(max(120, int(math.Round(ch-top-12))))
+				// The overlay sizes the pop at its natural width and takes
+				// that width's height: propagated, the chips' one-line
+				// width, which cut the pop off below its first row of chips.
+				// Its natural width is its real one.
+				sw.SetPropagateNaturalWidth(false)
+				if sw.MinContentWidth() != width {
+					sw.SetMinContentWidth(width)
+				}
 			}
 		}
 	}
