@@ -41,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shell = PresenterShell(session: session)
         self.shell = shell
         MainMenu.install(core: core, hide: { [weak self] in self?.hideFromMenu() })
+        if launch.preview != nil {
+            Fonts.logLineMetrics()
+        }
 
         if launch.preview == nil {
             let host = HostService(core: core) { [weak self] in

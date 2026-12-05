@@ -290,6 +290,25 @@ enum Fonts {
         return font
     }
 
+    /// Logs, for the preview's parity runs, each body size's metrics as
+    /// AppKit and CoreText give them, the line cssNormalLineHeight makes of
+    /// them, and the height Text sets a line at: what Chromium's
+    /// line-height: normal is made from has to be read off these.
+    static func logLineMetrics() {
+        let sizes: [Double] = [8.48, 9.28, 10.56, 11.2, 11.52, 12, 12.48, 12.8, 13.12, 13.6, 14.08, 14.4, 14.72, 15.2, 17.6]
+        for weight in [NSFont.Weight.regular, .semibold, .bold] {
+            for size in sizes {
+                let f = bodyNS(size, weight)
+                let ct = f as CTFont
+                let text = NSHostingView(rootView: Text("Hg").font(Font(ct)).fixedSize())
+                ShellLog.write(String(format: "fonts: line %.2f@%.2f ns %.3f/%.3f/%.3f ct %.3f/%.3f/%.3f css %.0f text %.2f",
+                                      size, weight.rawValue, f.ascender, -f.descender, f.leading,
+                                      CTFontGetAscent(ct), CTFontGetDescent(ct), CTFontGetLeading(ct),
+                                      cssNormalLineHeight(f), text.fittingSize.height))
+            }
+        }
+    }
+
     private static func zeroAdvance(_ font: NSFont) -> Double {
         var chars: [UniChar] = [0x30]
         var glyph = CGGlyph()
