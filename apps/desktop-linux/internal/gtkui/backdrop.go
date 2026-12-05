@@ -3,6 +3,8 @@
 package gtkui
 
 import (
+	"log"
+
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/graphene"
@@ -24,6 +26,9 @@ type backdrop struct {
 	z int
 	// retry is set while a capture waits for the window to be drawn.
 	retry bool
+	// tries counts captures in a row that found nothing drawn.
+	tries  int
+	gaveUp bool
 }
 
 func newBackdrop() *backdrop {
@@ -72,15 +77,20 @@ func (s *Shell) applyBackdropBlur() {
 	tex := s.blurredUnder(z, radius)
 	if tex == nil {
 		// Not drawn yet: try again once it has been.
-		if !b.retry {
+		if !b.retry && b.tries < 50 {
 			b.retry = true
+			b.tries++
 			coreglib.IdleAdd(func() {
 				b.retry = false
 				s.applyBackdropBlur()
 			})
+		} else if b.tries >= 50 && !b.gaveUp {
+			b.gaveUp = true
+			log.Printf("ui: backdrop: no capture after %d tries", b.tries)
 		}
 		return
 	}
+	b.tries = 0
 	b.pic.SetPaintable(gdk.BaseTexture(tex))
 	if b.z == 0 {
 		b.pic.SetVisible(true)
@@ -146,19 +156,37 @@ func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
 			set(gtk.BaseWidget(l.w), 0)
 		}
 	}
-	img := gtk.NewWidgetPaintable(s.root).CurrentImage()
+	// The root drawn now, by its parent, as it would be in a frame: a
+	// WidgetPaintable gives only the node of the last frame drawn, which a
+	// patch has just thrown away.
+	var sharp gsk.RenderNoder
+	parent := s.root.Parent()
+	if parent != nil {
+		snap := gtk.NewSnapshot()
+		gtk.BaseWidget(parent).SnapshotChild(s.root, snap)
+		sharp = snap.ToNode()
+	}
 	for _, r := range restore {
 		r.w.SetOpacity(r.o)
 	}
-	fw, fh := float64(w), float64(h)
+	if sharp == nil {
+		return nil
+	}
+	// Where the root is in its parent's coordinates, which the node is in.
+	rect, ok := s.root.ComputeBounds(parent)
+	if !ok {
+		return nil
+	}
 	snap := gtk.NewSnapshot()
-	img.Snapshot(snap, fw, fh)
+	snap.PushClip(rect)
+	snap.AppendNode(sharp)
 	snap.PushBlur(float64(2 * radius))
-	img.Snapshot(snap, fw, fh)
+	snap.AppendNode(sharp)
+	snap.Pop()
 	snap.Pop()
 	node := snap.ToNode()
 	if node == nil {
 		return nil
 	}
-	return gsk.BaseRenderer(r).RenderTexture(node, graphene.RectAlloc().Init(0, 0, float32(w), float32(h)))
+	return gsk.BaseRenderer(r).RenderTexture(node, rect)
 }
