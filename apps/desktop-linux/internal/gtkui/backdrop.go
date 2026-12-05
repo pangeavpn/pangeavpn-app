@@ -218,16 +218,18 @@ func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
 		s.backdrop.why = "no bounds for the root"
 		return nil
 	}
+	// The render's viewport is the root's rect: it clips the blur's spread.
 	snap := gtk.NewSnapshot()
-	snap.PushClip(rect)
 	snap.AppendNode(sharp)
 	snap.PushBlur(float64(2 * radius))
 	snap.AppendNode(sharp)
 	snap.Pop()
-	snap.Pop()
 	node := snap.ToNode()
 	if node == nil {
-		s.backdrop.why = "the blur drew nothing"
+		sb := gsk.BaseRenderNode(sharp).Bounds()
+		s.backdrop.why = fmt.Sprintf("the blur drew nothing (root %v,%v %vx%v; node %v at %v,%v %vx%v)",
+			rect.X(), rect.Y(), rect.Width(), rect.Height(),
+			gsk.BaseRenderNode(sharp).NodeType(), sb.X(), sb.Y(), sb.Width(), sb.Height())
 		return nil
 	}
 	tex := gsk.BaseRenderer(r).RenderTexture(node, rect)
