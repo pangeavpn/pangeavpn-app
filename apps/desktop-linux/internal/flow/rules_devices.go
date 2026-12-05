@@ -21,6 +21,11 @@ func init() {
 		Rule{Sel: ".device-name > span:not(.device-current-badge)", L: Layout{Ellipsis: true}},
 		Rule{Sel: ".device-current-badge", L: Layout{Upper: true, NoWrap: true}},
 		Rule{Sel: ".device-actions", L: Layout{Display: Flex, Align: Center, Gap: 6}},
+		// flex-shrink: 0: the buttons keep their one line, and the name
+		// gives way (min-width: 0) rather than they wrap.
+		Rule{Sel: ".device-rename-btn", L: Layout{NoWrap: true}},
+		Rule{Sel: ".device-rename-save-btn", L: Layout{NoWrap: true}},
+		Rule{Sel: ".device-remove-btn", L: Layout{NoWrap: true}},
 		Rule{Sel: ".devices-modal-message", L: Layout{Keep: true}},
 	)
 }
