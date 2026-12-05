@@ -339,8 +339,10 @@ struct LoginSubtitle: View {
         let p = look.p
         let nsFont = Fonts.bodyNS(13.12)
         let font = Font(nsFont as CTFont)
-        // line-height 1.45 over the line Text sets (half the extra above
-        // and below, as CSS's half-leading).
+        // line-height 1.45 over the line Text sets, half the extra above
+        // and below as CSS's half-leading. Text with a link run sets each
+        // line a pixel taller than plain Text does (20px strides for 19.02,
+        // and the first line a pixel low, as measured in CI): take it off.
         let extra = max(0, 13.12 * 1.45 - cssNormalLineHeight(nsFont))
         let link = node.findTag("a")
         var text = AttributedString(node.findTag("span")?.textContent ?? "")
@@ -354,8 +356,9 @@ struct LoginSubtitle: View {
         return Text(text)
             .font(font)
             .multilineTextAlignment(.center)
-            .lineSpacing(extra)
-            .padding(.vertical, extra / 2)
+            .lineSpacing(max(0, extra - 1))
+            .padding(.top, max(0, extra / 2 - 1))
+            .padding(.bottom, extra / 2)
             .environment(\.openURL, OpenURLAction { url in
                 if url == Self.linkURL, let link {
                     session.click(link)
