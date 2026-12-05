@@ -80,6 +80,10 @@ enum WindowFactory {
         window.title = "PangeaVPN"
         window.isReleasedWhenClosed = false
         window.contentView = content
+        // A page loads with nothing focused; AppKit would hand the first
+        // key view (the sign-in field) the focus the moment the window
+        // shows. Focus moves only when the presenter or the user moves it.
+        window.initialFirstResponder = content
         if !s.frame {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
