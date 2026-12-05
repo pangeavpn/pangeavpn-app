@@ -23,7 +23,9 @@ window.pangea label.devices-modal-message {
   color: @text_muted;
 }
 
-window.pangea .device-list {
+/* The list scrolls: its classes are on the scroller and on the box inside,
+ * so the margin goes on the scroller alone (on both it was 8px). */
+window.pangea scrolledwindow.device-list {
   margin-top: 4px;
 }
 
