@@ -5,6 +5,23 @@ import AppKit
 final class ShellWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    private var keyedOnce = false
+
+    /// A page loads with nothing focused. The first time the window is key,
+    /// the hosting view hands focus to the first SwiftUI field (the sign-in
+    /// field: a caret and focus ring the renderer never had); take it back.
+    /// Focus then moves only when the presenter or the user moves it.
+    override func becomeKey() {
+        super.becomeKey()
+        guard !keyedOnce else { return }
+        keyedOnce = true
+        DispatchQueue.main.async { [weak self] in
+            if let self, self.firstResponder is NSText {
+                self.makeFirstResponder(nil)
+            }
+        }
+    }
 }
 
 /// The anchored popover as Electron's type: "panel" made it: an NSPanel,
@@ -80,10 +97,6 @@ enum WindowFactory {
         window.title = "PangeaVPN"
         window.isReleasedWhenClosed = false
         window.contentView = content
-        // A page loads with nothing focused; AppKit would hand the first
-        // key view (the sign-in field) the focus the moment the window
-        // shows. Focus moves only when the presenter or the user moves it.
-        window.initialFirstResponder = content
         if !s.frame {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
