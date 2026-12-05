@@ -72,8 +72,8 @@ struct RegionRow: View {
 
     // MARK: Tiles
 
-    /// padding 12px, radius 14px; the flag (38x27) on the first row, the
-    /// text on the second, the load meter pinned top-end.
+    /// padding 12px inside a 1px border, radius 14px; the flag (38x27) on
+    /// the first row, the text on the second, the load meter pinned top-end.
     private func tile(hover: Bool) -> some View {
         let p = look.p
         let borderColor: RGBA = current ? look.accent : (hover ? p.textMuted : p.borderSubtle)
@@ -81,12 +81,13 @@ struct RegionRow: View {
             RegionFlag(svg: row.findClass("region-flag"), width: 38, height: 27, radius: 5)
             texts(nameSize: 14.72, nameWeight: .bold, subSize: 9.92, subOpacity: 0.8)
         }
-        .padding(12)
+        // 12px padding inside a 1px border, which strokeBorder leaves out.
+        .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
             trailing(tile: true)
-                .padding(.top, 12)
-                .padding(.trailing, 12)
+                .padding(.top, 13)
+                .padding(.trailing, 13)
         }
         .background(
             RoundedRectangle(cornerRadius: 14).fill(current
