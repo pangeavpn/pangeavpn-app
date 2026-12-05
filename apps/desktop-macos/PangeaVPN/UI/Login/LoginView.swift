@@ -235,11 +235,15 @@ struct LoginButton: View {
         let p = look.p
         NodeButton(node) { hover in
             let shape = RoundedRectangle(cornerRadius: 12)
-            let label = CSSText(node.textContent, Fonts.bodyNS(15.2, .semibold),
-                                ghost ? p.btnGhostText.color : look.accentText.color, align: .center)
+            // line-height: normal, rounded as Chromium does; the ghost's 1px
+            // border takes room a strokeBorder does not.
+            let font = Fonts.bodyNS(15.2, .semibold)
+            let label = CSSText(node.textContent, font,
+                                ghost ? p.btnGhostText.color : look.accentText.color,
+                                lineHeight: cssNormalLineHeight(font), align: .center)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .padding(.horizontal, 16)
+                .padding(.vertical, ghost ? 13 : 12)
+                .padding(.horizontal, ghost ? 17 : 16)
             if ghost {
                 label
                     .background(shape.fill((hover ? p.btnGhostHover : p.btnGhostBg).color))
@@ -281,8 +285,11 @@ struct TokenField: View {
         let p = look.p
         DomTextField(node: node, font: Fonts.monoNS(13.76), color: p.textPrimary.color,
                      placeholderColor: RGBA(hex: 0x757575).color, alignment: .center, tracking: 13.76 * 0.02)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 10)
+            // 42px: a normal mono line, 12px 10px padding and the border,
+            // which strokeBorder leaves out.
+            .frame(height: cssNormalLineHeight(Fonts.monoNS(13.76)))
+            .padding(.vertical, 13)
+            .padding(.horizontal, 11)
             .background(RoundedRectangle(cornerRadius: 12).fill(p.fieldBg.color))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(p.fieldBorder.color, lineWidth: 1))
             .opacity(node.disabled ? 0.5 : 1)
