@@ -8,7 +8,7 @@ import (
 
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
-	"github.com/diamondburned/gotk4/pkg/gsk/v4"
+	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -17,9 +17,9 @@ import (
 // window on every frame anything moved (the modal's own spinner), which
 // on the cairo renderer held the main loop up long enough that the
 // devices and diagnostics modals were drawn a step behind. So when a
-// blurring screen shows, what lies beneath it is captured once and blurred
-// once into a texture, drawn as a picture just under the screen, and the
-// layers it covers stop drawing until it goes.
+// blurring screen shows, what lies beneath it is captured once, after each
+// patch, into a blurred image drawn as a picture just under the screen, and
+// the layers it covers stop drawing until it goes.
 type backdrop struct {
 	pic *gtk.Picture
 	// z is the screen it lies under; 0 when none shows.
@@ -99,8 +99,8 @@ func (s *Shell) captureBackdrop() {
 		if radius == 0 {
 			return
 		}
-		tex := s.blurredUnder(z, radius)
-		if tex == nil {
+		img := s.blurredUnder(z, radius)
+		if img == nil {
 			if b.tries++; b.tries < 30 {
 				s.captureBackdrop()
 			} else if !b.gaveUp {
@@ -110,7 +110,7 @@ func (s *Shell) captureBackdrop() {
 			return
 		}
 		b.tries, b.gaveUp = 0, false
-		b.pic.SetPaintable(gdk.BaseTexture(tex))
+		b.pic.SetPaintable(img)
 		if b.z != z {
 			if b.z != 0 {
 				s.coverUnder(b.z, false)
@@ -160,15 +160,23 @@ func (s *Shell) coverUnder(z int, covered bool) {
 	}
 }
 
-// blurredUnder renders the window without the layers at or above z,
+// blurredUnder draws the window without the layers at or above z,
 // blurred by radius px (CSS's standard deviation: GSK's radius is twice
 // it), over the same image sharp so the blurred edges do not fade to
-// nothing. nil when the window has no size yet.
-func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
+// nothing. nil when the root has nothing drawn to capture yet.
+//
+// It deals only in paintables: gotk4 wraps a GskRenderNode as a GObject,
+// which it is not, so a node handed back from a snapshot is unusable.
+func (s *Shell) blurredUnder(z, radius int) *gdk.Paintable {
 	w, h := s.root.Width(), s.root.Height()
-	r := s.win.Renderer()
-	if w <= 0 || h <= 0 || r == nil {
-		s.backdrop.why = fmt.Sprintf("root %dx%d, renderer %v", w, h, r != nil)
+	parent := s.root.Parent()
+	if w <= 0 || h <= 0 || parent == nil {
+		s.backdrop.why = fmt.Sprintf("root %dx%d, parent %v", w, h, parent != nil)
+		return nil
+	}
+	rect, ok := s.root.ComputeBounds(parent)
+	if !ok {
+		s.backdrop.why = "no bounds for the root"
 		return nil
 	}
 	// Draw just what lies beneath: the background and the layers under z
@@ -194,47 +202,33 @@ func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
 			set(gtk.BaseWidget(l.w), 0)
 		}
 	}
-	// The root drawn now, by its parent, as it would be in a frame: a
-	// WidgetPaintable gives only the node of the last frame drawn, which a
-	// patch has just thrown away.
-	var sharp gsk.RenderNoder
-	parent := s.root.Parent()
-	if parent != nil {
-		snap := gtk.NewSnapshot()
-		gtk.BaseWidget(parent).SnapshotChild(s.root, snap)
-		sharp = snap.ToNode()
-	}
+	// The root drawn now by its parent, as in a frame, moved to its own
+	// origin. (A WidgetPaintable gives the last frame's drawing, which has
+	// the modal in it.)
+	size := graphene.NewSizeAlloc().Init(float32(w), float32(h))
+	snap := gtk.NewSnapshot()
+	snap.Translate(graphene.NewPointAlloc().Init(-rect.X(), -rect.Y()))
+	gtk.BaseWidget(parent).SnapshotChild(s.root, snap)
+	sharp := snap.ToPaintable(size)
 	for _, r := range restore {
 		r.w.SetOpacity(r.o)
 	}
-	if sharp == nil {
-		s.backdrop.why = fmt.Sprintf("the root drew nothing (parent %v, drawable %v, mapped %v)",
-			parent != nil, s.root.IsDrawable(), s.root.Mapped())
+	if sharp == nil || sharp.TypeFromInstance().Name() == "GdkEmptyPaintable" {
+		s.backdrop.why = "the root drew nothing"
 		return nil
 	}
-	// Where the root is in its parent's coordinates, which the node is in.
-	rect, ok := s.root.ComputeBounds(parent)
-	if !ok {
-		s.backdrop.why = "no bounds for the root"
+	fw, fh := float64(w), float64(h)
+	out := gtk.NewSnapshot()
+	out.PushClip(graphene.RectAlloc().Init(0, 0, float32(w), float32(h)))
+	sharp.Snapshot(out, fw, fh)
+	out.PushBlur(float64(2 * radius))
+	sharp.Snapshot(out, fw, fh)
+	out.Pop()
+	out.Pop()
+	blurred := out.ToPaintable(size)
+	if blurred == nil || blurred.TypeFromInstance().Name() == "GdkEmptyPaintable" {
+		s.backdrop.why = "the blur drew nothing"
 		return nil
 	}
-	// The render's viewport is the root's rect: it clips the blur's spread.
-	snap := gtk.NewSnapshot()
-	snap.AppendNode(sharp)
-	snap.PushBlur(float64(2 * radius))
-	snap.AppendNode(sharp)
-	snap.Pop()
-	node := snap.ToNode()
-	if node == nil {
-		sb := gsk.BaseRenderNode(sharp).Bounds()
-		s.backdrop.why = fmt.Sprintf("the blur drew nothing (root %v,%v %vx%v; node %v at %v,%v %vx%v)",
-			rect.X(), rect.Y(), rect.Width(), rect.Height(),
-			gsk.BaseRenderNode(sharp).NodeType(), sb.X(), sb.Y(), sb.Width(), sb.Height())
-		return nil
-	}
-	tex := gsk.BaseRenderer(r).RenderTexture(node, rect)
-	if tex == nil {
-		s.backdrop.why = "the renderer gave no texture"
-	}
-	return tex
+	return blurred
 }
