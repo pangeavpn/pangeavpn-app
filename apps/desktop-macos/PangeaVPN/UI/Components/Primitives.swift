@@ -37,10 +37,11 @@ struct CSSText: View {
 
     var body: some View {
         let target = lineHeight ?? natural
-        let extra = max(0, target - natural)
-        // Blink floors the half-leading above a line's glyphs and gives the
-        // rest below; split evenly, a 1.92px leading put the settings
+        // Blink's half-leading: the extra (or, in a box tighter than the
+        // font, the shortfall) split with the floored half above the
+        // glyphs. Split evenly, a 1.92px leading put the settings
         // description a pixel low.
+        let extra = target - natural
         let above = (extra / 2).rounded(.down)
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
@@ -49,16 +50,17 @@ struct CSSText: View {
             .foregroundStyle(color)
             .lineLimit(lines)
             .multilineTextAlignment(align)
-            .lineSpacing(extra)
-            .padding(.top, above)
-            .padding(.bottom, extra - above)
+            .lineSpacing(max(0, extra))
+            .padding(.top, max(0, above))
+            .padding(.bottom, max(0, extra - above))
             .fixedSize(horizontal: false, vertical: true)
-            // One line is the line box's height, whatever Text makes of it:
-            // Text's own height can run a pixel over (it put ~1px on every
-            // row of the settings rail, and under the settings section
-            // titles). A box tighter than the font: CSS centres the glyphs
-            // in it (negative half-leading), as the frame does.
-            .frame(height: lines == 1 ? target : nil)
+            // A box tighter than the font: the glyphs rise by the half.
+            .offset(y: min(0, above))
+            // One line is its line box's height, the glyphs where Blink
+            // puts them from its top. Text sets some sizes a pixel taller
+            // than Chromium's line (11.2px: 14 for 13); centred in the box,
+            // that pixel lifted the glyphs by one.
+            .frame(height: lines == 1 ? target : nil, alignment: .top)
     }
 }
 
