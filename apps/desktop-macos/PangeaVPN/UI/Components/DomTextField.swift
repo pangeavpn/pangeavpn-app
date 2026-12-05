@@ -22,13 +22,34 @@ struct DomTextField: View {
 
     private var maxLength: Int? { node.attr("maxlength").flatMap { Int($0) } }
 
+    private var placeholderAlignment: Alignment {
+        switch alignment {
+        case .center: .center
+        case .trailing: .trailing
+        default: .leading
+        }
+    }
+
     var body: some View {
-        let prompt = Text(node.attr("placeholder") ?? "").foregroundColor(placeholderColor)
+        // The placeholder is drawn under the field, not as its prompt: a
+        // plain TextField draws its prompt in the system placeholder colour
+        // whatever colour the prompt's Text asks for.
         Group {
             if secure {
-                SecureField("", text: $text, prompt: prompt)
+                SecureField("", text: $text)
             } else {
-                TextField("", text: $text, prompt: prompt)
+                TextField("", text: $text)
+            }
+        }
+        .background(alignment: placeholderAlignment) {
+            if text.isEmpty, let placeholder = node.attr("placeholder"), !placeholder.isEmpty {
+                Text(placeholder)
+                    .font(Font(font as CTFont))
+                    .tracking(tracking)
+                    .foregroundStyle(placeholderColor)
+                    .multilineTextAlignment(alignment)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
             }
         }
         .textFieldStyle(.plain)
