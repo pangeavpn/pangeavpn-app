@@ -337,7 +337,11 @@ struct LoginSubtitle: View {
 
     var body: some View {
         let p = look.p
-        let font = Font(Fonts.bodyNS(13.12) as CTFont)
+        let nsFont = Fonts.bodyNS(13.12)
+        let font = Font(nsFont as CTFont)
+        // line-height 1.45 over the line Text sets (half the extra above
+        // and below, as CSS's half-leading).
+        let extra = max(0, 13.12 * 1.45 - cssNormalLineHeight(nsFont))
         let link = node.findTag("a")
         var text = AttributedString(node.findTag("span")?.textContent ?? "")
         text.foregroundColor = p.textSecondary.color
@@ -350,7 +354,8 @@ struct LoginSubtitle: View {
         return Text(text)
             .font(font)
             .multilineTextAlignment(.center)
-            .lineSpacing(13.12 * 0.45 - 2)
+            .lineSpacing(extra)
+            .padding(.vertical, extra / 2)
             .environment(\.openURL, OpenURLAction { url in
                 if url == Self.linkURL, let link {
                     session.click(link)
