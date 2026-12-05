@@ -53,14 +53,12 @@ struct CSSText: View {
             .padding(.top, above)
             .padding(.bottom, extra - above)
             .fixedSize(horizontal: false, vertical: true)
-            // A line box tighter than the font's natural height: CSS
-            // centres the glyphs in it (negative half-leading); SwiftUI
-            // has no negative line spacing, so one line takes the box's
-            // height and the glyphs stay centred in it. A set line-height
-            // pins one line to it either way: Text's own line height runs
-            // a little over ascender + descender + leading, which put ~1px
-            // on every row of the settings rail.
-            .frame(height: lines == 1 && (lineHeight != nil || target < natural) ? target : nil)
+            // One line is the line box's height, whatever Text makes of it:
+            // Text's own height can run a pixel over (it put ~1px on every
+            // row of the settings rail, and under the settings section
+            // titles). A box tighter than the font: CSS centres the glyphs
+            // in it (negative half-leading), as the frame does.
+            .frame(height: lines == 1 ? target : nil)
     }
 }
 
