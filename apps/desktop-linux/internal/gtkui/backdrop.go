@@ -3,9 +3,9 @@
 package gtkui
 
 import (
+	"fmt"
 	"log"
 
-	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gsk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -23,11 +23,12 @@ type backdrop struct {
 	pic *gtk.Picture
 	// z is the screen it lies under; 0 when none shows.
 	z int
-	// retry is set while a capture waits for the window to be drawn.
+	// retry is set while a capture waits for the next frame.
 	retry bool
-	// tries counts captures in a row that found nothing drawn.
+	// tries counts frames in a row whose capture found nothing.
 	tries  int
 	gaveUp bool
+	why    string // why the last capture failed
 }
 
 func newBackdrop() *backdrop {
@@ -71,33 +72,40 @@ func (s *Shell) applyBackdropBlur() {
 		b.z = 0
 	}
 	if radius == 0 {
+		b.tries, b.gaveUp = 0, false
 		return
 	}
 	tex := s.blurredUnder(z, radius)
 	if tex == nil {
-		// Not drawn yet: try again once it has been.
-		if !b.retry && b.tries < 50 {
-			b.retry = true
-			b.tries++
-			coreglib.IdleAdd(func() {
-				b.retry = false
-				s.applyBackdropBlur()
-			})
-		} else if b.tries >= 50 && !b.gaveUp {
-			b.gaveUp = true
-			log.Printf("ui: backdrop: no capture after %d tries", b.tries)
+		// Not laid out yet (a patch has just shown or changed something):
+		// try again next frame. An idle would run again before any frame.
+		if b.retry {
+			return
 		}
+		if b.tries >= 30 {
+			if !b.gaveUp {
+				b.gaveUp = true
+				log.Printf("ui: backdrop: no capture after %d frames: %s", b.tries, b.why)
+			}
+			return
+		}
+		b.retry = true
+		b.tries++
+		s.afterFrames(1, func() {
+			b.retry = false
+			s.applyBackdropBlur()
+		})
 		return
 	}
-	b.tries = 0
+	b.tries, b.gaveUp = 0, false
 	b.pic.SetPaintable(gdk.BaseTexture(tex))
 	if b.z == 0 {
 		b.pic.SetVisible(true)
 		s.coverUnder(z, true)
 		b.z = z
-		// A screen shown by this patch may not have been laid out yet:
-		// capture once more after the next frame.
-		coreglib.IdleAdd(func() {
+		// A screen this patch showed may have been captured before its
+		// layout settled: capture once more two frames on.
+		s.afterFrames(2, func() {
 			if b.z == z {
 				if tex := s.blurredUnder(z, radius); tex != nil {
 					b.pic.SetPaintable(gdk.BaseTexture(tex))
@@ -105,6 +113,18 @@ func (s *Shell) applyBackdropBlur() {
 			}
 		})
 	}
+}
+
+// afterFrames runs f at the start of the nth frame from now, by which the
+// frames before it have been laid out and drawn.
+func (s *Shell) afterFrames(n int, f func()) {
+	s.root.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
+		if n--; n > 0 {
+			return true
+		}
+		f()
+		return false
+	})
 }
 
 // coverUnder stops (or restarts) drawing the background and the layers
@@ -130,6 +150,7 @@ func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
 	w, h := s.root.Width(), s.root.Height()
 	r := s.win.Renderer()
 	if w <= 0 || h <= 0 || r == nil {
+		s.backdrop.why = fmt.Sprintf("root %dx%d, renderer %v", w, h, r != nil)
 		return nil
 	}
 	// Draw just what lies beneath: the background and the layers under z
@@ -169,11 +190,14 @@ func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
 		r.w.SetOpacity(r.o)
 	}
 	if sharp == nil {
+		s.backdrop.why = fmt.Sprintf("the root drew nothing (parent %v, drawable %v, mapped %v)",
+			parent != nil, s.root.IsDrawable(), s.root.Mapped())
 		return nil
 	}
 	// Where the root is in its parent's coordinates, which the node is in.
 	rect, ok := s.root.ComputeBounds(parent)
 	if !ok {
+		s.backdrop.why = "no bounds for the root"
 		return nil
 	}
 	snap := gtk.NewSnapshot()
@@ -185,7 +209,12 @@ func (s *Shell) blurredUnder(z, radius int) gdk.Texturer {
 	snap.Pop()
 	node := snap.ToNode()
 	if node == nil {
+		s.backdrop.why = "the blur drew nothing"
 		return nil
 	}
-	return gsk.BaseRenderer(r).RenderTexture(node, rect)
+	tex := gsk.BaseRenderer(r).RenderTexture(node, rect)
+	if tex == nil {
+		s.backdrop.why = "the renderer gave no texture"
+	}
+	return tex
 }
