@@ -23,6 +23,8 @@ struct ServerPickerOverlay: View {
             }
             .padding(.vertical, 20)
             .padding(.horizontal, 24)
+            // border-bottom: 1px takes its room (77px, not 76).
+            .padding(.bottom, 1)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(p.border.color).frame(height: 1)
             }
