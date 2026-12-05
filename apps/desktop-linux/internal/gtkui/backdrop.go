@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gsk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -23,8 +24,8 @@ type backdrop struct {
 	pic *gtk.Picture
 	// z is the screen it lies under; 0 when none shows.
 	z int
-	// retry is set while a capture waits for the next frame.
-	retry bool
+	// pending is set while a capture waits for the frame to be painted.
+	pending bool
 	// tries counts frames in a row whose capture found nothing.
 	tries  int
 	gaveUp bool
@@ -52,19 +53,14 @@ func blurZ() int {
 
 // applyBackdropBlur shows the blurred backdrop under the topmost shown
 // screen that has a backdrop-filter, and takes it away when none does. It
-// runs after every patch, and recaptures then, so what changes beneath a
-// modal (the status behind it) still shows through as it did.
+// runs after every patch and captures again once that patch is painted, so
+// what changes beneath a modal (the status behind it) still shows through.
 func (s *Shell) applyBackdropBlur() {
 	b := s.backdrop
 	if b == nil {
 		return
 	}
-	z, radius := 0, 0
-	for _, sc := range s.screens {
-		if sc.spec.Blur > 0 && !sc.spec.Inline && sc.slot.Visible() && sc.spec.Z >= z {
-			z, radius = sc.spec.Z, sc.spec.Blur
-		}
-	}
+	z, radius := s.blurring()
 	if b.z != 0 && b.z != z {
 		s.coverUnder(b.z, false)
 		b.pic.SetVisible(false)
@@ -75,56 +71,78 @@ func (s *Shell) applyBackdropBlur() {
 		b.tries, b.gaveUp = 0, false
 		return
 	}
-	tex := s.blurredUnder(z, radius)
-	if tex == nil {
-		// Not laid out yet (a patch has just shown or changed something):
-		// try again next frame. An idle would run again before any frame.
-		if b.retry {
+	s.captureBackdrop()
+}
+
+// blurring is the z and blur radius of the topmost shown screen with a
+// backdrop-filter, or zeros.
+func (s *Shell) blurring() (z, radius int) {
+	for _, sc := range s.screens {
+		if sc.spec.Blur > 0 && !sc.spec.Inline && sc.slot.Visible() && sc.spec.Z >= z {
+			z, radius = sc.spec.Z, sc.spec.Blur
+		}
+	}
+	return z, radius
+}
+
+// captureBackdrop captures and blurs what lies beneath once the frame now
+// pending has been laid out and painted (a patch has just changed it), and
+// then shows it. A frame that gives nothing to capture tries the next one.
+func (s *Shell) captureBackdrop() {
+	b := s.backdrop
+	if b.pending {
+		return
+	}
+	b.pending = s.afterFrames(1, func() {
+		b.pending = false
+		z, radius := s.blurring()
+		if radius == 0 {
 			return
 		}
-		if b.tries >= 30 {
-			if !b.gaveUp {
+		tex := s.blurredUnder(z, radius)
+		if tex == nil {
+			if b.tries++; b.tries < 30 {
+				s.captureBackdrop()
+			} else if !b.gaveUp {
 				b.gaveUp = true
 				log.Printf("ui: backdrop: no capture after %d frames: %s", b.tries, b.why)
 			}
 			return
 		}
-		b.retry = true
-		b.tries++
-		s.afterFrames(1, func() {
-			b.retry = false
-			s.applyBackdropBlur()
-		})
-		return
-	}
-	b.tries, b.gaveUp = 0, false
-	b.pic.SetPaintable(gdk.BaseTexture(tex))
-	if b.z == 0 {
-		b.pic.SetVisible(true)
-		s.coverUnder(z, true)
-		b.z = z
-		// A screen this patch showed may have been captured before its
-		// layout settled: capture once more two frames on.
-		s.afterFrames(2, func() {
-			if b.z == z {
-				if tex := s.blurredUnder(z, radius); tex != nil {
-					b.pic.SetPaintable(gdk.BaseTexture(tex))
-				}
+		b.tries, b.gaveUp = 0, false
+		b.pic.SetPaintable(gdk.BaseTexture(tex))
+		if b.z != z {
+			if b.z != 0 {
+				s.coverUnder(b.z, false)
 			}
-		})
-	}
+			b.pic.SetVisible(true)
+			s.coverUnder(z, true)
+			b.z = z
+		}
+	})
 }
 
-// afterFrames runs f at the start of the nth frame from now, by which the
-// frames before it have been laid out and drawn.
-func (s *Shell) afterFrames(n int, f func()) {
-	s.root.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
-		if n--; n > 0 {
-			return true
-		}
-		f()
+// afterFrames runs f once the nth frame from now has been painted: after
+// its layout, so the root has the allocation a snapshot needs. (A tick
+// callback runs before the frame's layout; an idle, before the frame.)
+// False, and f never runs, while the root is not realized.
+func (s *Shell) afterFrames(n int, f func()) bool {
+	fc := s.root.FrameClock()
+	if fc == nil {
 		return false
+	}
+	clock := gdk.BaseFrameClock(fc)
+	var h coreglib.SignalHandle
+	h = clock.ConnectAfterPaint(func() {
+		if n--; n > 0 {
+			s.root.QueueDraw()
+			return
+		}
+		clock.HandlerDisconnect(h)
+		f()
 	})
+	s.root.QueueDraw()
+	return true
 }
 
 // coverUnder stops (or restarts) drawing the background and the layers
