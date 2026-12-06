@@ -124,9 +124,10 @@ final class UiSession {
     /// (scripts/parity/README.md): "id" clicks the element, ".class" the
     /// first element with the class, "id .class" the first such element
     /// under the id, "id=text" types text into the field; "_" waits and
-    /// "scroll:<name>" is a shell's own, so neither sends anything.
+    /// "scroll:<name>" is a shell's own, so neither sends anything, nor does
+    /// "end=<selector>" (the page scrolled to its end: AppDelegate's).
     func previewStep(_ entry: String) {
-        if entry.isEmpty || entry == "_" || entry.hasPrefix("scroll:") {
+        if entry.isEmpty || entry == "_" || entry.hasPrefix("scroll:") || entry.hasPrefix("end=") {
             return
         }
         if let eq = entry.firstIndex(of: "=") {

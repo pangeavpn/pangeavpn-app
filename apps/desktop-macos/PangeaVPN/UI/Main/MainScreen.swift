@@ -7,6 +7,10 @@ import SwiftUI
 struct MainScreen: View {
     let doc: UiDocument
     @Environment(\.look) private var look
+    @Environment(ScrollBridge.self) private var scroll
+
+    /// What a parity preview scrolls into view to reach the page's end.
+    static let end = "shell-end"
 
     var body: some View {
         if let logs = doc["logsSection"], logs.shown {
@@ -14,16 +18,24 @@ struct MainScreen: View {
             // keep the window's height (.stage's min-height) and the logs
             // panel is reached below them.
             GeometryReader { g in
-                ScrollView(.vertical) {
-                    VStack(spacing: 0) {
-                        stage.frame(height: max(0, g.size.height - 28))
-                        LogsPanel(doc: doc, section: logs)
-                            .padding(.top, 12)
-                            .padding(.bottom, 4)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        VStack(spacing: 0) {
+                            stage.frame(height: max(0, g.size.height - 28))
+                            LogsPanel(doc: doc, section: logs)
+                                .padding(.top, 12)
+                                .padding(.bottom, 4)
+                        }
+                        .padding(14)
+                        .id(Self.end)
                     }
-                    .padding(14)
+                    .scrollIndicators(.never)
+                    .onChange(of: scroll.serial) { _, _ in
+                        if scroll.anchor == Self.end {
+                            proxy.scrollTo(Self.end, anchor: .bottom)
+                        }
+                    }
                 }
-                .scrollIndicators(.never)
             }
         } else {
             stage.padding(14)

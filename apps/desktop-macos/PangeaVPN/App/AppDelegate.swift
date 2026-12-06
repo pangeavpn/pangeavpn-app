@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for (i, id) in clicks.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(i + 1)) { [weak session] in
                     ShellLog.write("ui: preview click \(id)")
+                    if id == "end=.shell" {
+                        // The oracle scrolls the page to its end; the
+                        // presenter knows nothing of it.
+                        self.shell?.scroll.scrollIntoView(MainScreen.end)
+                    }
                     session?.previewStep(id)
                 }
             }
