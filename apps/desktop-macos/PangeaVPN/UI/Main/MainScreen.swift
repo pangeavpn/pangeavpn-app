@@ -581,6 +581,8 @@ struct GhostButton: View {
     var fontSize: CGFloat = 13.6
     /// The rule's padding plus the button's 1px transparent border.
     var inset = CGSize(width: 15, height: 11)
+    /// Set where a flex row stretches the button to its own height.
+    var height: CGFloat?
     @Environment(\.look) private var look
 
     var body: some View {
@@ -588,6 +590,7 @@ struct GhostButton: View {
             CSSText(node.textContent, Fonts.bodyNS(fontSize, .medium), look.p.btnGhostText.color, align: .center)
                 .padding(.vertical, inset.height)
                 .padding(.horizontal, inset.width)
+                .frame(height: height)
                 .background(Capsule().fill((hover ? look.p.btnGhostHover : look.p.btnGhostBg).color))
                 .opacity(node.disabled ? 0.4 : 1)
                 .cssTransition(hover)

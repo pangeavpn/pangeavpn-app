@@ -121,7 +121,7 @@ struct DomElement: View {
     @ViewBuilder
     private func button(_ n: UiNode) -> some View {
         if n.has("login-button") {
-            LoginButton(node: n, ghost: n.has("btn-ghost"))
+            PillButton(node: n)
         } else if n.has("btn-primary") {
             LargeButton(node: n, kind: .primary)
         } else if n.has("btn-quiet") {
@@ -157,36 +157,29 @@ struct CloseButton: View {
     }
 }
 
-/// .device-rename-btn / -save-btn / -remove-btn: 5px 14px, radius 6.
+/// .device-rename-btn / -save-btn / -remove-btn. Their own rules (an
+/// outline, a red one for Remove) lose to the base rule for a <button> with
+/// none of the excepted classes, which is longer: all three are accent
+/// pills, 5px 14px inside a 1px transparent border, 0.78rem semibold.
 struct SmallButton: View {
     let node: UiNode
     @Environment(\.look) private var look
 
     var body: some View {
-        let p = look.p
         NodeButton(node) { hover in
-            let (bg, fg, border): (Color, Color, Color) = {
-                if node.has("device-remove-btn") {
-                    return hover ? (p.danger.color, .white, p.danger.color) : (.clear, p.danger.color, p.danger.color)
-                }
-                if node.has("device-rename-save-btn") {
-                    return (look.accent.color, look.accentText.color, look.accent.color)
-                }
-                return (hover ? p.bgElevated.color : .clear, p.textPrimary.color, p.border.color)
-            }()
-            CSSText(node.textContent, Fonts.bodyNS(12.48, .semibold), fg)
-                .padding(.vertical, 5)
-                .padding(.horizontal, 14)
-                .background(RoundedRectangle(cornerRadius: 6).fill(bg))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(border, lineWidth: 1))
-                .opacity(node.disabled ? 0.4 : (node.has("device-rename-save-btn") && hover ? 0.85 : 1))
+            CSSText(node.textContent, Fonts.bodyNS(12.48, .semibold), look.accentText.color)
+                .fixedSize()
+                .padding(.vertical, 6)
+                .padding(.horizontal, 15)
+                .background(Capsule().fill((hover ? look.accentHover : look.accent).color))
+                .opacity(node.disabled ? 0.4 : 1)
                 .cssTransition(hover)
         }
     }
 }
 
 /// .device-item: the name (with the "this device" badge) and the date on
-/// the left, the actions on the right.
+/// the left, taking what the actions on the right leave.
 struct DeviceItem: View {
     let item: UiNode
     @Environment(\.look) private var look
@@ -197,40 +190,69 @@ struct DeviceItem: View {
         let actions = item.findClass("device-actions")
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                if let input = info?.findTag("input") {
+                if let input = info?.findTag("input"), input.shown {
                     PlainField(node: input, compact: true)
-                } else if let name = info?.findClass("device-name") {
-                    HStack(spacing: 6) {
-                        CSSText(name.elements.isEmpty ? name.textContent : (name.children.first(where: { $0.isText })?.text ?? name.textContent),
-                                Fonts.bodyNS(14.08, .semibold), p.textPrimary.color)
-                            .truncationMode(.tail)
-                        if let badge = item.findClass("device-current-badge") {
-                            CSSText(badge.textContent, Fonts.bodyNS(10.4, .semibold), look.accent.color, tracking: 10.4 * 0.04, uppercase: true)
-                                .padding(.vertical, 1)
-                                .padding(.horizontal, 8)
-                                .background(Capsule().fill(look.accentGlow.color))
-                        }
-                    }
+                }
+                if let name = info?.findClass("device-name"), name.shown {
+                    DeviceName(name: name)
                 }
                 if let date = info?.findClass("device-date") {
-                    CSSText(date.textContent, Fonts.bodyNS(12), p.textMuted.color)
+                    // It wraps where the actions leave it little room.
+                    CSSText(date.textContent, Fonts.bodyNS(12), p.textMuted.color, lines: nil)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let actions {
                 HStack(spacing: 6) {
-                    ForEach(actions.elements.filter { $0.shown }, id: \.nid) { b in
-                        if b.tag == "button" {
-                            SmallButton(node: b)
-                        }
+                    ForEach(actions.elements.filter { $0.shown && $0.tag == "button" }, id: \.nid) { b in
+                        SmallButton(node: b)
                     }
                 }
+                .fixedSize()
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
+        // 10px 14px inside the 1px border.
+        .padding(.vertical, 11)
+        .padding(.horizontal, 15)
         .background(RoundedRectangle(cornerRadius: 10).fill(p.bgSurface.color))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.border.color, lineWidth: 1))
+        .cssBorder(p.border.color, radius: 10)
+    }
+}
+
+/// .device-name: one line that never wraps, the name then (a space and a
+/// 6px margin on) the badge. Where the two do not fit, the renderer drops
+/// the badge whole and ends the line with an ellipsis.
+private struct DeviceName: View {
+    let name: UiNode
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let font = Fonts.bodyNS(14.08, .semibold)
+        let badge = name.findClass("device-current-badge")
+        let text = name.elements.first(where: { !$0.has("device-current-badge") })?.textContent
+            ?? name.children.first(where: { $0.isText })?.text ?? name.textContent
+        if let badge {
+            let space = (" " as NSString).size(withAttributes: [.font: font]).width
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: space + 6) {
+                    CSSText(text, font, look.p.textPrimary.color)
+                        .fixedSize()
+                    CSSText(badge.textContent, Fonts.bodyNS(10.4, .semibold), look.accent.color, tracking: 10.4 * 0.04, uppercase: true)
+                        .fixedSize()
+                        .padding(.vertical, 1)
+                        .padding(.horizontal, 8)
+                        .background(Capsule().fill(look.accentGlow.color))
+                }
+                CSSText(text + " \u{2026}", font, look.p.textPrimary.color)
+                    .truncationMode(.tail)
+            }
+            // The badge, an inline-block set on the middle, makes the line
+            // box 15/64px taller, shown or not.
+            .frame(height: cssNormalLineHeight(font) + 15.0 / 64, alignment: .top)
+        } else {
+            CSSText(text, font, look.p.textPrimary.color)
+                .truncationMode(.tail)
+        }
     }
 }
 
@@ -252,26 +274,44 @@ struct PlainField: View {
     }
 }
 
-/// .update-versions: Current v1 -> Latest v2.
+/// .update-versions: Current v1 -> Latest v2, centred, 8px apart. A flex
+/// row: where the five do not fit the card, a version that can break (at
+/// a hyphen: 0.0.0-preview) takes what the rest leave and wraps, centred.
 struct UpdateVersions: View {
     let node: UiNode
     @Environment(\.look) private var look
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(wrapping: false)
+            row(wrapping: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func row(wrapping: Bool) -> some View {
         let p = look.p
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             ForEach(node.elements, id: \.nid) { span in
                 if span.has("update-version-label") {
                     CSSText(span.textContent, Fonts.bodyNS(11.2), p.textMuted.color, tracking: 11.2 * 0.08, uppercase: true)
+                        .fixedSize()
                 } else if span.has("update-version-value") {
-                    CSSText(span.textContent, Fonts.monoNS(13.6, .semibold), p.textPrimary.color)
+                    if wrapping && span.textContent.contains("-") {
+                        CSSText(span.textContent, Fonts.monoNS(13.6, .semibold), p.textPrimary.color, lines: nil, align: .center)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        CSSText(span.textContent, Fonts.monoNS(13.6, .semibold), p.textPrimary.color)
+                            .fixedSize()
+                    }
                 } else if span.has("update-arrow") {
                     CSSText(span.textContent, Fonts.bodyNS(13.6, .bold), look.accent.color)
+                        .fixedSize()
                 } else {
                     CSSText(span.textContent, Fonts.bodyNS(13.6), p.textSecondary.color)
+                        .fixedSize()
                 }
             }
         }
-        .frame(maxWidth: .infinity)
     }
 }

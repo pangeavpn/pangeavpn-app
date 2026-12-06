@@ -36,54 +36,63 @@ struct Screens: View {
     @Environment(UiSession.self) private var session
 
     var body: some View {
+        // An open modal blurs what is under it (backdrop-filter: blur(6px),
+        // the radius a standard deviation as SwiftUI's is), over 200ms.
+        let modals = ["devicesModal", "diagnosticsModal", "updateOverlay"]
+            .compactMap { doc[$0] }
+            .filter { $0.has("visible") && $0.shown }
         ZStack(alignment: .topLeading) {
-            look.p.bgBase.color
+            ZStack(alignment: .topLeading) {
+                look.p.bgBase.color
 
-            if let main = doc.body?.elements.first(where: { $0.tag == "main" && $0.has("shell") }), main.shown {
-                MainScreen(doc: doc)
-                if let expired = doc["expiredScreen"], expired.shown {
-                    ExpiredScreen(doc: doc, screen: expired)
-                }
-                HeroMessage(doc: doc)
-                if doc["menuDropdown"]?.has("open") == true {
-                    // index.ts closes the menu on a document click outside
-                    // it; the click lands on <body>.
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if let body = doc.body {
-                                session.click(body)
+                if let main = doc.body?.elements.first(where: { $0.tag == "main" && $0.has("shell") }), main.shown {
+                    MainScreen(doc: doc)
+                    if let expired = doc["expiredScreen"], expired.shown {
+                        ExpiredScreen(doc: doc, screen: expired)
+                    }
+                    HeroMessage(doc: doc)
+                    if doc["menuDropdown"]?.has("open") == true {
+                        // index.ts closes the menu on a document click outside
+                        // it; the click lands on <body>.
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if let body = doc.body {
+                                    session.click(body)
+                                }
                             }
-                        }
+                    }
+                    // Under the menu button: .shell padding 14 + .header padding
+                    // 18 from the end; the 30px button is centred in the 46px
+                    // header, and the dropdown sits 6px below it.
+                    MenuDropdown(doc: doc)
+                        .padding(.top, 14 + 8 + 30 + 6)
+                        .padding(.trailing, 14 + 18)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
-                // Under the menu button: .shell padding 14 + .header padding
-                // 18 from the end; the 30px button is centred in the 46px
-                // header, and the dropdown sits 6px below it.
-                MenuDropdown(doc: doc)
-                    .padding(.top, 14 + 8 + 30 + 6)
-                    .padding(.trailing, 14 + 18)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            }
 
-            if let login = doc["loginScreen"], login.shown {
-                LoginView(doc: doc, screen: login)
-            }
-            if let limit = doc["deviceLimitScreen"], limit.shown {
-                DeviceLimitScreen(doc: doc)
-            }
-            if let loading = doc["loadingScreen"], loading.shown {
-                LoadingScreen(doc: doc)
-            }
-            if let settings = doc["settingsOverlay"], SettingsOverlay.isOpen(settings) {
-                SettingsOverlay(doc: doc, overlay: settings)
-            }
-            if let picker = doc["serverPickerOverlay"], picker.has("visible") {
-                ServerPickerOverlay(doc: doc, overlay: picker)
-            }
-            ForEach(["devicesModal", "diagnosticsModal", "updateOverlay"], id: \.self) { id in
-                if let modal = doc[id], modal.has("visible"), modal.shown {
-                    ModalOverlay(doc: doc, overlay: modal)
+                if let login = doc["loginScreen"], login.shown {
+                    LoginView(doc: doc, screen: login)
                 }
+                if let limit = doc["deviceLimitScreen"], limit.shown {
+                    DeviceLimitScreen(doc: doc)
+                }
+                if let loading = doc["loadingScreen"], loading.shown {
+                    LoadingScreen(doc: doc)
+                }
+                if let settings = doc["settingsOverlay"], SettingsOverlay.isOpen(settings) {
+                    SettingsOverlay(doc: doc, overlay: settings)
+                }
+                if let picker = doc["serverPickerOverlay"], picker.has("visible") {
+                    ServerPickerOverlay(doc: doc, overlay: picker)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .blur(radius: modals.isEmpty ? 0 : 6, opaque: true)
+            .animation(.easeInOut(duration: 0.2), value: modals.isEmpty)
+
+            ForEach(modals, id: \.nid) { modal in
+                ModalOverlay(doc: doc, overlay: modal)
             }
             if let recovery = doc["daemonRecoveryScreen"], recovery.shown {
                 RecoveryScreen(doc: doc, screen: recovery)

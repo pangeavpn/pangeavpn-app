@@ -1,59 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// .update-overlay.visible: a dim (55% black) over everything, the card
-/// centred. Used by #updateOverlay, #devicesModal and #diagnosticsModal.
-struct ModalOverlay: View {
-    let doc: UiDocument
-    let overlay: UiNode
-    @Environment(\.look) private var look
-    @Environment(UiSession.self) private var session
-    @State private var appeared = false
-
-    var body: some View {
-        let p = look.p
-        let card = overlay.elements.first { $0.has("update-modal") }
-        let width: CGFloat = card?.has("diagnostics-modal-card") == true ? 380 : (card?.has("devices-modal-card") == true ? 360 : 340)
-        let leading = card?.has("diagnostics-modal-card") == true
-        ZStack {
-            // backdrop-filter: blur(6px) is left out; the dim carries it.
-            RGBA(0, 0, 0, 0.55).color
-                .contentShape(Rectangle())
-                // A click on the backdrop is a click on the overlay element,
-                // which index.ts may take as "close".
-                .onTapGesture { session.click(overlay) }
-            if let card {
-                ScrollView(.vertical) {
-                    VStack(spacing: 14) {
-                        ForEach(card.elements.filter { $0.shown && !$0.has("update-close") }, id: \.nid) { child in
-                            DomElement(node: child, alignment: leading ? .leading : .center)
-                        }
-                    }
-                    .padding(EdgeInsets(top: 32, leading: 24, bottom: 24, trailing: 24))
-                }
-                .scrollIndicators(.never)
-                .frame(width: width)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxHeight: 440 - 16)
-                .background(RoundedRectangle(cornerRadius: 20).fill(p.bgSurface.color))
-                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(p.border.color, lineWidth: 1))
-                .overlay(alignment: .topTrailing) {
-                    if let close = card.elements.first(where: { $0.has("update-close") }) {
-                        CloseButton(node: close).padding(8)
-                    }
-                }
-                .cardShadow()
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 8)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.2)) { appeared = true }
-        }
-    }
-}
-
 /// #expiredScreen: below the header (inset: header-h 0 0 0), the centred
 /// 340px column: mark, kicker, headline, body, date, actions, message.
 struct ExpiredScreen: View {
