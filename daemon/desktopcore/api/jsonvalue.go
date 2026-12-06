@@ -78,7 +78,7 @@ func get(v any, key string) any {
 		}
 	case string:
 		if key == "length" {
-			return float64(clientkit.JSStringLength(o))
+			return float64(clientkit.JSLength(o))
 		}
 	}
 	return clientkit.Undefined

@@ -111,7 +111,7 @@ func tailText(text string, maxBytes int) string {
 	if size <= maxBytes {
 		return text
 	}
-	kept := clientkit.NodeUTF8Decode([]byte(text)[size-maxBytes:])
+	kept := clientkit.JSDecodeUTF8([]byte(text)[size-maxBytes:])
 	return fmt.Sprintf("[...truncated, showing last %d bytes of %d]\n%s", len(kept), size, kept)
 }
 
@@ -283,7 +283,7 @@ func readTail(filePath string, maxBytes int64) (string, error) {
 	if _, err := f.ReadAt(buffer, size-length); err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	text := clientkit.NodeUTF8Decode(buffer)
+	text := clientkit.JSDecodeUTF8(buffer)
 	if size > length {
 		return fmt.Sprintf("[...truncated, showing last %d bytes of %d]\n%s", length, size, text), nil
 	}
@@ -366,7 +366,7 @@ func capTotal(sections []Section, budget int) []Section {
 			out[i] = newSection(section.Name, fmt.Sprintf("<%s omitted: payload size limit reached>", section.Name))
 			continue
 		}
-		kept := clientkit.NodeUTF8Decode([]byte(section.Text)[section.Bytes-remaining:])
+		kept := clientkit.JSDecodeUTF8([]byte(section.Text)[section.Bytes-remaining:])
 		remaining = 0
 		out[i] = newSection(section.Name, "[...truncated to fit the report]\n"+kept)
 	}

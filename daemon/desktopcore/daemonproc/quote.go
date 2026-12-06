@@ -13,7 +13,7 @@ import (
 // combineOutput is `${stdout}\n${stderr}`.trim(), each decoded as
 // Buffer#toString() does.
 func combineOutput(r Result) string {
-	return clientkit.JSTrim(clientkit.DecodeUTF8Lossy(r.Stdout) + "\n" + clientkit.DecodeUTF8Lossy(r.Stderr))
+	return clientkit.JSTrim(clientkit.JSDecodeUTF8(r.Stdout) + "\n" + clientkit.JSDecodeUTF8(r.Stderr))
 }
 
 // psSingleQuote doubles every single quote, for a PowerShell '...' string.

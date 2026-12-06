@@ -32,20 +32,6 @@ func JSTruthy(v any) bool {
 	return true
 }
 
-// JSStringLength is String.prototype.length: UTF-16 code units, so a rune
-// outside the Basic Multilingual Plane counts twice.
-func JSStringLength(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
-
 // JSToLowerCase is String.prototype.toLowerCase: Unicode's full, locale
 // independent lowercase mapping. It differs from strings.ToLower in two
 // places: U+0130 (İ) becomes "i̇" (two code points, not a bare "i"), and a

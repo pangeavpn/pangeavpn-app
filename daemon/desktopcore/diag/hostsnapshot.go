@@ -204,7 +204,7 @@ func runSnapshot(ctx context.Context, file string, args []string, hide bool) (st
 	stderr := &cappedBuffer{limit: hostSnapshotMaxBytes, over: overflow("stderr")}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	runErr := cmd.Run()
-	errOut := clientkit.NodeUTF8Decode(stderr.bytes())
+	errOut := clientkit.JSDecodeUTF8(stderr.bytes())
 	var err error
 	switch {
 	case runErr != nil && errors.Is(runErr, exec.ErrNotFound), runErr != nil && cmd.Process == nil:
@@ -214,7 +214,7 @@ func runSnapshot(ctx context.Context, file string, args []string, hide bool) (st
 	case runErr != nil:
 		err = fmt.Errorf("Command failed: %s\n%s", strings.Join(append([]string{file}, args...), " "), errOut)
 	}
-	text := clientkit.JSTrim(clientkit.NodeUTF8Decode(stdout.bytes()))
+	text := clientkit.JSTrim(clientkit.JSDecodeUTF8(stdout.bytes()))
 	if err != nil && text == "" {
 		return "", err
 	}

@@ -11,65 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
-	"unicode/utf8"
 )
 
 // JavaScript semantics the desktop core's local-state modules (secureStore,
 // profileCache, panicWipe, settingsFile, the daemon client) rely on: number
 // to string, JSON.stringify, property order, Buffer's UTF-8 decoding and
 // Node's path.win32 / path.posix joins.
-
-// FormatJSNumber is Number.prototype.toString() in radix 10 (ECMAScript
-// Number::toString): the shortest round-tripping digits, in fixed notation
-// for exponents in [-7, 21) and exponential notation outside it.
-func FormatJSNumber(f float64) string {
-	switch {
-	case math.IsNaN(f):
-		return "NaN"
-	case math.IsInf(f, 1):
-		return "Infinity"
-	case math.IsInf(f, -1):
-		return "-Infinity"
-	case f == 0:
-		return "0" // -0 too
-	}
-	sign := ""
-	if f < 0 {
-		sign = "-"
-		f = -f
-	}
-	// "d.ddde±x": the shortest digits, as ECMAScript picks them.
-	e := strconv.FormatFloat(f, 'e', -1, 64)
-	mant, expPart, _ := strings.Cut(e, "e")
-	digits := strings.Replace(mant, ".", "", 1)
-	exp, _ := strconv.Atoi(expPart)
-	k := len(digits)
-	n := exp + 1 // value = 0.digits × 10^n
-	switch {
-	case k <= n && n <= 21:
-		return sign + digits + strings.Repeat("0", n-k)
-	case 0 < n && n <= 21:
-		return sign + digits[:n] + "." + digits[n:]
-	case -6 < n && n <= 0:
-		return sign + "0." + strings.Repeat("0", -n) + digits
-	}
-	es := "+"
-	if n-1 < 0 {
-		es = "-"
-	}
-	ev := strconv.Itoa(abs(n - 1))
-	if k == 1 {
-		return sign + digits + "e" + es + ev
-	}
-	return sign + digits[:1] + "." + digits[1:] + "e" + es + ev
-}
-
-func abs(i int) int {
-	if i < 0 {
-		return -i
-	}
-	return i
-}
 
 // OrderedJSObject is a JavaScript object's own enumerable string properties
 // in the order Object.keys reports them: array-index keys ascending, then
@@ -263,7 +210,7 @@ func stringifyInto(b *strings.Builder, v any) bool {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			b.WriteString("null")
 		} else {
-			b.WriteString(FormatJSNumber(f))
+			b.WriteString(JSNumberToString(f))
 		}
 		return true
 	}
@@ -277,14 +224,14 @@ func stringifyInto(b *strings.Builder, v any) bool {
 			b.WriteString("false")
 		}
 	case string:
-		b.WriteString(QuoteJSONString(t))
+		b.WriteString(JSONQuote(t))
 	case []string:
 		b.WriteByte('[')
 		for i, e := range t {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			b.WriteString(QuoteJSONString(e))
+			b.WriteString(JSONQuote(e))
 		}
 		b.WriteByte(']')
 	case []any:
@@ -339,104 +286,11 @@ func writeObject(b *strings.Builder, keys []string, get func(string) any) {
 			b.WriteByte(',')
 		}
 		first = false
-		b.WriteString(QuoteJSONString(k))
+		b.WriteString(JSONQuote(k))
 		b.WriteByte(':')
 		b.WriteString(item.String())
 	}
 	b.WriteByte('}')
-}
-
-// QuoteJSONString is JSON.stringify of a string: only '"', '\\' and control
-// characters are escaped (\b \f \n \r \t, else \u00xx in lowercase hex);
-// '<', '>', '&', U+2028 and U+2029 are written as they are.
-func QuoteJSONString(s string) string {
-	var b strings.Builder
-	b.Grow(len(s) + 2)
-	b.WriteByte('"')
-	for _, r := range s { // invalid UTF-8 reads as U+FFFD, as Go's decoder gave it
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			if r < 0x20 {
-				fmt.Fprintf(&b, `\u%04x`, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
-// DecodeUTF8Lossy is Buffer.toString("utf8") (the WHATWG UTF-8 decoder):
-// each maximal ill-formed subsequence becomes one U+FFFD. Go's own
-// conversions differ, replacing whole runs or single bytes.
-func DecodeUTF8Lossy(b []byte) string {
-	if utf8.Valid(b) {
-		return string(b)
-	}
-	var out strings.Builder
-	out.Grow(len(b) + 8)
-	for i := 0; i < len(b); {
-		c := b[i]
-		if c < 0x80 {
-			out.WriteByte(c)
-			i++
-			continue
-		}
-		need, lo, hi := 0, byte(0x80), byte(0xBF)
-		switch {
-		case c >= 0xC2 && c <= 0xDF:
-			need = 1
-		case c == 0xE0:
-			need, lo = 2, 0xA0
-		case c == 0xED:
-			need, hi = 2, 0x9F
-		case c >= 0xE1 && c <= 0xEF:
-			need = 2
-		case c == 0xF0:
-			need, lo = 3, 0x90
-		case c == 0xF4:
-			need, hi = 3, 0x8F
-		case c >= 0xF1 && c <= 0xF3:
-			need = 3
-		default:
-			out.WriteRune(utf8.RuneError)
-			i++
-			continue
-		}
-		j := i + 1
-		ok := true
-		for n := 0; n < need; n++ {
-			if j >= len(b) || b[j] < lo || b[j] > hi {
-				ok = false
-				break
-			}
-			lo, hi = 0x80, 0xBF
-			j++
-		}
-		if ok {
-			out.Write(b[i:j])
-		} else {
-			// The offending byte is not consumed: it starts the next sequence.
-			out.WriteRune(utf8.RuneError)
-		}
-		i = j
-	}
-	return out.String()
 }
 
 // EncodeUTF16LE is Buffer.from(s, "utf16le").

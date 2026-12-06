@@ -614,9 +614,9 @@ func (p *Presenter) applyRegionStyle(style string) {
 	root := p.doc.DocumentElement()
 	root.SetData("regionStyle", style)
 	// Labels some layouts draw from CSS (content: var(--…)), so they stay translated.
-	root.StyleSet("--region-current-label", clientkit.QuoteJSONString(p.t("hero.yourLocation")))
-	root.StyleSet("--region-column-location", clientkit.QuoteJSONString(p.t("serverPicker.columnLocation")))
-	root.StyleSet("--region-column-load", clientkit.QuoteJSONString(p.t("serverPicker.columnLoad")))
+	root.StyleSet("--region-current-label", clientkit.JSONQuote(p.t("hero.yourLocation")))
+	root.StyleSet("--region-column-location", clientkit.JSONQuote(p.t("serverPicker.columnLocation")))
+	root.StyleSet("--region-column-load", clientkit.JSONQuote(p.t("serverPicker.columnLoad")))
 	if style == "drawer" {
 		p.serverPickerLabel.SetTextContent(p.t("hero.changeLocation"))
 	} else {

@@ -25,65 +25,6 @@ import (
 // ---------------------------------------------------------------------------
 // Bytes, dates and JSON as Node sees them.
 
-// NodeUTF8Decode is buf.toString("utf8"): the WHATWG decoder, which replaces
-// each maximal invalid subsequence with one U+FFFD (Go's range loop would
-// emit one per byte).
-func NodeUTF8Decode(b []byte) string {
-	var out strings.Builder
-	out.Grow(len(b))
-	needed, seen := 0, 0
-	var cp rune
-	lower, upper := byte(0x80), byte(0xBF)
-	for i := 0; i < len(b); i++ {
-		c := b[i]
-		if needed == 0 {
-			switch {
-			case c <= 0x7F:
-				out.WriteByte(c)
-			case c >= 0xC2 && c <= 0xDF:
-				needed, cp = 1, rune(c&0x1F)
-			case c >= 0xE0 && c <= 0xEF:
-				if c == 0xE0 {
-					lower = 0xA0
-				}
-				if c == 0xED {
-					upper = 0x9F
-				}
-				needed, cp = 2, rune(c&0x0F)
-			case c >= 0xF0 && c <= 0xF4:
-				if c == 0xF0 {
-					lower = 0x90
-				}
-				if c == 0xF4 {
-					upper = 0x8F
-				}
-				needed, cp = 3, rune(c&0x07)
-			default:
-				out.WriteRune(0xFFFD)
-			}
-			continue
-		}
-		if c < lower || c > upper {
-			needed, seen, cp = 0, 0, 0
-			lower, upper = 0x80, 0xBF
-			out.WriteRune(0xFFFD)
-			i-- // the byte starts over
-			continue
-		}
-		lower, upper = 0x80, 0xBF
-		cp = cp<<6 | rune(c&0x3F)
-		seen++
-		if seen == needed {
-			out.WriteRune(cp)
-			needed, seen, cp = 0, 0, 0
-		}
-	}
-	if needed != 0 {
-		out.WriteRune(0xFFFD)
-	}
-	return out.String()
-}
-
 // ErrInvalidTimeValue is the RangeError Date#toISOString throws on an invalid date.
 var ErrInvalidTimeValue = errors.New("Invalid time value")
 
@@ -222,35 +163,6 @@ func JSONStringify(value any, indent string) (string, bool) {
 	return b.String(), ok
 }
 
-func jsonQuote(b *strings.Builder, s string) {
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			if r < 0x20 {
-				fmt.Fprintf(b, `\u%04x`, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-}
-
 func jsonStringify(b *strings.Builder, value any, indent, cur string) bool {
 	switch v := value.(type) {
 	case nil:
@@ -262,7 +174,7 @@ func jsonStringify(b *strings.Builder, value any, indent, cur string) bool {
 			b.WriteString("false")
 		}
 	case string:
-		jsonQuote(b, v)
+		b.WriteString(JSONQuote(v))
 	case json.RawMessage:
 		parsed, err := JSONParse(v)
 		if err != nil {
@@ -314,7 +226,7 @@ func jsonStringify(b *strings.Builder, value any, indent, cur string) bool {
 				continue
 			}
 			var kb strings.Builder
-			jsonQuote(&kb, p.Key)
+			(&kb).WriteString(JSONQuote(p.Key))
 			sep := ":"
 			if indent != "" {
 				sep = ": "
@@ -422,13 +334,6 @@ func JSToUpperCase(s string) string {
 
 // ---------------------------------------------------------------------------
 // String(value) and Number#toString.
-
-func absInt(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
-}
 
 // JSParseInt is Number.parseInt(s, radix) for radix 2..36 (0 means 10, or
 // 16 after a 0x prefix): leading whitespace and a sign are skipped, then the

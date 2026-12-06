@@ -153,7 +153,7 @@ var uts46 = idna.New(
 // lowercased: its xn-- labels are not checked, so "xn--a" passes as is,
 // while the same label beside a non-ASCII one fails.
 func domainToASCII(input string) (string, bool) {
-	domain := clientkit.NodeUTF8Decode(percentDecode(input))
+	domain := clientkit.JSDecodeUTF8(percentDecode(input))
 	var ascii string
 	if isASCII(domain) {
 		ascii = strings.ToLower(domain)

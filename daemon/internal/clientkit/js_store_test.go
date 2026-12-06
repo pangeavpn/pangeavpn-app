@@ -27,7 +27,7 @@ func TestFormatJSNumber(t *testing.T) {
 		0.30000000000000004:   "0.30000000000000004",
 	}
 	for in, want := range cases {
-		if got := FormatJSNumber(in); got != want {
+		if got := JSNumberToString(in); got != want {
 			t.Errorf("FormatJSNumber(%v) = %q, want %q", in, got, want)
 		}
 	}
@@ -63,7 +63,7 @@ func TestOrderedJSONRoundTrip(t *testing.T) {
 }
 
 func TestQuoteJSONString(t *testing.T) {
-	if got := QuoteJSONString("a\"\\\n\x01<>&\u2028é"); got != "\"a\\\"\\\\\\n\\u0001<>&\u2028é\"" {
+	if got := JSONQuote("a\"\\\n\x01<>&\u2028é"); got != "\"a\\\"\\\\\\n\\u0001<>&\u2028é\"" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -81,7 +81,7 @@ func TestDecodeUTF8Lossy(t *testing.T) {
 		{[]byte{0xf0, 0x9f, 0x98, 0x80}, "😀"},
 	}
 	for _, c := range cases {
-		if got := DecodeUTF8Lossy(c.in); got != c.want {
+		if got := JSDecodeUTF8(c.in); got != c.want {
 			t.Errorf("DecodeUTF8Lossy(%x) = %q, want %q", c.in, got, c.want)
 		}
 	}

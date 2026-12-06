@@ -545,7 +545,7 @@ func (u *Updater) fetchChecksums(ctx context.Context, url string) (string, error
 		return "", err
 	}
 	text := clientkit.JSDecodeUTF8(body)
-	if clientkit.JSStringLength(text) > maxChecksumsBytes {
+	if clientkit.JSLength(text) > maxChecksumsBytes {
 		return "", errors.New("checksums file is too large")
 	}
 	return text, nil

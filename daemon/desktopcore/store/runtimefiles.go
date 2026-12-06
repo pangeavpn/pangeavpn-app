@@ -85,7 +85,7 @@ func readTrimmed(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return clientkit.JSTrim(clientkit.DecodeUTF8Lossy(raw)), nil
+	return clientkit.JSTrim(clientkit.JSDecodeUTF8(raw)), nil
 }
 
 // Confirms the daemon's token exists and is well-formed, never (re)creating it,
@@ -149,7 +149,7 @@ func ensureConfigFile(configPath string) error {
 			return err
 		}
 	} else {
-		content = clientkit.DecodeUTF8Lossy(raw)
+		content = clientkit.JSDecodeUTF8(raw)
 	}
 
 	if clientkit.JSTrim(content) != "" {

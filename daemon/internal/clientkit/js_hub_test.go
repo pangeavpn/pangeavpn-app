@@ -27,7 +27,7 @@ func TestJSTruthy(t *testing.T) {
 
 func TestJSStringLength(t *testing.T) {
 	for s, want := range map[string]int{"": 0, "abc": 3, "\u00e9": 1, "\u20ac": 1, "\U0001f600": 2, "a\U0001f600b": 4} {
-		if got := JSStringLength(s); got != want {
+		if got := JSLength(s); got != want {
 			t.Errorf("JSStringLength(%q) = %d, want %d", s, got, want)
 		}
 	}

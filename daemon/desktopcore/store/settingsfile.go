@@ -45,7 +45,7 @@ var errInvalidJSON = errors.New("invalid JSON")
 // parseJSONText is JSON.parse over a file read as UTF-8: invalid bytes read
 // as U+FFFD, and the value comes back verbatim.
 func parseJSONText(raw []byte) (json.RawMessage, error) {
-	text := []byte(clientkit.DecodeUTF8Lossy(raw))
+	text := []byte(clientkit.JSDecodeUTF8(raw))
 	if !json.Valid(text) {
 		return nil, errInvalidJSON
 	}

@@ -123,7 +123,7 @@ func DeferredUserCleanupCommand(ctx PanicWipeContext) *CleanupCommand {
 	if !math.IsNaN(ctx.AppPID) && !math.IsInf(ctx.AppPID, 0) {
 		pid = math.Trunc(ctx.AppPID)
 	}
-	pidText := clientkit.FormatJSNumber(pid)
+	pidText := clientkit.JSNumberToString(pid)
 
 	if ctx.Platform == "win32" {
 		lines := []string{"$ErrorActionPreference='SilentlyContinue'"}
