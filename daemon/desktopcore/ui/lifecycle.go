@@ -1417,7 +1417,7 @@ func writeJSONValue(b *strings.Builder, value any, indent string) {
 			b.WriteString(clientkit.JSNumberToString(v))
 		}
 	case string:
-		writeJSONString(b, v)
+		b.WriteString(clientkit.JSONQuote(v))
 	case []any:
 		if len(v) == 0 {
 			b.WriteString("[]")
@@ -1443,7 +1443,7 @@ func writeJSONValue(b *strings.Builder, value any, indent string) {
 				b.WriteString(",\n")
 			}
 			b.WriteString(inner)
-			writeJSONString(b, m.key)
+			b.WriteString(clientkit.JSONQuote(m.key))
 			b.WriteString(": ")
 			writeJSONValue(b, m.value, inner)
 		}
@@ -1473,39 +1473,6 @@ func jsPropertyOrder(o jsonObj) jsonObj {
 		return a < c
 	})
 	return append(index, rest...)
-}
-
-// writeJSONString quotes s as JSON.stringify does.
-func writeJSONString(b *strings.Builder, s string) {
-	const hex = "0123456789abcdef"
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			if r < 0x20 {
-				b.WriteString(`\u00`)
-				b.WriteByte(hex[r>>4])
-				b.WriteByte(hex[r&0xF])
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
 }
 
 // jsDateString is Date.prototype.toString(). Chrome names the zone in long

@@ -35,7 +35,7 @@ func (o *VdfObject) set(key string, value any) {
 }
 
 // Keys lists the keys in Object.keys order.
-func (o *VdfObject) Keys() []string { return jsOwnKeys(o.keys) }
+func (o *VdfObject) Keys() []string { return clientkit.JSPropertyOrder(o.keys) }
 
 // MarshalJSON writes the keys in Object.keys order.
 func (o *VdfObject) MarshalJSON() ([]byte, error) {

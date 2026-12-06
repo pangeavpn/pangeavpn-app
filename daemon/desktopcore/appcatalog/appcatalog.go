@@ -231,7 +231,7 @@ func (c *AppCatalog) rememberLocked(candidate CatalogCandidate, id string) {
 func (c *AppCatalog) knownRule(rule string) (CatalogCandidate, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	known, ok := c.byRule[splitRuleKey(rule, c.platform)]
+	known, ok := c.byRule[splittunnel.SplitRuleKey(rule, c.platform)]
 	return known, ok
 }
 
@@ -634,7 +634,7 @@ func (c *AppCatalog) loadCatalog(refresh bool) ([]CatalogCandidate, error) {
 	c.byRule = map[string]CatalogCandidate{}
 	for _, row := range rows {
 		if row.Rule != "" {
-			c.byRule[splitRuleKey(row.Rule, c.platform)] = row
+			c.byRule[splittunnel.SplitRuleKey(row.Rule, c.platform)] = row
 		}
 	}
 	for _, row := range rows {
@@ -664,7 +664,7 @@ func (c *AppCatalog) describeRule(rule string) CatalogCandidate {
 	}
 	kind := RuleKind(rule, c.platform)
 	candidate := CatalogCandidate{AppEntry: AppEntry{
-		ID:   "rule:" + splitRuleKey(rule, c.platform),
+		ID:   "rule:" + splittunnel.SplitRuleKey(rule, c.platform),
 		Name: DisplayNameForRule(rule, c.platform),
 		Rule: rule,
 		Kind: kind,
@@ -687,9 +687,9 @@ func (c *AppCatalog) describeRule(rule string) CatalogCandidate {
 }
 
 func (c *AppCatalog) isOwnImage(real string) bool {
-	target := splitRuleKey(real, c.platform)
+	target := splittunnel.SplitRuleKey(real, c.platform)
 	for _, own := range c.ownImages() {
-		key := splitRuleKey(own, c.platform)
+		key := splittunnel.SplitRuleKey(own, c.platform)
 		if target == key || (c.platform == "darwin" && strings.HasPrefix(target, key+"/")) {
 			return true
 		}

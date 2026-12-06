@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
@@ -339,9 +338,6 @@ func splitListsOf(config *splittunnel.Config) *view.SplitLists {
 	}
 	return &view.SplitLists{Enabled: config.Enabled, Apps: config.Apps, Cidrs: config.Cidrs}
 }
-
-// splitLen16 is a string's JavaScript length (UTF-16 code units).
-func splitLen16(s string) int { return len(utf16.Encode([]rune(s))) }
 
 func (p *Presenter) setSplitNote(el *dom.Node, text string, tone string) {
 	el.SetTextContent(text)
@@ -1049,9 +1045,9 @@ func (p *Presenter) fitSplitPath(el *dom.Node) {
 	if !ok || g.ClientWidth == 0 || g.ScrollWidth <= g.ClientWidth {
 		return
 	}
-	fullLen := splitLen16(full)
+	fullLen := clientkit.JSLength(full)
 	charWidth := g.ScrollWidth / float64(fullLen)
-	fits := func(text string) bool { return float64(splitLen16(text))*charWidth <= g.ClientWidth }
+	fits := func(text string) bool { return float64(clientkit.JSLength(text))*charWidth <= g.ClientWidth }
 	low := 8
 	high := fullLen - 1
 	best := view.MiddleEllipsis(full, float64(low))
