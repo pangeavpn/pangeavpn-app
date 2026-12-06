@@ -215,7 +215,6 @@ struct HeroState: View {
                              tracking: 0.06, background: .glow, borderMix: 0.38)
                 }
             }
-            .frame(minHeight: 14)
             HeroHeadline(node: doc["heroHeadline"])
             // One line, always: a long error scrolls inside the strip.
             CSSText(doc["detail"]?.textContent ?? "", Fonts.bodyNS(11.52), look.p.textMuted.color, lineHeight: 11.52 * 1.35)
@@ -226,7 +225,9 @@ struct HeroState: View {
 }
 
 /// .hero-dot: 6px, 4px in from the edge, with its 4px glow ring when lit;
-/// connecting pulses (opacity 1 to 0.35, 1.6s).
+/// connecting pulses (opacity 1 to 0.35, 1.6s). The ring is a box-shadow:
+/// it takes no room, so the kicker is as tall as its text (12px) unless a
+/// chip (18px) is in it.
 struct HeroDot: View {
     let color: RGBA
     let glow: RGBA?
@@ -240,7 +241,7 @@ struct HeroDot: View {
                 Circle().fill(glow?.color ?? .clear).frame(width: 14, height: 14)
                 Circle().fill(color.color).frame(width: 6, height: 6).opacity(alpha)
             }
-            .frame(width: 14, height: 14)
+            .frame(width: 14, height: 6)
         }
         // margin-left 4px puts the 6px dot at 4..10; the ring reaches 0..14.
         .padding(.trailing, -4)
