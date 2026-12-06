@@ -217,7 +217,7 @@ struct HeroState: View {
             }
             HeroHeadline(node: doc["heroHeadline"])
             // One line, always: a long error scrolls inside the strip.
-            CSSText(doc["detail"]?.textContent ?? "", Fonts.bodyNS(11.52), look.p.textMuted.color, lineHeight: 11.52 * 1.35)
+            CSSText(doc["detail"]?.textContent ?? "", Fonts.bodyNS(11.52), look.p.textMuted.color, lineHeight: cssLineHeight(11.52, 1.35))
                 .frame(height: 11.52 * 1.35, alignment: .topLeading)
                 .clipped()
         }
@@ -300,7 +300,7 @@ struct HeroHeadline: View {
         }
         // The line Text sets for the two faces together.
         let own = max(textLineHeight(light), textLineHeight(bold))
-        let lineHeight = size * 1.1
+        let lineHeight = cssLineHeight(size, 1.1)
         // Where Blink puts the baseline: its ascent for Helvetica is
         // raised (blinkAscentAdjust), and the line hangs from the floored
         // half-leading, negative here. At 22.4px: 19px down a 24.64px

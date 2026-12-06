@@ -80,7 +80,7 @@ struct DomElement: View {
             }
             let (font, color) = textStyle(n)
             return AnyView(
-                CSSText(text, font, color.color, lineHeight: font.pointSize * 1.45, lines: nil, align: textAlign)
+                CSSText(text, font, color.color, lineHeight: cssLineHeight(font.pointSize, 1.45), lines: nil, align: textAlign)
                     .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
             )
         }
