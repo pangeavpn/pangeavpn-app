@@ -62,15 +62,17 @@ private struct ModalCard: View {
         .frame(width: width - 50, alignment: diagnostics ? .leading : .center)
         .padding(EdgeInsets(top: 33, leading: 25, bottom: 25, trailing: 25))
 
-        // A ScrollView is as tall as it is offered, whatever it holds, so
-        // the card is its content unless that is too tall for the window.
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView(.vertical) { content }
-                .scrollIndicators(.never)
+        // A ScrollView is as tall as it is offered, whatever it holds, and
+        // so is .frame(maxHeight:): the card is its content unless that is
+        // too tall for the window.
+        CappedHeight(max: 440 - 16) {
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView(.vertical) { content }
+                    .scrollIndicators(.never)
+            }
         }
         .frame(width: width)
-        .frame(maxHeight: 440 - 16)
         .background(RoundedRectangle(cornerRadius: 20).fill(p.bgSurface.color))
         .cssBorder(p.border.color, radius: 20)
         .overlay(alignment: .topTrailing) {

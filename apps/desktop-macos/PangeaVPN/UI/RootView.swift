@@ -42,6 +42,8 @@ struct Screens: View {
             .compactMap { doc[$0] }
             .filter { $0.has("visible") && $0.shown }
         ZStack(alignment: .topLeading) {
+            // Behind the blurred layers, whose edges the blur thins.
+            look.p.bgBase.color
             ZStack(alignment: .topLeading) {
                 look.p.bgBase.color
 
@@ -88,7 +90,9 @@ struct Screens: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .blur(radius: modals.isEmpty ? 0 : 6, opaque: true)
+            // Not the opaque blur: that one took each layer for opaque,
+            // and text and the map's glow came out as solid blocks.
+            .blur(radius: modals.isEmpty ? 0 : 6)
             .animation(.easeInOut(duration: 0.2), value: modals.isEmpty)
 
             ForEach(modals, id: \.nid) { modal in
