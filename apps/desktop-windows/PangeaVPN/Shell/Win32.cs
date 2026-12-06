@@ -12,8 +12,7 @@ internal static partial class Win32
     public const int WM_DPICHANGED = 0x02E0;
     public const int WM_HOTKEY = 0x0312;
     public const int WM_CONTEXTMENU = 0x007B;
-    public const int WM_LBUTTONUP = 0x0202;
-    public const int WM_RBUTTONUP = 0x0205;
+    public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_APP = 0x8000;
     public const int WM_COPYDATA = 0x004A;
     public const int NIN_SELECT = 0x0400;
