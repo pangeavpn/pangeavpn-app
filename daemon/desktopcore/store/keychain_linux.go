@@ -59,7 +59,7 @@ func (k LibsecretKeychain) Decrypt(data []byte) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return clientkit.DecodeUTF8Lossy(plain), true
+	return clientkit.JSDecodeUTF8(plain), true
 }
 
 func chromiumCBCDecrypt(password, body []byte) ([]byte, error) {

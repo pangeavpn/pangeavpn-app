@@ -100,7 +100,7 @@ func TestJSRegExpLongRunsAreLinear(t *testing.T) {
 
 func TestNodeUTF8DecodeISOAndJSON(t *testing.T) {
 	// Buffer.from([0x61,0xe2,0x82,0x62,0xff,0xf0,0x9f,0x98]).toString() in node.
-	if got := NodeUTF8Decode([]byte{0x61, 0xe2, 0x82, 0x62, 0xff, 0xf0, 0x9f, 0x98}); got != "a�b��" {
+	if got := JSDecodeUTF8([]byte{0x61, 0xe2, 0x82, 0x62, 0xff, 0xf0, 0x9f, 0x98}); got != "a�b��" {
 		t.Errorf("utf8 decode: %q", got)
 	}
 	for ms, want := range map[float64]string{0: "1970-01-01T00:00:00.000Z", 1.9: "1970-01-01T00:00:00.001Z", -62198755200000: "-000001-01-01T00:00:00.000Z", 8.64e15: "+275760-09-13T00:00:00.000Z"} {

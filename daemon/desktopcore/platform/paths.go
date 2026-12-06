@@ -119,7 +119,7 @@ func (h Host) ReadDaemonTokens() ([]string, error) {
 			// otherwise ignore a missing/unreadable token candidate
 			continue
 		}
-		token := clientkit.JSTrim(clientkit.DecodeUTF8Lossy(content))
+		token := clientkit.JSTrim(clientkit.JSDecodeUTF8(content))
 		if token == "" || seen[token] {
 			continue
 		}

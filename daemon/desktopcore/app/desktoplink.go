@@ -231,7 +231,7 @@ func openSealedJSON(sealed any, keys DesktopLinkKeys) (any, error) {
 	if err != nil {
 		return nil, sealError("sealed credential did not open")
 	}
-	parsed, err := clientkit.JSONParse([]byte(clientkit.NodeUTF8Decode(plaintext)))
+	parsed, err := clientkit.JSONParse([]byte(clientkit.JSDecodeUTF8(plaintext)))
 	if err != nil {
 		return nil, sealError("sealed payload is not JSON")
 	}

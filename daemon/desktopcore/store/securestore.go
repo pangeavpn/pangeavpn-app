@@ -129,7 +129,7 @@ func loadManifest(dir string) []string {
 	if err != nil {
 		return nil
 	}
-	parsed, err := clientkit.DecodeOrderedJSON([]byte(clientkit.DecodeUTF8Lossy(raw)))
+	parsed, err := clientkit.DecodeOrderedJSON([]byte(clientkit.JSDecodeUTF8(raw)))
 	if err != nil {
 		return nil
 	}
@@ -264,7 +264,7 @@ func decryptLocal(key, data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return clientkit.DecodeUTF8Lossy(plain), nil
+	return clientkit.JSDecodeUTF8(plain), nil
 }
 
 func (s *SecureStore) writeSecretNow(filePath, value string) error {
@@ -333,7 +333,7 @@ func (s *SecureStore) ReadSecret(filePath string) (string, bool) {
 		return "", false
 	}
 
-	value := clientkit.DecodeUTF8Lossy(data)
+	value := clientkit.JSDecodeUTF8(data)
 	_ = s.WriteSecret(filePath, value)
 	return value, true
 }

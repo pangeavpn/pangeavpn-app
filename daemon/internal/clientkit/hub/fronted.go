@@ -46,7 +46,7 @@ func NormalizeFrontedEndpoint(value any) (host string, ok bool) {
 		return "", false
 	}
 	host = clientkit.JSToLowerCase(clientkit.JSTrim(s))
-	if n := clientkit.JSStringLength(host); n == 0 || n > maxHostnameLength {
+	if n := clientkit.JSLength(host); n == 0 || n > maxHostnameLength {
 		return "", false
 	}
 	if frontedIPv4Like.MatchString(host) {

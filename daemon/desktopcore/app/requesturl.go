@@ -405,5 +405,5 @@ func formDecode(s string) string {
 	// The query was percent-encoded as UTF-8 by the URL parser before
 	// URLSearchParams decoded it, so raw code points come back as written.
 	raw := []byte(strings.ReplaceAll(s, "+", " "))
-	return clientkit.NodeUTF8Decode(percentDecode(string(raw)))
+	return clientkit.JSDecodeUTF8(percentDecode(string(raw)))
 }

@@ -199,7 +199,7 @@ func OpenName(k []byte, deviceID string, sealed any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return clientkit.NodeUTF8Decode(plain), true
+	return clientkit.JSDecodeUTF8(plain), true
 }
 
 // CheckDeviceName trims a name and checks it like the mobile core does;

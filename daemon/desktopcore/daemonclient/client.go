@@ -658,7 +658,7 @@ func (r hubProxyReply) failure(fallback string) error {
 	case string:
 		return errors.New(t)
 	case float64:
-		return errors.New(clientkit.FormatJSNumber(t))
+		return errors.New(clientkit.JSNumberToString(t))
 	case bool:
 		return errors.New("true")
 	}
@@ -797,7 +797,7 @@ func numberQuery(key string, n *float64) string {
 	if n == nil {
 		return ""
 	}
-	return "?" + key + "=" + clientkit.FormatJSNumber(*n)
+	return "?" + key + "=" + clientkit.JSNumberToString(*n)
 }
 
 // GetLogs returns the daemon's in-memory log since a sequence number, as
