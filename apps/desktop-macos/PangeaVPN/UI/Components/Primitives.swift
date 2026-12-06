@@ -172,18 +172,21 @@ private struct Paragraph: View {
     let align: TextAlignment
     @Environment(\.layoutDirection) private var direction
     @Environment(\.displayScale) private var scale
+    @State private var placed = PlacedWidth()
 
     var body: some View {
         let setter = LineSetter.of(text, font, tracking)
-        ParagraphBox(setter: setter, target: target) {
+        ParagraphBox(setter: setter, target: target, placed: placed) {
             GeometryReader { g in
-                // Where the paragraph's top falls within a pixel: all the
-                // drawing needs of the position, and it changes seldom
+                // Where the paragraph's corner falls within a pixel: all
+                // the drawing needs of the position, and it changes seldom
                 // (scrolling moves by whole pixels).
-                let top = (g.frame(in: .global).minY + ParagraphBox.bleed) * scale
-                let phase = ((top - top.rounded(.down)) * 64).rounded() / 64
+                let frame = g.frame(in: .global)
+                let bleed = ParagraphBox.bleed
                 ParagraphLines(setter: setter, font: font, color: color, tracking: tracking, target: target,
-                               above: above, edge: edge, phase: phase, scale: scale)
+                               above: above, edge: edge, width: placed.width ?? frame.width - 2 * bleed,
+                               phase: CGPoint(x: Self.phase((frame.minX + bleed) * scale), y: Self.phase((frame.minY + bleed) * scale)),
+                               scale: scale)
                     .equatable()
             }
         }
@@ -191,6 +194,11 @@ private struct Paragraph: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// The part of a pixel a position is into one, to 1/64.
+    private static func phase(_ at: CGFloat) -> CGFloat {
+        ((at - at.rounded(.down)) * 64).rounded() / 64
     }
 
     /// 0 for lines at the left, 0.5 centred, 1 at the right.
@@ -212,18 +220,20 @@ private struct ParagraphLines: View, Equatable {
     let target: CGFloat
     let above: CGFloat
     let edge: CGFloat
-    let phase: CGFloat
+    /// The width the paragraph was laid out at. The canvas's own is that
+    /// to a whole pixel, and a pixel less broke the lines a word early.
+    let width: CGFloat
+    let phase: CGPoint
     let scale: CGFloat
 
     static func == (a: ParagraphLines, b: ParagraphLines) -> Bool {
         a.setter === b.setter && a.color == b.color && a.target == b.target && a.above == b.above
-            && a.edge == b.edge && a.phase == b.phase && a.scale == b.scale
+            && a.edge == b.edge && a.width == b.width && a.phase == b.phase && a.scale == b.scale
     }
 
     var body: some View {
-        Canvas { context, size in
+        Canvas { context, _ in
             let bleed = ParagraphBox.bleed
-            let width = size.width - 2 * bleed
             for (k, line) in setter.lines(in: width).lines.enumerated() where !line.text.isEmpty {
                 let set = context.resolve(
                     Text(line.text)
@@ -234,11 +244,11 @@ private struct ParagraphLines: View, Equatable {
                 // Blink rounds each line box's top where it lands on the
                 // screen. The canvas is itself drawn from the nearest
                 // pixel, so a line is a whole number of pixels from its
-                // top: at a fraction, the Text was drawn from the pixel
+                // corner: at a fraction, the Text was drawn from the pixel
                 // below (a paragraph 0.78px into a pixel sat one low).
-                let top = (phase + CGFloat(k) * target * scale).rounded() - phase.rounded()
-                context.draw(set, at: CGPoint(x: bleed + (width - line.width) * edge, y: bleed + top / scale + above),
-                             anchor: .topLeading)
+                let left = (phase.x + (width - line.width) * edge * scale).rounded() - phase.x.rounded()
+                let top = (phase.y + CGFloat(k) * target * scale).rounded() - phase.y.rounded()
+                context.draw(set, at: CGPoint(x: bleed + left / scale, y: bleed + top / scale + above), anchor: .topLeading)
             }
         }
     }
@@ -250,6 +260,7 @@ private struct ParagraphLines: View, Equatable {
 private struct ParagraphBox: Layout {
     let setter: LineSetter
     let target: CGFloat
+    let placed: PlacedWidth
     static let bleed: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -259,9 +270,16 @@ private struct ParagraphBox: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let bleed = Self.bleed
+        placed.width = bounds.width
         subviews.first?.place(at: CGPoint(x: bounds.minX - bleed, y: bounds.minY - bleed), anchor: .topLeading,
                               proposal: ProposedViewSize(width: bounds.width + 2 * bleed, height: bounds.height + 2 * bleed))
     }
+}
+
+/// The width a paragraph's box was placed at, from its layout to its
+/// drawing: a view is told its size only to the whole pixel.
+private final class PlacedWidth {
+    var width: CGFloat?
 }
 
 /// A text's line breaks at a width, as Core Text's typesetter suggests
