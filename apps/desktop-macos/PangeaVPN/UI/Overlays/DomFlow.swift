@@ -198,11 +198,7 @@ struct DeviceItem: View {
                 }
                 if let date = info?.findClass("device-date") {
                     // It wraps where the actions leave it little room.
-                    // Word by word: Text re-breaks a paragraph to keep a
-                    // last word company ("Added Sep / 10, 2026" for the
-                    // renderer's "Added Sep 10, / 2026"), and no ending
-                    // tried talked it out of that.
-                    CSSWords(text: date.textContent, font: Fonts.bodyNS(12), color: p.textMuted.color)
+                    CSSText(date.textContent, Fonts.bodyNS(12), p.textMuted.color, lines: nil)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
