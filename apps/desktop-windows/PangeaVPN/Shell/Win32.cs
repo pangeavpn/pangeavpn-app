@@ -13,6 +13,7 @@ internal static partial class Win32
     public const int WM_HOTKEY = 0x0312;
     public const int WM_CONTEXTMENU = 0x007B;
     public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_NCCALCSIZE = 0x0083;
     public const int WM_APP = 0x8000;
     public const int WM_COPYDATA = 0x004A;
     public const int NIN_SELECT = 0x0400;
@@ -33,6 +34,8 @@ internal static partial class Win32
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_LAYERED = 0x80000;
     public const uint LWA_ALPHA = 0x2;
+
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
 
     public const uint IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10, LR_DEFAULTSIZE = 0x40;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
@@ -153,6 +156,12 @@ internal static partial class Win32
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int index);
     [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hWnd, int index, int value);
     [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    public delegate IntPtr SubclassProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam, IntPtr id, IntPtr data);
+    [DllImport("comctl32.dll")] public static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc proc, IntPtr id, IntPtr data);
+    [DllImport("comctl32.dll")] public static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc proc, IntPtr id);
+    [DllImport("comctl32.dll")] public static extern IntPtr DefSubclassProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
