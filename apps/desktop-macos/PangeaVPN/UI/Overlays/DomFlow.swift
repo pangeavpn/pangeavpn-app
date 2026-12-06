@@ -198,13 +198,11 @@ struct DeviceItem: View {
                 }
                 if let date = info?.findClass("device-date") {
                     // It wraps where the actions leave it little room.
-                    // EXPERIMENT (one CI run): Text pulls a word down to
-                    // keep the last one company ("Sep / 10, 2026" for the
-                    // renderer's "Sep 10, / 2026"); three endings that
-                    // might stop it, one a row.
-                    let row = item.parent?.elements.firstIndex(where: { $0.nid == item.nid }) ?? 0
-                    let ending = [" \u{200B}", " \u{00A0}", "\u{200B}"][row % 3]
-                    CSSText(date.textContent + ending, Fonts.bodyNS(12), p.textMuted.color, lines: nil)
+                    // Word by word: Text re-breaks a paragraph to keep a
+                    // last word company ("Added Sep / 10, 2026" for the
+                    // renderer's "Added Sep 10, / 2026"), and no ending
+                    // tried talked it out of that.
+                    CSSWords(text: date.textContent, font: Fonts.bodyNS(12), color: p.textMuted.color)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

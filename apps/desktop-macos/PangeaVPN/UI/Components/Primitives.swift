@@ -113,6 +113,71 @@ private struct LineBoxes: Layout {
     }
 }
 
+/// A short paragraph set a word at a time and wrapped as CSS wraps one:
+/// each line takes every word that fits, and the lines are a line-height
+/// apart. For where Text's own breaking differs from the renderer's.
+struct CSSWords: View {
+    let text: String
+    let font: NSFont
+    let color: Color
+
+    var body: some View {
+        let words = text.split(separator: " ").map(String.init)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        GreedyLines(
+            widths: words.map { ($0 as NSString).size(withAttributes: attributes).width },
+            space: (" " as NSString).size(withAttributes: attributes).width,
+            lineHeight: cssNormalLineHeight(font)
+        ) {
+            ForEach(words.indices, id: \.self) { i in
+                CSSText(words[i], font, color)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+/// CSSWords' line breaking: `widths` are the words' advances.
+private struct GreedyLines: Layout {
+    let widths: [CGFloat]
+    let space: CGFloat
+    let lineHeight: CGFloat
+
+    /// Each word's line and offset in it, and the widest line.
+    private func lines(in available: CGFloat?) -> (places: [(line: Int, x: CGFloat)], widest: CGFloat) {
+        var places: [(line: Int, x: CGFloat)] = []
+        var line = 0
+        var x: CGFloat = 0
+        var widest: CGFloat = 0
+        for width in widths {
+            // A hair's allowance: the advances are sums of fractions.
+            if x > 0, let available, x + width > available + 0.01 {
+                line += 1
+                x = 0
+            }
+            places.append((line, x))
+            widest = max(widest, x + width)
+            x += width + space
+        }
+        return (places, widest)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (places, widest) = lines(in: proposal.width)
+        return CGSize(width: widest, height: CGFloat((places.last?.line ?? 0) + 1) * lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (places, _) = lines(in: bounds.width)
+        for (subview, place) in zip(subviews, places) {
+            subview.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + CGFloat(place.line) * lineHeight),
+                          anchor: .topLeading, proposal: .unspecified)
+        }
+    }
+}
+
 /// A button the renderer drew: no AppKit chrome, the whole frame clickable.
 struct BareButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
