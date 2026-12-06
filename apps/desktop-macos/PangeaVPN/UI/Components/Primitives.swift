@@ -48,7 +48,7 @@ struct CSSText: View {
         // glyphs. Split evenly, a 1.92px leading put the settings
         // description a pixel low.
         let above = ((target - normal) / 2).rounded(.down) + raised
-        Text(uppercase ? text.uppercased() : text)
+        let set = Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
             .tracking(tracking)
             .foregroundStyle(color)
@@ -57,24 +57,59 @@ struct CSSText: View {
             // Lines `target` apart; a box tighter than Text's line cannot
             // be, and only its first line is placed.
             .lineSpacing(max(0, target - own))
-            // Negative where the box is tighter than Text's line: the
-            // glyphs rise by the half, and what Text adds under the last
-            // line is given back, so n lines are n line boxes tall.
-            .padding(.top, above)
-            .padding(.bottom, target - own - above)
-            .fixedSize(horizontal: false, vertical: true)
-            // One line is its line box's height, the glyphs where Blink
-            // puts them from its top.
-            .frame(height: lines == 1 ? target : nil, alignment: .top)
-            .overlay(alignment: .topLeading) {
-                if let underlineOffset {
-                    // A pixel thick, its top the offset below the baseline.
-                    Rectangle()
-                        .fill(color)
-                        .frame(height: 1)
-                        .offset(y: above + font.ascender.rounded() + underlineOffset)
-                }
+        Group {
+            if lines == 1 {
+                set
+                    // Negative where the box is tighter than Text's line:
+                    // the glyphs rise by the half, and what Text adds under
+                    // the line is given back.
+                    .padding(.top, above)
+                    .padding(.bottom, target - own - above)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // One line is its line box's height, the glyphs where
+                    // Blink puts them from its top.
+                    .frame(height: target, alignment: .top)
+            } else {
+                LineBoxes(own: own, target: target, above: above) { set }
             }
+        }
+        .overlay(alignment: .topLeading) {
+            if let underlineOffset {
+                // A pixel thick, its top the offset below the baseline.
+                Rectangle()
+                    .fill(color)
+                    .frame(height: 1)
+                    .offset(y: above + font.ascender.rounded() + underlineOffset)
+            }
+        }
+    }
+}
+
+/// A wrapped paragraph as its CSS line boxes: n lines are n line-heights
+/// tall, the first line's glyphs `above` below the top. Text reports its
+/// own height rounded up to a whole pixel (three 15px lines 2.47px apart
+/// are 50px to it, not 49.94), and the fractions added up down a pane: the
+/// settings pane's first switch was laid out at y 261.52 for the
+/// renderer's 261.48, and drawn a pixel lower. The number of lines is read
+/// back from that height.
+private struct LineBoxes: Layout {
+    let own: CGFloat
+    let target: CGFloat
+    let above: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let size = text.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let gap = max(0, target - own)
+        let lines = max(1, ((size.height + gap) / (own + gap)).rounded())
+        // A box tighter than Text's line keeps Text's lines, as one line
+        // does: the last gives back what the first gave up.
+        return CGSize(width: size.width, height: lines * own + (lines - 1) * gap + target - own)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.minY + above), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
