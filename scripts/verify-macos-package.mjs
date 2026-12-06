@@ -150,7 +150,18 @@ export function expectedResources() {
 }
 
 export function allowedEntitlements() {
-  return plistKeys(fs.readFileSync(ENTITLEMENTS_FILE, "utf8").replace(/<!--[\s\S]*?-->/g, ""));
+  return plistKeys(stripXmlComments(fs.readFileSync(ENTITLEMENTS_FILE, "utf8")));
+}
+
+// Until none is left: removing one comment can leave the makings of another
+// ("<!-<!-- -->- x -->").
+function stripXmlComments(xml) {
+  let previous;
+  do {
+    previous = xml;
+    xml = xml.replace(/<!--[\s\S]*?-->/g, "");
+  } while (xml !== previous);
+  return xml;
 }
 
 export function teamFromIdentity(identity) {
@@ -595,11 +606,13 @@ const MACHO_MAGIC = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xc
 export function isMachO(file) {
   let fd;
   try {
-    const stat = fs.lstatSync(file);
+    // Opened first (a link is refused, as lstat saw it for what it was) and
+    // then asked about, so the answer is about the file that is read.
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+    const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size < 4) {
       return false;
     }
-    fd = fs.openSync(file, "r");
     const head = Buffer.alloc(4);
     fs.readSync(fd, head, 0, 4, 0);
     return MACHO_MAGIC.has(head.readUInt32BE(0));
