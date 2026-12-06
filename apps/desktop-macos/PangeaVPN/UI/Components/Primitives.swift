@@ -201,9 +201,12 @@ private struct ParagraphLines: View, Equatable {
                         .tracking(tracking)
                         .foregroundStyle(color)
                 )
-                // Blink: "We round the y-axis to ensure consistent line
-                // heights". The line box's top, in device pixels.
-                let top = (phase + CGFloat(k) * target * scale).rounded() - phase
+                // Blink rounds each line box's top where it lands on the
+                // screen. The canvas is itself drawn from the nearest
+                // pixel, so a line is a whole number of pixels from its
+                // top: at a fraction, the Text was drawn from the pixel
+                // below (a paragraph 0.78px into a pixel sat one low).
+                let top = (phase + CGFloat(k) * target * scale).rounded() - phase.rounded()
                 context.draw(set, at: CGPoint(x: bleed + (width - line.width) * edge, y: bleed + top / scale + above),
                              anchor: .topLeading)
             }
