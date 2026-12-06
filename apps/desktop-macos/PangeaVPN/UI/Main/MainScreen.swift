@@ -9,6 +9,28 @@ struct MainScreen: View {
     @Environment(\.look) private var look
 
     var body: some View {
+        if let logs = doc["logsSection"], logs.shown {
+            // .shell scrolls, with no scrollbar: the header and the stage
+            // keep the window's height (.stage's min-height) and the logs
+            // panel is reached below them.
+            GeometryReader { g in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        stage.frame(height: max(0, g.size.height - 28))
+                        LogsPanel(doc: doc, section: logs)
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
+                    }
+                    .padding(14)
+                }
+                .scrollIndicators(.never)
+            }
+        } else {
+            stage.padding(14)
+        }
+    }
+
+    private var stage: some View {
         VStack(spacing: 0) {
             HeaderBar(doc: doc)
                 .frame(height: 46)
@@ -21,7 +43,6 @@ struct MainScreen: View {
             }
             .frame(maxHeight: .infinity)
         }
-        .padding(14)
     }
 }
 
@@ -558,13 +579,15 @@ struct LargeButton: View {
 struct GhostButton: View {
     let node: UiNode
     var fontSize: CGFloat = 13.6
+    /// The rule's padding plus the button's 1px transparent border.
+    var inset = CGSize(width: 15, height: 11)
     @Environment(\.look) private var look
 
     var body: some View {
         NodeButton(node) { hover in
             CSSText(node.textContent, Fonts.bodyNS(fontSize, .medium), look.p.btnGhostText.color, align: .center)
-                .padding(.vertical, 11)
-                .padding(.horizontal, 15)
+                .padding(.vertical, inset.height)
+                .padding(.horizontal, inset.width)
                 .background(Capsule().fill((hover ? look.p.btnGhostHover : look.p.btnGhostBg).color))
                 .opacity(node.disabled ? 0.4 : 1)
                 .cssTransition(hover)
