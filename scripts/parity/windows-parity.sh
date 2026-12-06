@@ -10,8 +10,9 @@
 #
 # A query may end in click=<step>,<step> (steps.mjs lists the steps): the
 # oracle runs them in the renderer and the app runs them itself. Builds the
-# app once into <out-dir>/app and writes <out-dir>/<name>/{ref,native,diff}.png,
-# the boxes, compare.txt, and <out-dir>/summary.md.
+# Go core and the app once, the app into <out-dir>/app, and writes
+# <out-dir>/<name>/{ref,native,diff}.png, the boxes, compare.txt, and
+# <out-dir>/summary.md.
 #
 # The screenshot is the client area scaled to 96 DPI. On a display that is
 # not at 100%, that scaling alone moves several percent of the pixels: read
@@ -42,11 +43,19 @@ root=$(cd "$here/../.." && pwd)
 mkdir -p "$out"
 win=$(cygpath -w "$out")
 
-case "$(powershell -NoProfile -Command '[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture')" in
-  Arm64*) platform=ARM64; rid=win-arm64 ;;
-  *) platform=x64; rid=win-x64 ;;
+# The SDK's own architecture: Windows PowerShell is x64 on an ARM64 machine
+# and reports the emulated one, and an x64 build of the app does not start
+# there.
+dotnet="/c/Program Files/dotnet/dotnet.exe"
+case "$("$dotnet" --info | sed -n 's/^ *RID: *//p' | tr -d '\r')" in
+  win-arm64) platform=ARM64; rid=win-arm64; goarch=arm64 ;;
+  *) platform=x64; rid=win-x64; goarch=amd64 ;;
 esac
-"/c/Program Files/dotnet/dotnet.exe" build "$root/apps/desktop-windows/PangeaVPN" -c Debug "-p:Platform=$platform" -r "$rid" -o "$win\\app\\" 2>&1 \
+# The Go core the app loads, from this tree: a pangeacore.dll left from an
+# earlier build has that build's preview mock, and the previews it does not
+# know (devices=, login=limit, update=) come out as other screens.
+node "$root/scripts/build-core.mjs" --arch "$goarch" || { echo "the core did not build"; exit 1; }
+"$dotnet" build "$root/apps/desktop-windows/PangeaVPN" -c Debug "-p:Platform=$platform" -r "$rid" -o "$win\\app\\" 2>&1 \
   | grep -E " error |rror\(s\)" | head -20
 [ -f "$out/app/PangeaVPN.exe" ] || { echo "the app did not build"; exit 1; }
 exe="$win\\app\\PangeaVPN.exe"
