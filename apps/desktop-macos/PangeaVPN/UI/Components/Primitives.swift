@@ -30,19 +30,23 @@ struct CSSText: View {
     }
 
     /// The line Text sets with no spacing: the font's ascent, descent and
-    /// leading each rounded, as Chromium's line-height: normal is. From the
-    /// unrounded sum, lineSpacing came out up to a pixel over per line, and
-    /// the settings hints (line-height 1.4) ran 18px lines for 17.47.
-    private var natural: CGFloat { cssNormalLineHeight(font) }
+    /// leading each rounded. From the unrounded sum, lineSpacing came out
+    /// up to a pixel over per line, and the settings hints (line-height
+    /// 1.4) ran 18px lines for 17.47.
+    private var natural: CGFloat { textLineHeight(font) }
 
     var body: some View {
-        let target = lineHeight ?? natural
+        // What Blink adds to the ascent (Helvetica only, of our fonts): its
+        // line-height: normal is that much taller than Text's line, and the
+        // glyphs sit that much lower in it.
+        let raised = blinkAscentAdjust(font)
+        let target = lineHeight ?? (natural + raised)
         // Blink's half-leading: the extra (or, in a box tighter than the
         // font, the shortfall) split with the floored half above the
         // glyphs. Split evenly, a 1.92px leading put the settings
         // description a pixel low.
         let extra = target - natural
-        let above = (extra / 2).rounded(.down)
+        let above = ((target - natural - raised) / 2).rounded(.down) + raised
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
             .tracking(tracking)
@@ -183,10 +187,25 @@ extension View {
     }
 }
 
-/// Chromium's `line-height: normal`: the font's rounded ascent plus its
+/// The line SwiftUI's Text sets: the font's rounded ascent plus its
 /// rounded descent (plus line gap), in px.
-func cssNormalLineHeight(_ font: NSFont) -> CGFloat {
+func textLineHeight(_ font: NSFont) -> CGFloat {
     (font.ascender).rounded() + (-font.descender).rounded() + font.leading.rounded()
+}
+
+/// Blink's Mac adjustment for Times, Helvetica and Courier ("to closely
+/// match the vertical metrics of their Microsoft counterparts"): 15% of
+/// the rounded ascent plus descent, rounded, added to the ascent. Of the
+/// renderer's stacks only the display one (Sora's fallback, Helvetica)
+/// lands on such a family.
+func blinkAscentAdjust(_ font: NSFont) -> CGFloat {
+    guard let family = font.familyName, family == "Helvetica" || family == "Times" || family == "Courier" else { return 0 }
+    return ((font.ascender.rounded() + (-font.descender).rounded()) * 0.15).rounded()
+}
+
+/// Chromium's `line-height: normal`: Text's line plus Blink's adjustment.
+func cssNormalLineHeight(_ font: NSFont) -> CGFloat {
+    textLineHeight(font) + blinkAscentAdjust(font)
 }
 
 /// The spinner (.spinner): a 2px ring in the track colour whose top
