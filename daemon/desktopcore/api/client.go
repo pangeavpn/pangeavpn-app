@@ -21,6 +21,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"log"
+	"math"
 	"sync"
 	"time"
 
@@ -672,7 +673,7 @@ func (c *Client) SetDeadDropState(seq, lastAttemptMs any) {
 		c.deadDropSeq = f
 	}
 	c.deadDropLastAttemptMs = 0
-	if f, ok := lastAttemptMs.(float64); ok && f-f == 0 && f >= 0 {
+	if f, ok := lastAttemptMs.(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 {
 		c.deadDropLastAttemptMs = f
 	}
 }

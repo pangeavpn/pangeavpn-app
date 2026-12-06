@@ -1889,7 +1889,7 @@ func (re *JSRegExp) search(in []uint16, from int, sticky bool) *JSMatch {
 	re.firstOnce.Do(re.computeFirst)
 	st := re.newState(in)
 	for i := from; i <= len(in); i = re.advance(in, i) {
-		if re.first != nil && (i >= len(in) || !re.canStart(in[i])) {
+		if re.first != nil && (i == len(in) || !re.canStart(in[i])) {
 			if sticky {
 				return nil
 			}

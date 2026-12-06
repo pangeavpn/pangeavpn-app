@@ -302,7 +302,7 @@ func nodeNormalizeString(path string, allowAboveRoot bool, separator byte, isSep
 	dots := 0
 	var code byte
 	for i := 0; i <= len(path); i++ {
-		if i < len(path) {
+		if i != len(path) {
 			code = path[i]
 		} else if isSep(code) {
 			break
