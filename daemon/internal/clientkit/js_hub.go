@@ -48,7 +48,7 @@ func JSToLowerCase(s string) string {
 		case '\u0130':
 			b.WriteString("i\u0307")
 		case '\u03a3':
-			if jsFinalSigma(runes, i) {
+			if isFinalSigma(runes, i) {
 				b.WriteRune('\u03c2')
 			} else {
 				b.WriteRune('\u03c3')
@@ -67,45 +67,6 @@ func isASCII(s string) bool {
 		}
 	}
 	return true
-}
-
-// jsFinalSigma is Unicode's Final_Sigma condition for the sigma at i: a cased
-// letter before it and none after it, skipping case-ignorable characters.
-func jsFinalSigma(runes []rune, i int) bool {
-	before := false
-	for j := i - 1; j >= 0; j-- {
-		if jsCaseIgnorable(runes[j]) {
-			continue
-		}
-		before = jsCased(runes[j])
-		break
-	}
-	if !before {
-		return false
-	}
-	for j := i + 1; j < len(runes); j++ {
-		if jsCaseIgnorable(runes[j]) {
-			continue
-		}
-		return !jsCased(runes[j])
-	}
-	return true
-}
-
-func jsCased(r rune) bool {
-	return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) ||
-		unicode.Is(unicode.Other_Lowercase, r) || unicode.Is(unicode.Other_Uppercase, r)
-}
-
-// jsCaseIgnorable is Unicode's Case_Ignorable: Mn, Me, Cf, Lm, Sk, and the
-// Word_Break MidLetter, MidNumLet and Single_Quote characters.
-func jsCaseIgnorable(r rune) bool {
-	switch r {
-	case '\'', '.', ':', '\u00b7', '\u0387', '\u055f', '\u05f4', '\u2018', '\u2019',
-		'\u2024', '\u2027', '\ufe13', '\ufe52', '\ufe55', '\uff07', '\uff0e', '\uff1a':
-		return true
-	}
-	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk)
 }
 
 // Date.parse, as V8 (node and Electron) implements it: the ECMAScript Date
@@ -268,7 +229,7 @@ func (r *dpReader) readWord() (prefix [3]rune, length int) {
 }
 
 func (r *dpReader) skipWhiteSpace() bool {
-	if dpIsWhiteSpace(r.ch) || dpIsLineTerminator(r.ch) {
+	if dpIsWhiteSpace(r.ch) || isJSLineTerminator(r.ch) {
 		r.next()
 		return true
 	}
@@ -297,11 +258,7 @@ func (r *dpReader) skipParentheses() bool {
 // dpIsWhiteSpace is V8's IsWhiteSpace: ECMAScript WhiteSpace, without the
 // line terminators.
 func dpIsWhiteSpace(c rune) bool {
-	return IsJSWhitespace(c) && !dpIsLineTerminator(c)
-}
-
-func dpIsLineTerminator(c rune) bool {
-	return c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029'
+	return IsJSWhitespace(c) && !isJSLineTerminator(c)
 }
 
 type dpTokenizer struct {
