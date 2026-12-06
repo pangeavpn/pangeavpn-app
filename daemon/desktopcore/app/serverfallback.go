@@ -7,7 +7,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/profile"
 )
 
 // Port of src/main/serverFallback.ts.
@@ -18,10 +18,6 @@ type RetryServer struct {
 	ID   string
 	Load *float64
 }
-
-var regionSuffix = clientkit.MustCompileJS(`-(\d+)$`, "")
-
-func regionKeyOf(serverID string) string { return regionSuffix.Replace(serverID, "") }
 
 // loadOf ranks a server without a finite load as 100.
 func loadOf(s RetryServer) float64 {
@@ -58,14 +54,14 @@ func BuildServerRetryOrder(servers []RetryServer, initialServerID string) []stri
 	var regionKeys []string
 	nodesByRegion := map[string][]RetryServer{}
 	for _, server := range servers {
-		key := regionKeyOf(server.ID)
+		key := profile.RegionKeyOf(server.ID)
 		if _, ok := nodesByRegion[key]; !ok {
 			regionKeys = append(regionKeys, key)
 		}
 		nodesByRegion[key] = append(nodesByRegion[key], server)
 	}
 	var ids []string
-	initialRegion := regionKeyOf(initialServerID)
+	initialRegion := profile.RegionKeyOf(initialServerID)
 	initialRegionIndex := slices.Index(regionKeys, initialRegion)
 	if initialRegionIndex < 0 {
 		// The persisted server's region no longer exists (decommissioned):

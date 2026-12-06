@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -82,14 +81,6 @@ func sliceUTF16(s string, start int) string {
 	return string(utf16.Decode(units[start:]))
 }
 
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		n += utf16.RuneLen(r)
-	}
-	return n
-}
-
 // parseIntBase10 is Number.parseInt(s, 10).
 func parseIntBase10(s string) float64 {
 	s = strings.TrimLeftFunc(s, clientkit.IsJSWhitespace)
@@ -123,48 +114,11 @@ func toInt32(f float64) int32 {
 	return int32(uint32(m))
 }
 
-// isArrayIndex reports whether a property key is an array index, which a
-// JavaScript object lists before its other keys, in numeric order.
-func isArrayIndex(key string) (uint32, bool) {
-	if key == "" || (len(key) > 1 && key[0] == '0') || !isDigits(key) {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(key, 10, 32)
-	if err != nil || n == math.MaxUint32 {
-		return 0, false
-	}
-	return uint32(n), true
-}
-
-// jsOwnKeys orders keys (given in insertion order) as Object.keys would.
-func jsOwnKeys(insertion []string) []string {
-	var indices, others []string
-	for _, k := range insertion {
-		if _, ok := isArrayIndex(k); ok {
-			indices = append(indices, k)
-		} else {
-			others = append(others, k)
-		}
-	}
-	slices.SortStableFunc(indices, func(a, b string) int {
-		x, _ := isArrayIndex(a)
-		y, _ := isArrayIndex(b)
-		switch {
-		case x < y:
-			return -1
-		case x > y:
-			return 1
-		}
-		return 0
-	})
-	return append(indices, others...)
-}
-
 // marshalOrdered writes a JSON object whose keys come out in JavaScript's order.
 func marshalOrdered(keys []string, value func(string) any) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteByte('{')
-	for i, k := range jsOwnKeys(keys) {
+	for i, k := range clientkit.JSPropertyOrder(keys) {
 		if i > 0 {
 			buf.WriteByte(',')
 		}

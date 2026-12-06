@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/splittunnel"
 )
 
 // MacAppDirs is where macOS keeps applications, the user's own last.
@@ -28,8 +29,8 @@ func MacBundleCandidate(bundlePath string, ownRules []string) *CatalogCandidate 
 	if !hasSuffixFold(rule, ".app") || ownBundle.MatchString(lowerASCII(rule)) {
 		return nil
 	}
-	key := splitRuleKey(rule, "darwin")
-	if slices.ContainsFunc(ownRules, func(own string) bool { return splitRuleKey(own, "darwin") == key }) {
+	key := splittunnel.SplitRuleKey(rule, "darwin")
+	if slices.ContainsFunc(ownRules, func(own string) bool { return splittunnel.SplitRuleKey(own, "darwin") == key }) {
 		return nil
 	}
 	return &CatalogCandidate{
@@ -93,7 +94,7 @@ func (e *DesktopEntry) get(key string) string {
 }
 
 // Keys lists the keys in Object.keys order.
-func (e *DesktopEntry) Keys() []string { return jsOwnKeys(e.keys) }
+func (e *DesktopEntry) Keys() []string { return clientkit.JSPropertyOrder(e.keys) }
 
 // MarshalJSON writes the keys in Object.keys order.
 func (e *DesktopEntry) MarshalJSON() ([]byte, error) {
@@ -183,7 +184,7 @@ func ParseDesktopEntry(text string) *DesktopEntry {
 func DesktopFileID(baseDir, file string) string {
 	base := strings.TrimRight(baseDir, "/")
 	// file.slice(base.length + 1), where length counts UTF-16 code units.
-	return strings.ReplaceAll(sliceUTF16(file, utf16Len(base)+1), "/", "-")
+	return strings.ReplaceAll(sliceUTF16(file, clientkit.JSLength(base)+1), "/", "-")
 }
 
 func isTrue(value string) bool {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/splittunnel"
 )
 
 // WinEnv is the Windows folders the rules are checked against.
@@ -488,7 +489,7 @@ func WinShortcutSkipReason(shortcut WinShortcut, env WinEnv, selfPaths []string)
 func WinCandidate(name string, derived DerivedRule, args string) CatalogCandidate {
 	candidate := CatalogCandidate{
 		AppEntry: AppEntry{
-			ID:   "win:" + splitRuleKey(derived.Rule, "win32"),
+			ID:   "win:" + splittunnel.SplitRuleKey(derived.Rule, "win32"),
 			Name: name,
 			Rule: derived.Rule,
 			Exe:  derived.Exe,

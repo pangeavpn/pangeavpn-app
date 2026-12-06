@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/splittunnel"
 )
 
 // AppKind is a rule's form: "file", "dir" or "bundle".
@@ -96,23 +97,6 @@ func ToAppEntry(candidate CatalogCandidate) AppEntry {
 	return entry
 }
 
-// splitRuleKey is shared/splitTunnel.ts splitRuleKey: the form two rules are
-// compared in.
-func splitRuleKey(rule, platform string) string {
-	switch platform {
-	case "win32":
-		return clientkit.JSToLower(strings.ReplaceAll(rule, "/", "\\"))
-	case "darwin":
-		// rule.replace(/\.app\/+$/i, ".app")
-		trimmed := strings.TrimRight(rule, "/")
-		if len(trimmed) < len(rule) && hasSuffixFold(trimmed, ".app") {
-			rule = trimmed[:len(trimmed)-len(".app")] + ".app"
-		}
-		return clientkit.JSToLower(rule)
-	}
-	return rule
-}
-
 // IsLocalAbsolutePath: a path on a local disk, no UNC share or device namespace,
 // whose very stat would reach out (on Windows, an SMB connection that hands
 // over the user's NTLM hash).
@@ -143,8 +127,8 @@ func RuleKind(rule, platform string) AppKind {
 // RuleMatchesPath uses the daemon's boundaries: a dir rule ends in a
 // separator, so …\Discord\ never matches …\DiscordPTB\.
 func RuleMatchesPath(rule, path, platform string) bool {
-	r := splitRuleKey(rule, platform)
-	p := splitRuleKey(path, platform)
+	r := splittunnel.SplitRuleKey(rule, platform)
+	p := splittunnel.SplitRuleKey(path, platform)
 	switch RuleKind(rule, platform) {
 	case "dir":
 		return strings.HasPrefix(p, r)
@@ -278,7 +262,7 @@ func DedupeIndices(candidates []CatalogCandidate, platform string) []int {
 			ruleless = append(ruleless, i)
 			continue
 		}
-		key := splitRuleKey(candidate.Rule, platform)
+		key := splittunnel.SplitRuleKey(candidate.Rule, platform)
 		previous, ok := byRule[key]
 		if !ok {
 			order = append(order, key)
@@ -335,7 +319,7 @@ func DropCoveredIndices(candidates []CatalogCandidate, dirRules []string, platfo
 		}
 		covered := false
 		for _, dir := range dirRules {
-			if RuleMatchesPath(dir, path, platform) && splitRuleKey(dir, platform) != splitRuleKey(candidate.Rule, platform) {
+			if RuleMatchesPath(dir, path, platform) && splittunnel.SplitRuleKey(dir, platform) != splittunnel.SplitRuleKey(candidate.Rule, platform) {
 				covered = true
 				break
 			}
