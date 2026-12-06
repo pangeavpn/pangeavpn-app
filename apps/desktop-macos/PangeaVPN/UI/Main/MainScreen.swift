@@ -301,15 +301,12 @@ struct HeroHeadline: View {
         let natural = light.ascender - light.descender + light.leading
         let lineHeight = size * 1.1
         let extra = max(0, lineHeight - natural)
-        // Where Blink puts the baseline: it rounds Helvetica's ascent and
-        // descent and adds 15% of their sum to the ascent (its Mac
-        // adjustment for Times, Helvetica and Courier), then hangs the
-        // line from the floored half-leading, negative here. At 22.4px:
-        // 19px down a 24.64px line, where Text's own ascent puts it 17.
-        let ascent = light.ascender.rounded(), descent = (-light.descender).rounded()
-        let blinkAscent = ascent + ((ascent + descent) * 0.15).rounded()
-        let baseline = ((lineHeight - (blinkAscent + descent)) / 2).rounded(.down) + blinkAscent
-        let above = max(0, baseline - ascent)
+        // Where Blink puts the baseline: its ascent for Helvetica is
+        // raised (blinkAscentAdjust), and the line hangs from the floored
+        // half-leading, negative here. At 22.4px: 19px down a 24.64px
+        // line, where Text's own ascent puts it 17.
+        let raised = blinkAscentAdjust(light)
+        let above = max(0, ((lineHeight - cssNormalLineHeight(light)) / 2).rounded(.down) + raised)
         return text
             .tracking(-0.03 * size)
             .foregroundStyle(look.p.textPrimary.color)

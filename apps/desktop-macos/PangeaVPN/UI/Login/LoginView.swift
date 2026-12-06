@@ -78,10 +78,11 @@ struct LoginAside: View {
                     .position(x: look.rtl ? w - w / 2 : w / 2, y: h / 2 - 30)
                 HStack(spacing: 10) {
                     BrandLogo(size: 26, color: look.accent.color)
-                    Text("PangeaVPN")
-                        .font(Fonts.display(23.2, weight: 700))
-                        .tracking(-0.03 * 23.2)
-                        .foregroundStyle(look.p.textPrimary.color)
+                    // 1.45rem at weight 650, which Helvetica answers with
+                    // Bold; a normal line (26px), the baseline where Blink
+                    // puts Helvetica's.
+                    CSSText("PangeaVPN", Fonts.displayNS(23.2, weight: 700), look.p.textPrimary.color, tracking: -0.03 * 23.2)
+                        .fixedSize()
                 }
                 .padding(.leading, 28)
                 .padding(.bottom, 26)
