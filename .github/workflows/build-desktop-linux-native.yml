@@ -88,10 +88,25 @@ jobs:
         run: |
           . /etc/os-release && echo "$PRETTY_NAME"
           pkg-config --modversion gtk4 gtk4-x11 libadwaita-1 gobject-introspection-1.0
+          # GTK 4 has no subpixel (LCD) antialiasing, and Ubuntu's fontconfig
+          # asks for it: Chrome drew every glyph with colour fringes GTK
+          # cannot draw, which the pixel count then charged to the layout.
+          # Greyscale on both sides, as on a desktop that asks for it.
+          cat > /etc/fonts/local.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <match target="font">
+              <edit name="antialias" mode="assign"><bool>true</bool></edit>
+              <edit name="rgba" mode="assign"><const>none</const></edit>
+            </match>
+          </fontconfig>
+          XML
           # The renderer's stacks fall back to these; Chrome and GTK both ask fontconfig.
           for f in system-ui sans-serif monospace "Space Grotesk" "Sora" "SF Mono" "Segoe UI"; do
             printf '%-14s -> ' "$f"; fc-match "$f"
           done
+          fc-match -v sans-serif | grep -E 'antialias|hinting|hintstyle|rgba|lcdfilter' || true
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
