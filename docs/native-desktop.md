@@ -82,40 +82,82 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
   written must match. Re-record after changing main.ts:
   `node --no-warnings --import ./daemon/desktopcore/mainproc/testdata/differential/register.mjs daemon/desktopcore/mainproc/testdata/differential/record.mjs`.
 
-### In progress
+### Also ported
 
-- pangeaApiClient, deadDropKeys, appCatalog, autoUpdater.
-- `index.ts` → `desktopcore/ui`, with a Go port of the preview's mock
-  bridge, so `--preview=<query>` shows exactly what the renderer's preview
-  shows.
-- Windows: the main and sign-in screens are at parity; settings, the
-  picker, popovers, modals, toasts, logs and the remaining full screens
-  are being built. `Shell/HostService.cs` implements every `host.Host` call
-  (`--host-selftest=<file>` exercises them).
-- Windows installer: native NSIS that upgrades over the Electron install
-  (`npm run package:windows`); built in CI, never run on a dev machine yet.
-- macOS installer: the pkg without electron-builder (`npm run package:macos`,
-  see [Packaging](#packaging)); built, installed over Electron 0.8.2 and
-  launched in CI, ad-hoc signed only. The Developer ID and notarization
-  path has not run yet, and the release workflow still ships
-  `build-bin:mac`.
-- Linux: `apps/desktop-linux`, GTK 4 + libadwaita through gotk4. The main
-  and sign-in screens, the drift map (cairo) and the header menu are built
-  by hand; settings and its panes, the server picker and multihop popover,
-  the update, devices and diagnostics modals, device limit, expired,
-  service recovery, toasts and the logs panel are drawn by one flow view
-  from the element tree (`internal/flow` restates each class's layout,
-  `internal/stylesheet/*.css` its look), and await a CI parity run;
-  `internal/gtkui/host.go` implements every `host.Host` call (tray over SNI
-  and dbusmenu, org.freedesktop.Notifications, the GlobalShortcuts portal
-  or XGrabKey, login1 sleep, GtkFileDialog, xdg-open, X11 placement). The
-  logic is in GTK-free packages tested on any OS; the GTK code is only
-  type-checked off Linux (`go run ./tools/cgocheck ./...`) and is built,
-  smoke-run and pixel-diffed by `.github/workflows/build-desktop-linux-native.yml`.
+- **pangeaApiClient** → `desktopcore/api`, proven differentially against
+  the TypeScript (`api/differential_test.go`); **deadDropKeys** →
+  `desktopcore/deaddrop`, **appCatalog** → `desktopcore/appcatalog` and
+  **autoUpdater** → `desktopcore/update`, each with Go tests of its own.
+- **`index.ts`** → `desktopcore/ui`, with a Go port of the preview's mock
+  bridge (`desktopcore/bridge/mock`), so `--preview=<query>` shows what the
+  renderer's preview shows for the same query. `ui/parity_test.go` replays
+  recorded renderer sessions (`ui/testdata/parity`).
+
+### The three apps
+
+Every screen is built on every platform: main, sign-in (and browser
+sign-in), the header menu, settings and its panes, the server picker and
+multihop popover, the update, devices and diagnostics modals, device limit,
+expired, service recovery, loading, toasts and the logs panel. Each shell
+implements every `host.Host` call (`--host-selftest=<file>` exercises them).
+
+What is measured, against the renderer in headless Chrome at 640x440
+(`scripts/parity`; the percentage is pixels differing by more than 15/255):
+
+| | where it runs | boxes | pixels |
+| --- | --- | --- | --- |
+| Windows (WinUI 3) | a Windows machine with its display on: `scripts/parity/windows-parity.sh`, 21 previews | every mapped box within half a pixel, but for two text widths WinUI reports narrower (the sign-in subtitle, the expired kicker) | 0.7-8.5%, on a display at 150%: the screenshot is scaled to 96 DPI, which alone moves that many |
+| macOS (SwiftUI) | CI: build-desktop-macos-native.yml, 21 previews | none: the app has no box dump (in a preview, views tagged `parityFrame` log where they landed) | 1.0-3.8% |
+| Linux (GTK 4) | CI: build-desktop-linux-native.yml, 21 previews | within 1px on screen; further down a scrolled pane the difference adds up (below) | 0.8-4.9% |
+
+What the remaining difference is, where it is known:
+
+- **Glyph drawing.** Each toolkit rasterises text its own way. GTK 4 has no
+  subpixel antialiasing and places glyphs at fractional vertical positions;
+  CI compares with greyscale antialiasing on both sides.
+- **Fractional layout.** Chromium lays out in 1/64px units and rounds when
+  it paints. SwiftUI is given the same fractions (`cssLineHeight`). GTK
+  measures a label in whole pixels, so a paragraph at `line-height: 1.4`
+  (17.47px a line) is up to a pixel taller there than in the renderer, and
+  that adds up down a long pane: 5px at the bottom of settings, under 1px
+  within any one section.
+- **Line breaking on macOS.** SwiftUI's `Text` will not leave a paragraph's
+  last word alone on a line, and pulls one down to join it; Chromium takes
+  every word that fits. The devices modal's dates showed it and are set a
+  word at a time (`CSSWords`); the other paragraphs break as the renderer's
+  do today, but only because their words fall that way. `Text` also sets a
+  wrapped paragraph's lines a whole number of pixels from its first, where
+  Chromium rounds each line where it lands: one line can sit a pixel off.
+- **Scroll bars on macOS.** The settings panes and the region list hide
+  their scroll indicators: AppKit's legacy scroller (system setting "always
+  show") takes 15px from the content, which the renderer's thin bar did not.
+- **The drift map** is animated and never in the same frame twice.
+
+Not compared: the logs panel on macOS. It is below the fold of the 640x440
+screenshot, and a macOS preview cannot scroll to it.
+
+Installers:
+
+- **Windows:** native NSIS that upgrades over the Electron install
+  (`npm run package:windows`). The release workflow (build-desktop.yml)
+  builds it; it has not been run on a dev machine.
+- **macOS:** the pkg without electron-builder (`npm run package:macos`, see
+  [Packaging](#packaging)). The release workflow builds it; CI installs an
+  ad-hoc build over Electron 0.8.2 and launches it. The Developer ID and
+  notarization path has not run yet.
+- **Linux:** `scripts/package-linux.mjs` (.deb and AppImage), built and
+  installed in CI. The release workflow has no Linux job, as before.
+
+Linux's logic is in GTK-free packages tested on any OS; the GTK code is only
+type-checked off Linux (`go run ./tools/cgocheck ./...`) and is built,
+smoke-run and compared by its workflow. `internal/flow` restates each
+class's layout and `internal/stylesheet/*.css` its look.
 
 ### Not started
 
-- Removing Electron from the repository.
+- Removing Electron from the repository. `apps/desktop` is still the
+  reference the parity oracle renders and the home of the tests
+  `test:conformance` runs; nothing that ships is built from it.
 
 ## Building
 
@@ -208,6 +250,11 @@ that the installed app runs `--host-selftest`.
   stays on the Electron app, and the updater offers the same release again.
   Either keep 12 (drop `@Observable` on the Mac), or have the hub stop
   offering native releases to macOS 12/13 before the first one ships.
-- The release workflow (build-desktop.yml) still builds the Electron pkg
-  with `build-bin:mac`, and the Electron deb and AppImage; switching it to
-  `package:macos` and `package-linux.mjs` is the cut-over.
+- Electron's removal: whether `apps/desktop` stays as the reference and
+  test suite (Node stays a build dependency: the oracle, conformance, the
+  i18n and vector exports, the packaging scripts), or the tests are moved
+  to Go and Node goes too.
+- macOS preview runs log font metrics, the text measuring card
+  (`--ink-grid`) and where the settings views land (`parityFrame`). They
+  cost nothing outside a preview; keep them until parity is signed off, or
+  remove them now.
