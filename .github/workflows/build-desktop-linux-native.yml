@@ -22,6 +22,7 @@ on:
       - 'apps/desktop/scripts/preview/**'
       - 'scripts/parity/**'
       - 'scripts/package-linux*'
+      - 'scripts/lib/pinned-download.mjs'
       - 'scripts/build-daemon.mjs'
       - 'apps/desktop/build/PangeaVPN*.png'
       - '.github/workflows/build-desktop-linux-native.yml'

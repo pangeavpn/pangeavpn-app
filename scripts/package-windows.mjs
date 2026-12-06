@@ -36,6 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { downloadPinned } from "./lib/pinned-download.mjs";
 import { peMachineProblems, resolveSevenZip, verifyInstaller, verifyStagedLayout } from "./verify-windows-package.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -301,20 +302,15 @@ async function fetchToolset({ name, url, sha256 }) {
     return dest;
   }
   console.log(`downloading ${url}`);
-  const response = await fetch(url, { redirect: "follow" });
-  if (!response.ok) {
-    fail(`download of ${url} failed: HTTP ${response.status}`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const actual = crypto.createHash("sha256").update(bytes).digest("hex");
-  if (actual !== sha256) {
-    fail(`${name}: SHA-256 ${actual} does not match the pinned ${sha256}`);
-  }
   fs.mkdirSync(cacheRoot, { recursive: true });
   const temp = fs.mkdtempSync(path.join(cacheRoot, `${name}-`));
   try {
     const archive = path.join(temp, `${name}.7z`);
-    fs.writeFileSync(archive, bytes);
+    try {
+      downloadPinned(url, sha256, archive);
+    } catch (error) {
+      fail(`${name}: ${error.message}`);
+    }
     const unpacked = path.join(temp, "x");
     run(sevenZip, ["x", "-y", `-o${unpacked}`, archive], { stdio: "ignore" });
     fs.writeFileSync(path.join(unpacked, ".sha256"), sha256);
