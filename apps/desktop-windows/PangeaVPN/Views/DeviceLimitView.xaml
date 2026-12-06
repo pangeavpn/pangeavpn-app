@@ -36,8 +36,9 @@
                 <StackPanel x:Name="DeviceListItems" Spacing="8" UseLayoutRounding="False" />
             </ScrollViewer>
             <StackPanel Tag="device-limit-actions" Margin="0,4,0,0" Spacing="8">
-                <Button x:Name="DeviceLimitContinueBtn" Style="{StaticResource ModalPrimaryButton}"
-                        HorizontalAlignment="Center" Visibility="Collapsed" />
+                <!-- .login-button: margin-top 12px, padding 12px 56px, a 44px pill -->
+                <Button x:Name="DeviceLimitContinueBtn" Style="{StaticResource ModalPrimaryButton}" Margin="0,12,0,0"
+                        Height="44" CornerRadius="22" HorizontalAlignment="Center" Visibility="Collapsed" />
                 <!-- .btn-ghost.device-limit-logout: 0.82rem, padding 10px 14px -->
                 <Button x:Name="DeviceLimitLogoutBtn" Style="{StaticResource GhostButton}" FontSize="13.12"
                         Height="39" CornerRadius="19.5" HorizontalAlignment="Center" />
