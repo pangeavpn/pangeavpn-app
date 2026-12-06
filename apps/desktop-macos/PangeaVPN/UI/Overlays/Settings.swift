@@ -167,6 +167,7 @@ struct SettingsAction: View {
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(hover ? p.bgElevated.color : .clear))
+            .parityFrame("action \(node.id ?? "")")
             .cssTransition(hover, 0.14)
         }
     }
@@ -255,10 +256,12 @@ struct SettingsBlock: View {
         }
         if n.has("settings-section-title") {
             return AnyView(CSSText(n.textContent, Fonts.bodyNS(14.72, .semibold), p.textPrimary.color, tracking: -0.147)
+                .parityFrame("section-title \(n.textContent)")
                 .padding(.bottom, 6))
         }
         if n.has("settings-description") || n.has("split-pane-note") || n.has("split-live") {
             return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textMuted.color, lineHeight: cssLineHeight(12.8, 1.4), lines: nil)
+                .parityFrame("description \(n.textContent.prefix(24))")
                 .padding(.bottom, 10))
         }
         if n.has("subpane-head") {
@@ -406,6 +409,7 @@ struct SettingsPicker: View {
             .padding(.horizontal, 13)
             .background(RoundedRectangle(cornerRadius: 10).fill(p.bgBase.color))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder((hover ? look.accent : p.border).color, lineWidth: 1))
+            .parityFrame("picker")
             .cssTransition(hover, 0.14)
         }
     }
@@ -425,14 +429,19 @@ struct ToggleRow: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     CSSText(row.findClass("toggle-title")?.textContent ?? "", Fonts.bodyNS(13.6, .semibold), p.textPrimary.color, lines: nil)
+                        .parityFrame("toggle-title \(input?.id ?? "")")
                     if let hint = row.findClass("toggle-hint"), !hint.textContent.isEmpty {
                         CSSText(hint.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
+                            .parityFrame("toggle-hint \(input?.id ?? "")")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .parityFrame("toggle-copy \(input?.id ?? "")")
                 ToggleSwitch(on: input?.checked ?? false)
+                    .parityFrame("toggle \(input?.id ?? "")")
             }
             .padding(.vertical, 7)
+            .parityFrame("toggle-row \(input?.id ?? "")")
             .opacity(disabled ? 0.5 : 1)
         }
     }
@@ -729,6 +738,7 @@ struct InlineButton: View {
             .padding(.vertical, 2)
             .background(Capsule().fill(p.bgElevated.color))
             .overlay(Capsule().strokeBorder((hover ? p.textMuted : p.border).color, lineWidth: 1))
+            .parityFrame("inline-btn \(node.id ?? "")")
             .cssTransition(hover, 0.14)
         }
     }
