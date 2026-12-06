@@ -120,6 +120,41 @@ final class UiSession {
         }
     }
 
+    /// One click= entry of a preview query, as the other shells read them
+    /// (scripts/parity/README.md): "id" clicks the element, ".class" the
+    /// first element with the class, "id .class" the first such element
+    /// under the id, "id=text" types text into the field; "_" waits and
+    /// "scroll:<name>" is a shell's own, so neither sends anything.
+    func previewStep(_ entry: String) {
+        if entry.isEmpty || entry == "_" || entry.hasPrefix("scroll:") {
+            return
+        }
+        if let eq = entry.firstIndex(of: "=") {
+            let field = String(entry[..<eq])
+            if !field.contains(" ") && !field.contains(".") {
+                let value = String(entry[entry.index(after: eq)...])
+                if let n = document[field] {
+                    input(n, value: value, selectionStart: value.utf16.count)
+                }
+                return
+            }
+        }
+        if let space = entry.firstIndex(of: " ") {
+            let cls = entry[entry.index(after: space)...].drop { $0 == "." }
+            if let n = document[String(entry[..<space])]?.findClass(String(cls)) {
+                click(n)
+            }
+            return
+        }
+        if entry.hasPrefix(".") {
+            if let n = document.root?.findClass(String(entry.dropFirst())) {
+                click(n)
+            }
+            return
+        }
+        click(id: entry)
+    }
+
     func input(_ node: UiNode, value: String, selectionStart: Int? = nil) {
         var e: [String: Any] = ["type": "input", "nid": node.nid, "value": value]
         if let selectionStart {

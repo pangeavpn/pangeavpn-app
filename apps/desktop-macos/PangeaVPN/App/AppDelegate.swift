@@ -70,8 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // click=<id>,<id>…: clicked in turn after load, as the parity
-        // oracle's --eval clicks the renderer (the shell's, not sent on).
+        // click=<step>,<step>…: run in turn after load, as the parity
+        // oracle's --eval runs them in the renderer (the shell's, not sent on).
         var preview = launch.preview
         var clicks: [String] = []
         if let query = preview {
@@ -90,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for (i, id) in clicks.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7 * Double(i + 1)) { [weak session] in
                     ShellLog.write("ui: preview click \(id)")
-                    session?.click(id: id)
+                    session?.previewStep(id)
                 }
             }
         } else {
