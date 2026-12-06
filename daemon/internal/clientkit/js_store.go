@@ -85,31 +85,18 @@ func (o *OrderedJSObject) Keys() []string {
 func JSPropertyOrder(insertion []string) []string {
 	var indices, rest []string
 	for _, k := range insertion {
-		if isJSArrayIndex(k) {
+		if _, ok := jsArrayIndex(k); ok {
 			indices = append(indices, k)
 		} else {
 			rest = append(rest, k)
 		}
 	}
 	sort.SliceStable(indices, func(i, j int) bool {
-		a, _ := strconv.ParseUint(indices[i], 10, 64)
-		b, _ := strconv.ParseUint(indices[j], 10, 64)
+		a, _ := jsArrayIndex(indices[i])
+		b, _ := jsArrayIndex(indices[j])
 		return a < b
 	})
 	return append(indices, rest...)
-}
-
-func isJSArrayIndex(k string) bool {
-	if k == "" || len(k) > 10 || (len(k) > 1 && k[0] == '0') {
-		return false
-	}
-	for i := 0; i < len(k); i++ {
-		if k[i] < '0' || k[i] > '9' {
-			return false
-		}
-	}
-	n, err := strconv.ParseUint(k, 10, 64)
-	return err == nil && n < math.MaxUint32
 }
 
 // MarshalJSON writes the object as JSON.stringify would.
