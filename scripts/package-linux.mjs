@@ -37,12 +37,12 @@
 // the static type2 runtime, so it needs fusermount but not libfuse2.
 
 import { spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { downloadPinned, sha256File } from "./lib/pinned-download.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const buildDir = path.join(rootDir, "apps", "desktop", "build");
@@ -355,7 +355,7 @@ export function buildDeb({ app, daemon, version, arch, out }) {
   }
 }
 
-async function fetchPinned(url, sha256, dst) {
+function fetchPinned(url, sha256, dst) {
   // Kept when it is there with the pinned hash; missing, unreadable or
   // different, it is fetched again.
   try {
@@ -363,18 +363,7 @@ async function fetchPinned(url, sha256, dst) {
   } catch {
     // Not there yet.
   }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  const got = crypto.createHash("sha256").update(buf).digest("hex");
-  if (got !== sha256) throw new Error(`${url}: sha256 ${got}, expected ${sha256}`);
-  fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.writeFileSync(dst, buf, { mode: 0o755 });
-  return dst;
-}
-
-function sha256File(file) {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  return downloadPinned(url, sha256, dst, { mode: 0o755 });
 }
 
 export async function buildAppImage({ app, daemon, version, arch, out, appimagetool, runtime }) {
