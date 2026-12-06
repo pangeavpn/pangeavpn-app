@@ -198,7 +198,13 @@ struct DeviceItem: View {
                 }
                 if let date = info?.findClass("device-date") {
                     // It wraps where the actions leave it little room.
-                    CSSText(date.textContent, Fonts.bodyNS(12), p.textMuted.color, lines: nil)
+                    // EXPERIMENT (one CI run): Text pulls a word down to
+                    // keep the last one company ("Sep / 10, 2026" for the
+                    // renderer's "Sep 10, / 2026"); three endings that
+                    // might stop it, one a row.
+                    let row = item.parent?.elements.firstIndex(where: { $0.nid == item.nid }) ?? 0
+                    let ending = [" \u{200B}", " \u{00A0}", "\u{200B}"][row % 3]
+                    CSSText(date.textContent + ending, Fonts.bodyNS(12), p.textMuted.color, lines: nil)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
