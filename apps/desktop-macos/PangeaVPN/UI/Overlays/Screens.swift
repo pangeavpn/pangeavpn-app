@@ -51,8 +51,12 @@ struct ExpiredScreen: View {
             }
             .frame(maxWidth: 340)
             .frame(maxWidth: .infinity)
-            .padding(EdgeInsets(top: 4, leading: 24, bottom: 12, trailing: 24))
-            .frame(minHeight: 440 - 46 - 14 - 16)
+            // The renderer centres the column between 4px under the
+            // header's height (46px, which starts 14px above where this
+            // view does) and 12px above the window's bottom: from here,
+            // between -10 and 358 of 380.
+            .padding(EdgeInsets(top: 0, leading: 24, bottom: 22, trailing: 24))
+            .frame(minHeight: 440 - 46 - 14)
         }
         .scrollIndicators(.never)
         .background(p.bgBase.color)
