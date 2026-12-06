@@ -44,8 +44,9 @@ jobs:
     env:
       OUT: ${{ github.workspace }}/out
       APP_DIR: ${{ github.workspace }}/apps/desktop-macos
-      # A query may end in click=<id>,<id>: the oracle clicks those elements
-      # in the renderer, and the app (which strips it) clicks them too.
+      # A query may end in click=<step>,<step> (scripts/parity/steps.mjs
+      # lists the steps): the oracle runs them in the renderer, and the app
+      # (which strips it) runs them too.
       DEFAULT_QUERIES: >-
         state=CONNECTED
         state=DISCONNECTED
@@ -55,6 +56,19 @@ jobs:
         state=CONNECTED&click=menuBtn
         state=CONNECTED&click=menuBtn,menuSettingsBtn
         state=CONNECTED&click=serverPickerBtn
+        state=CONNECTED&click=menuBtn,menuSettingsBtn,transportPickerBtn
+        state=CONNECTED&click=menuBtn,menuSettingsBtn,provisioningPickerBtn
+        state=DISCONNECTED&servers=many&click=serverPickerBtn
+        state=DISCONNECTED&click=multihopBtn,serverPickerBtn
+        state=DISCONNECTED&click=multihopBtn,.region-entry-slot
+        state=CONNECTED&update=available&click=menuBtn,menuUpdateBtn
+        state=CONNECTED&devices=3&click=menuBtn,menuSettingsBtn,menuDevicesBtn
+        daemon=down
+        auth=0&login=browser
+        state=DISCONNECTED&sub=expired
+        auth=0&login=limit&click=loginTokenInput=ABCD-EFGH-JKMN-PQRS,loginScreenBtn
+        state=CONNECTED&click=menuBtn,menuSettingsBtn,settingsSendDiagnosticsBtn
+        state=CONNECTED&click=menuBtn,menuSettingsBtn,settingsSendDiagnosticsBtn,diagnosticsSendBtn
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -214,12 +228,9 @@ jobs:
             evaljs=""
             case "$q" in
               *click=*)
-                ids="${q##*click=}"
                 base="${q%&click=*}"
                 [ "$base" = "$q" ] && base=""
-                for id in $(echo "$ids" | tr ',' ' '); do
-                  evaljs="$evaljs document.getElementById('$id').click(); await new Promise(r => setTimeout(r, 700));"
-                done
+                evaljs=$(node scripts/parity/steps.mjs "$q" | tail -n +2)
                 ;;
             esac
             if [ -n "$evaljs" ]; then
