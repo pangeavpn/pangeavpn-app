@@ -109,9 +109,11 @@ struct DeviceLimitScreen: View {
         ScrollView(.vertical) {
             VStack(spacing: 10) {
                 if let logo = doc["deviceLimitScreen"]?.findClass("login-logo") {
+                    // The inline <svg> sits on the baseline of a 43px
+                    // line; margin-bottom 8px.
                     NodeIcon(node: logo, size: 40, color: look.accent.color)
                         .opacity(0.9)
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 3 + 8)
                 }
                 if let title = doc["deviceLimitTitle"] {
                     CSSText(title.textContent, Fonts.displayNS(19.2, weight: 700), p.textPrimary.color, lines: nil, align: .center)
@@ -120,17 +122,14 @@ struct DeviceLimitScreen: View {
                     CSSText(subtitle.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.5), lines: nil, align: .center)
                 }
                 if let list = doc["deviceList"] {
-                    ScrollView(.vertical) {
-                        DomFlow(node: list, spacing: 8, alignment: .leading)
-                    }
-                    .scrollIndicators(.automatic)
-                    .frame(maxHeight: 200)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
+                    DeviceList(node: list, maxHeight: 200)
+                        .padding(.top, 4)
                 }
                 VStack(spacing: 8) {
                     if let cont = doc["deviceLimitContinueBtn"], cont.shown {
-                        LoginButton(node: cont, ghost: false)
+                        // .login-button's own top margin.
+                        PillButton(node: cont)
+                            .padding(.top, 12)
                     }
                     if let logout = doc["deviceLimitLogoutBtn"], logout.shown {
                         GhostButton(node: logout, fontSize: 13.12)
