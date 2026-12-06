@@ -270,6 +270,31 @@ jobs:
           done
           echo "parity runs without both images: $failures"
 
+      # Not a comparison: the app's own measuring card, which shows where
+      # SwiftUI inks a line of each font when its box starts between pixels.
+      - name: Text ink grid
+        run: |
+          APP="$APP_DIR/build/Release/PangeaVPN.app"
+          dir="$OUT/parity/ink-grid"
+          mkdir -p "$dir"
+          "$APP/Contents/MacOS/PangeaVPN" --ui-preview=state=DISCONNECTED --ink-grid --window-id-file="$dir/window-id" --quit-after=30 \
+            > "$dir/app.log" 2>&1 &
+          pid=$!
+          for i in $(seq 1 30); do
+            [ -s "$dir/window-id" ] && break
+            kill -0 $pid 2>/dev/null || break
+            sleep 0.5
+          done
+          sleep 3
+          wid=$(cat "$dir/window-id" 2>/dev/null || true)
+          if [ -n "$wid" ] && screencapture -x -o -l "$wid" "$dir/native.png"; then
+            python3 scripts/parity/inkgrid.py "$dir/native.png" "$dir/app.log" || echo "::warning::could not read the ink grid"
+          else
+            echo "::warning::no screenshot of the ink grid"
+          fi
+          kill $pid 2>/dev/null || true
+          wait $pid 2>/dev/null || true
+
       - name: Collect logs
         if: always()
         run: |

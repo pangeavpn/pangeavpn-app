@@ -12,11 +12,14 @@ import Foundation
 ///   --window-id-file=<file>  write the window's CGWindowID once it is on
 ///                            screen (for `screencapture -l`)
 ///   --quit-after=<seconds>   quit on a timer (CI)
+///   --ink-grid               with --ui-preview: show InkGrid, the text
+///                            measuring card, in place of the screens
 struct LaunchOptions {
     var preview: String?
     var hostSelfTest: String?
     var windowIdFile: String?
     var quitAfter: Double?
+    var inkGrid = false
     var argv: [String] = []
 
     static func parse(_ argv: [String]) -> LaunchOptions {
@@ -36,6 +39,8 @@ struct LaunchOptions {
                 o.windowIdFile = v
             } else if let v = value(a, "--quit-after") {
                 o.quitAfter = Double(v)
+            } else if a == "--ink-grid" {
+                o.inkGrid = true
             }
         }
         return o
