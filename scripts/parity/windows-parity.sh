@@ -64,6 +64,9 @@ printf '| preview | query | differing pixels | boxes |\n|---|---|---|---|\n' > "
 status=0
 for c in "$@"; do
   name=${c%%=*}; query=${c#*=}
+  # The preview's platform is darwin unless told: settings' Appearance has
+  # two more rows there than the Windows app draws.
+  case "&$query" in *"&platform="*) ;; *) query="platform=win32&$query" ;; esac
   dir="$out/$name"; mkdir -p "$dir"; wdir=$(cygpath -w "$dir")
   echo "== $name: $query"
 
