@@ -94,7 +94,8 @@ struct LoginAside: View {
 }
 
 /// .login-content: padding 40px 32px 20px, centred, gap 10px, on the
-/// surface with a hairline and a soft shadow on its inner edge.
+/// surface with a hairline and a soft shadow on its inner edge. The
+/// hairline is a border: it takes its pixel before the padding.
 struct LoginContent: View {
     let doc: UiDocument
     @Environment(\.look) private var look
@@ -113,7 +114,7 @@ struct LoginContent: View {
                 .frame(minHeight: 20)
             Spacer(minLength: 0)
         }
-        .padding(EdgeInsets(top: 40, leading: 32, bottom: 20, trailing: 32))
+        .padding(EdgeInsets(top: 40, leading: 33, bottom: 20, trailing: 32))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(p.bgSurface.color)
         .overlay(alignment: .leading) {

@@ -86,7 +86,10 @@ struct SettingsRail: View {
             }
         }
         .padding(.vertical, 12)
-        .padding(.horizontal, 10)
+        // 10px each side, and the border on the trailing edge, which is
+        // inside the rail's 228px.
+        .padding(.leading, 10)
+        .padding(.trailing, 11)
     }
 }
 
