@@ -355,7 +355,8 @@ struct FactCell: View {
                 .padding(.top, 3)
         }
         .padding(.leading, first ? 0 : 7)
-        .padding(.trailing, last ? 0 : 7)
+        // 7px and the border, which is laid out (the hairline overlay is not).
+        .padding(.trailing, last ? 0 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .trailing) {
             if !last {
@@ -488,7 +489,8 @@ struct MultihopButton: View {
                 NodeIcon(node: node, size: 16, color: color)
                 CSSText(node.findTag("span")?.textContent ?? "", Fonts.bodyNS(11.52, .semibold), color)
             }
-            .padding(.horizontal, 10)
+            // 0 10px and the 1px border, inside the 30px height.
+            .padding(.horizontal, 11)
             .frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 10).fill(
                 hover ? look.p.bgElevated.color : (pressed ? look.accentGlow.color : Color.clear)))
