@@ -176,6 +176,31 @@ extension View {
     }
 }
 
+/// Preview runs log where named views landed, fractions kept: the parity
+/// screenshots show only the pixel a view was rounded to, and a view at
+/// y 261.5 is drawn a pixel below one at 261.48.
+enum ParityFrames {
+    static var enabled = false
+}
+
+extension View {
+    /// Logs the view's frame in the window ("frame: name x,y wxh") in a
+    /// preview run; nothing otherwise.
+    @ViewBuilder
+    func parityFrame(_ name: @autoclosure @escaping () -> String) -> some View {
+        if ParityFrames.enabled {
+            background(GeometryReader { g in
+                Color.clear.onAppear {
+                    let f = g.frame(in: .global)
+                    ShellLog.write(String(format: "frame: %@ %.4f,%.4f %.4fx%.4f", name(), f.minX, f.minY, f.width, f.height))
+                }
+            })
+        } else {
+            self
+        }
+    }
+}
+
 /// A one-pixel rounded border drawn inside the frame, as CSS's border is.
 struct RoundedBorder: ViewModifier {
     let radius: CGFloat

@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.shell = shell
         MainMenu.install(core: core, hide: { [weak self] in self?.hideFromMenu() })
         if launch.preview != nil {
+            ParityFrames.enabled = true
             Fonts.logLineMetrics()
             if launch.inkGrid {
                 InkGrid.log()
