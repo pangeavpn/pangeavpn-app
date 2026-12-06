@@ -22,33 +22,7 @@ mkdir -p "$out"
 printf '| preview | query | differing pixels | boxes |\n|---|---|---|---|\n' > "$out/summary.md"
 status=0
 
-# map_for <name>: the scripts/parity/maps file pairing the native names
-# with renderer selectors, by the preview's name.
-map_for() {
-  case "$1" in
-    menu*) echo menu ;;
-    settings-transport*) echo settings-transport ;;
-    settings-provisioning*) echo settings-provisioning ;;
-    settings-split*) echo settings-split ;;
-    settings*) echo settings-main ;;
-    picker-multihop*) echo picker-multihop ;;
-    picker*) echo picker ;;
-    multihop*) echo multihop ;;
-    update*) echo update ;;
-    devices*) echo devices ;;
-    diagnostics-result*) echo diagnostics-result ;;
-    diagnostics*) echo diagnostics ;;
-    recovery*) echo recovery ;;
-    device-limit*) echo device-limit ;;
-    expired*) echo expired ;;
-    logs*) echo logs ;;
-    browser-signin*|signin-browser*) echo browser-signin ;;
-    toast*) echo toast ;;
-    loading*) echo loading ;;
-    signin*|login*) echo login ;;
-    *) echo main ;;
-  esac
-}
+. "$here/lib.sh"
 
 for c in "$@"; do
   name=${c%%=*}; query="${c#*=}&platform=linux"
@@ -62,23 +36,7 @@ for c in "$@"; do
   case "$query" in
     *click=*)
       base=$(printf '%s' "$query" | sed 's/&*click=[^&]*//')
-      steps=$(node -e '
-        const m = process.argv[1].match(/(?:^|&)click=([^&]*)/);
-        const steps = decodeURIComponent(m[1].replace(/\+/g, " ")).split(",").filter(Boolean);
-        const q = JSON.stringify;
-        const js = steps.map((s) => {
-          let body = "";
-          const typed = s.match(/^([^ .=]+)=(.*)$/);
-          if (s === "_" || s.startsWith("scroll:")) body = "";
-          else if (typed) body = `{ const e = document.getElementById(${q(typed[1])}); e.value = ${q(typed[2])}; e.dispatchEvent(new Event("input", { bubbles: true })); }`;
-          else if (s.includes(" ")) body = `document.querySelector(${q("#" + s)}).click();`;
-          else if (s.startsWith(".")) body = `document.querySelector(${q(s)}).click();`;
-          else body = `document.getElementById(${q(s)}).click();`;
-          return body + " await new Promise((r) => setTimeout(r, 700));";
-        });
-        console.log(steps.length);
-        console.log(js.join(" "));
-      ' "$query")
+      steps=$(node "$here/steps.mjs" "$query")
       clicks=$(printf '%s\n' "$steps" | head -n1)
       evaljs=$(printf '%s\n' "$steps" | tail -n +2)
       ;;

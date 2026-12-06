@@ -34,8 +34,27 @@ measure that instead of eyeballing it.
    the screen) and writes `<out-dir>/diff.png`: renderer | native | amplified
    difference. Anti-aliasing alone leaves about 4% of pixels off by >15/255.
 
+   `scripts/parity/windows-parity.sh <out-dir> [name=query ...]` runs the
+   whole list of previews that way (boxes, then pixels) and writes a
+   summary. It needs the display on. `linux-parity.sh` is the same for the
+   GTK app, and CI runs it under Xvfb; the macOS app is compared by its
+   workflow (`.github/workflows/build-desktop-macos-native.yml`), which
+   has the only Macs.
+
 Widths of text blocks differ where CSS stretches a block to its container
 and XAML sizes it to its text; positions and heights must match.
+
+What the pixel count cannot show:
+
+- A display that is not at 100%: the WinUI screenshot is scaled down to
+  96 DPI and the scaling alone moves several percent of the pixels.
+- Linux antialiasing: GTK 4 has no subpixel (LCD) antialiasing, and Chrome
+  uses it when fontconfig asks. CI sets both to greyscale. GTK also places
+  glyphs between pixels vertically where Chromium snaps the baseline, so
+  text there differs by a soft edge even when its box is exact.
+- macOS text: `--ink-grid` on the app (with `--ui-preview`) shows a cap H
+  in each font at six fractions of a pixel, and `inkgrid.py` reads where
+  each is inked, against Blink's rule. Use it before blaming a font size.
 
 Things learned on the main screen, which apply to every screen:
 
@@ -56,6 +75,13 @@ Things learned on the main screen, which apply to every screen:
   a chip or badge in it can be taller.
 - Chromium's `::placeholder` is #757575 in both themes.
 - Weight 650 on a family Chromium sees as static faces resolves to Bold.
+- A CSS border is laid out; an outline drawn over a frame (SwiftUI's
+  `strokeBorder`, an overlay) is not. Add the border's width to the padding.
+- `box-shadow` takes no room, and its spread (`0 6px 20px -6px`) insets the
+  shape before the blur. SwiftUI's shadow radius is the Gaussian's sigma:
+  half the CSS blur.
+- libadwaita dims disabled controls with `filter: opacity(0.5)`; the GTK
+  sheet resets it so the renderer's own `:disabled` opacity applies once.
 - CSS gradients, dot patterns and box-shadows: `Controls/PaintLayer` paints
   them per device pixel (look theme colours up once per repaint, not per
   pixel); `Controls/BoxShadow` sits behind a control. CSS blur radius is a
