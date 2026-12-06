@@ -380,7 +380,7 @@ func (c *Client) GetSubscription(ctx context.Context) (any, error) {
 	}
 	// Serve the cache with entitlement re-derived from the stored expiry, so
 	// a plan that has since lapsed does not read as still valid.
-	out := make(map[string]any, len(cached.Subscription)+1)
+	out := make(map[string]any, len(cached.Subscription))
 	for k, v := range cached.Subscription {
 		out[k] = v
 	}

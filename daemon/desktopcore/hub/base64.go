@@ -6,7 +6,8 @@ package hub
 // TS checks lengths and opens ciphertexts on what this yields, so a strict
 // decoder would refuse input the Electron app accepted.
 func nodeBase64Decode(s string) []byte {
-	out := make([]byte, 0, len(s)*3/4)
+	// Room to spare: it yields three bytes for every four characters.
+	out := make([]byte, 0, len(s))
 	var acc uint32
 	n := 0
 	for i := 0; i < len(s); i++ {
