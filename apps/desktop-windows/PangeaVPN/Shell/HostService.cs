@@ -26,6 +26,7 @@ public sealed class HostService : IDisposable
 {
     private const int TrayCallback = Win32.WM_APP + 1;
     private const int TrayId = 1;
+    private const int TrayKeySelectRepeatMs = 250;
 
     private readonly CoreClient core;
     private Window window = null!;
@@ -50,6 +51,7 @@ public sealed class HostService : IDisposable
     private string trayTip = "";
     private List<(string Id, string Label, bool Enabled, bool Separator)> trayMenu = [];
     private bool layered;
+    private long? lastTrayKeySelect;
     private bool notificationsRegistered;
     private bool quitting;
 
@@ -693,13 +695,27 @@ public sealed class HostService : IDisposable
     {
         if (msg == TrayCallback)
         {
-            // NOTIFYICON_VERSION_4: the event is in lParam's low word.
+            // NOTIFYICON_VERSION_4: the event is in lParam's low word. One
+            // click is three of them, WM_LBUTTONDOWN, WM_LBUTTONUP and
+            // NIN_SELECT (on Windows 11 a key press or an accessibility
+            // tool's invoke is the same three), and "click" is the first,
+            // as it was Electron's. A double click's second press is
+            // WM_LBUTTONDBLCLK: Electron's "double-click", which main.ts
+            // does not listen for.
             switch ((int)(lParam.ToInt64() & 0xFFFF))
             {
-                case Win32.WM_LBUTTONUP:
-                case Win32.NIN_SELECT:
-                case Win32.NIN_KEYSELECT:
+                case Win32.WM_LBUTTONDOWN:
                     Send("tray.click");
+                    break;
+                case Win32.NIN_KEYSELECT:
+                    // The keyboard, where the shell does not report it as
+                    // a click. Enter is reported twice, Space once.
+                    var now = Environment.TickCount64;
+                    if (lastTrayKeySelect is not { } last || now - last > TrayKeySelectRepeatMs)
+                    {
+                        Send("tray.click");
+                    }
+                    lastTrayKeySelect = now;
                     break;
                 case Win32.WM_CONTEXTMENU:
                     ShowTrayMenu();
