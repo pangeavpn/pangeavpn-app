@@ -107,7 +107,7 @@ What is measured, against the renderer in headless Chrome at 640x440
 | | where it runs | boxes | pixels |
 | --- | --- | --- | --- |
 | Windows (WinUI 3) | a Windows machine with its display on: `scripts/parity/windows-parity.sh`, 21 previews | every mapped box within half a pixel, but for two text widths WinUI reports narrower (the sign-in subtitle, the expired kicker) | 0.7-8.5%, on a display at 150%: the screenshot is scaled to 96 DPI, which alone moves that many |
-| macOS (SwiftUI) | CI: build-desktop-macos-native.yml, 21 previews | none: the app has no box dump (in a preview, views tagged `parityFrame` log where they landed) | 1.0-3.8% |
+| macOS (SwiftUI) | CI: build-desktop-macos-native.yml, 22 previews | none: the app has no box dump (in a preview, views tagged `parityFrame` log where they landed) | 0.8-3.1%; the logs panel 5.1% |
 | Linux (GTK 4) | CI: build-desktop-linux-native.yml, 21 previews | within 1px on screen; further down a scrolled pane the difference adds up (below) | 0.8-4.9% |
 
 What the remaining difference is, where it is known:
@@ -121,20 +121,23 @@ What the remaining difference is, where it is known:
   (17.47px a line) is up to a pixel taller there than in the renderer, and
   that adds up down a long pane: 5px at the bottom of settings, under 1px
   within any one section.
-- **Line breaking on macOS.** SwiftUI's `Text` will not leave a paragraph's
-  last word alone on a line, and pulls one down to join it; Chromium takes
-  every word that fits. The devices modal's dates showed it and are set a
-  word at a time (`CSSWords`); the other paragraphs break as the renderer's
-  do today, but only because their words fall that way. `Text` also sets a
-  wrapped paragraph's lines a whole number of pixels from its first, where
-  Chromium rounds each line where it lands: one line can sit a pixel off.
+- **Paragraphs on macOS.** SwiftUI's `Text` will not leave a paragraph's
+  last word alone on a line, and sets each line a whole number of pixels
+  from the first, rounded up; Chromium takes every word that fits and
+  rounds each line where it lands. Wrapped paragraphs are therefore broken
+  by Core Text and drawn a line at a time (`Paragraph` in Primitives.swift),
+  and a single line is as wide as its advance, not the pixel above. Three
+  texts with a line limit and the logs (the one paragraph that can be
+  selected, which only a `Text` can) keep `Text`'s paragraph: in the logs,
+  at 18.09px a line, about half the lines sit a pixel low.
+- **Edges within a pixel on macOS.** Chromium paints a box from the nearest
+  whole pixel; SwiftUI antialiases a shape's edge where it falls. At 1x a
+  pill whose text is 63.02px wide has one soft column; on a Retina display
+  it is half that.
 - **Scroll bars on macOS.** The settings panes and the region list hide
   their scroll indicators: AppKit's legacy scroller (system setting "always
   show") takes 15px from the content, which the renderer's thin bar did not.
 - **The drift map** is animated and never in the same frame twice.
-
-Not compared: the logs panel on macOS. It is below the fold of the 640x440
-screenshot, and a macOS preview cannot scroll to it.
 
 Installers:
 
