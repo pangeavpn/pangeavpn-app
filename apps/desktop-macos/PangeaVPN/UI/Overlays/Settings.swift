@@ -438,7 +438,8 @@ struct ToggleRow: View {
     }
 }
 
-/// .toggle-switch: a 38x21 pill; on, the accent with the knob moved 17px.
+/// .toggle-switch: a 38x22 pill (the 21px box grows to fit the input's
+/// padding, as the oracle measures); on, the accent with the knob moved 17px.
 struct ToggleSwitch: View {
     let on: Bool
     @Environment(\.look) private var look
@@ -453,7 +454,7 @@ struct ToggleSwitch: View {
                 .frame(width: 15, height: 15)
                 .offset(x: on ? 3 + 17 : 3)
         }
-        .frame(width: 38, height: 21)
+        .frame(width: 38, height: 22)
         .animation(.easeInOut(duration: 0.18), value: on)
     }
 }
