@@ -141,7 +141,8 @@ struct DeviceLimitScreen: View {
                 }
                 .padding(.top, 4)
                 CSSText(doc["deviceLimitMessage"]?.textContent ?? "", Fonts.bodyNS(13.6), p.textMuted.color, lines: nil, align: .center)
-                    .frame(minHeight: 20)
+                    // min-height: 20px, the text at its top.
+                    .frame(minHeight: 20, alignment: .top)
             }
             .padding(EdgeInsets(top: 20, leading: 28, bottom: 24, trailing: 28))
             .frame(maxWidth: 420)
