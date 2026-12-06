@@ -81,7 +81,8 @@ struct LogsText: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(spacing: 0) {
-                    CSSText(node.textContent, font, look.p.logsText.color, lineHeight: cssLineHeight(12.48, 1.45), lines: nil)
+                    CSSText(node.textContent, font, look.p.logsText.color, lineHeight: cssLineHeight(12.48, 1.45), lines: nil,
+                            selectable: true)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
