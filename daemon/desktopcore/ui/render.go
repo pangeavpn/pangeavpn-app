@@ -987,22 +987,13 @@ func (p *Presenter) getVisibleServers() []*Server {
 	return out
 }
 
-// viewServerPtrs is []ServerInfo as the clientkit/view helpers take it.
-func viewServerPtrs(list []*Server) []view.ServerInfo {
-	out := make([]view.ServerInfo, len(list))
-	for i, s := range list {
-		out[i] = s.view()
-	}
-	return out
-}
-
 func (p *Presenter) serverRetryPlan(initialServerId string) []string {
 	choice := p.preferredTransportSelect.Value()
 	if choice == "" {
 		choice = "auto"
 	}
 	if choice == "auto" {
-		return view.BuildServerRetryOrder(viewServerPtrs(p.getVisibleServers()), initialServerId)
+		return view.BuildServerRetryOrder(viewServers(p.getVisibleServers()), initialServerId)
 	}
 	return []string{initialServerId}
 }
@@ -1272,7 +1263,7 @@ func (p *Presenter) buildExpandableRegion(region *view.Region, row *dom.Node) *d
 func (p *Presenter) renderServers() {
 	previousValue := p.serverSelect.Value()
 	visible := p.getVisibleServers()
-	visibleView := viewServerPtrs(visible)
+	visibleView := viewServers(visible)
 	p.visibleRegions = view.GroupRegions(visibleView)
 	if p.visibleRegions == nil {
 		p.visibleRegions = []*view.Region{}

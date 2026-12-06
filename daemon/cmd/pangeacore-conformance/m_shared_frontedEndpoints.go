@@ -39,7 +39,7 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		return hubNullableList(hub.PromoteFrontedEndpoint(list, index)), nil
+		return hubNullableList(hub.PromoteEntry(list, index)), nil
 	})
 }
 
