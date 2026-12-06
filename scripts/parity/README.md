@@ -21,7 +21,10 @@ measure that instead of eyeballing it.
    (`.collapse-toggle`), a class under an id (`logsSection .collapse-toggle`,
    URL-encoded), `id=text` to type into an input, `scroll:<XamlName>` to
    scroll to the end, or `_` to wait; one every 700 ms. The dump waits for
-   them (`--dump-delay=<ms>` overrides).
+   them (`--dump-delay=<ms>` overrides). `end=<selector>` scrolls that
+   element to its end in the oracle (`steps.mjs` turns a query's steps into
+   the `--eval`); of the shells, macOS follows `end=.shell`, which is how its
+   logs panel, below the fold, is compared.
 4. Compare: `node scripts/parity/compare.mjs out/ref.json out/win.json scripts/parity/maps/main.json`
    prints each element off by more than half a pixel. A map pairs a native
    name with a renderer selector (`#id`, `.class`, `.class[n]`, or
