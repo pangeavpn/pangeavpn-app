@@ -187,7 +187,9 @@ struct SettingsPane: View {
                 // items it took a 10px gap above the first card.
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id("pane-top")
-                    VStack(alignment: .leading, spacing: 10) {
+                    // #settingsPane is a column 10px apart; a subpane is
+                    // blocks, apart by their own margins alone.
+                    VStack(alignment: .leading, spacing: pane.has("settings-subpane") ? 0 : 10) {
                         ForEach(pane.elements.filter { $0.shown }, id: \.nid) { child in
                             SettingsBlock(node: child)
                                 .id(child.id ?? child.key)
@@ -482,11 +484,6 @@ struct OptionRow: View {
         let target: UiNode? = row.tag == "button" ? row : toggle
         NodeButton(target) { hover in
             HStack(alignment: toggle == nil ? .top : .center, spacing: toggle == nil ? 10 : 12) {
-                if toggle == nil, let check = row.findClass("option-check") {
-                    NodeIcon(node: check, size: 17, color: look.accent.color)
-                        .opacity(checked ? 1 : 0)
-                        .padding(.top, 1)
-                }
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         CSSText(row.findClass("option-title")?.textContent ?? "", Fonts.bodyNS(13.6, .semibold), p.textPrimary.color)
@@ -501,14 +498,27 @@ struct OptionRow: View {
                         CSSText(desc.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
                             .padding(.top, 3)
                     }
-                    if let result = row.findClass("hub-test-result"), result.shown {
-                        let state = result.attr("data-state")
-                        let color: RGBA = state == "ok" ? look.accent : (state == "fail" ? p.danger : (state == "unavailable" ? p.textSecondary : p.textMuted))
-                        CSSText(result.textContent, Fonts.bodyNS(12), color.color, lines: nil)
-                            .padding(.top, 4)
+                    if let result = row.findClass("hub-test-result") {
+                        // display: block beats [hidden], so even empty and
+                        // hidden it is there, its 4px margin under the text.
+                        if result.textContent.isEmpty {
+                            Color.clear.frame(height: 4)
+                        } else {
+                            let state = result.attr("data-state")
+                            let color: RGBA = state == "ok" ? look.accent : (state == "fail" ? p.danger : (state == "unavailable" ? p.textSecondary : p.textMuted))
+                            CSSText(result.textContent, Fonts.bodyNS(12), color.color, lines: nil)
+                                .padding(.top, 4)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // After the copy, at the row's end; it keeps its width
+                // unchecked, so the text never shifts.
+                if toggle == nil, let check = row.findClass("option-check") {
+                    NodeIcon(node: check, size: 17, color: look.accent.color)
+                        .opacity(checked ? 1 : 0)
+                        .padding(.top, 1)
+                }
                 if let test = row.findClass("hub-test-btn"), test.shown {
                     HubTestButton(node: test)
                 }
