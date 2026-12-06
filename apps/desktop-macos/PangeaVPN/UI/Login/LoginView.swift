@@ -112,7 +112,8 @@ struct LoginContent: View {
                 BrowserSignInPanel(doc: doc)
             }
             CSSText(doc["loginScreenMessage"]?.textContent ?? "", Fonts.bodyNS(13.6), p.textMuted.color, lines: nil, align: .center)
-                .frame(minHeight: 20)
+                // min-height: 20px, the text at its top.
+                .frame(minHeight: 20, alignment: .top)
             Spacer(minLength: 0)
         }
         .padding(EdgeInsets(top: 40, leading: 33, bottom: 20, trailing: 32))
