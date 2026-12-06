@@ -3,7 +3,8 @@
 For each font (a row) and each fraction of a pixel its line starts at, the
 rows of the cell that the cap H inks, first for bare Text and then for
 CSSText. With the app's log, each row is also judged against Blink: the last
-inked row is round(offset) + round(ascent) - 1.
+inked row is round(offset) + round(ascent) - 1, lower by Blink's 15% for
+Helvetica.
 """
 import re
 import sys
@@ -28,7 +29,7 @@ def ink(col, row, block):
     x0 = (ORIGIN[0] + (block * len(OFFSETS) * 2 + col) * CELL_W) * scale
     y0 = (ORIGIN[1] + row * CELL_H) * scale
     cell = shot.crop((int(x0), int(y0), int(x0 + CELL_W * scale), int(y0 + CELL_H * scale)))
-    rows = [y for y in range(cell.size[1]) if max(cell.crop((0, y, cell.size[0], y + 1)).getdata()) > 110]
+    rows = [y for y in range(cell.size[1]) if max(cell.crop((0, y, cell.size[0], y + 1)).tobytes()) > 110]
     if not rows:
         return None
     return rows[0] / scale, rows[-1] / scale
@@ -45,9 +46,10 @@ for block in range(4):
         show = lambda c: "  --  " if c is None else f"{c[0]:g}-{c[1]:g}".center(6)
         name, verdict = f"#{index}", ""
         if index in fonts:
-            face, size, ascent, _ = fonts[index]
+            face, size, ascent, descent = fonts[index]
             name = f"#{index} {face} {size:g}"
-            want = [round(o + 1e-9) + round(ascent) - 1 for o in OFFSETS]
+            raised = int((round(ascent) + round(descent)) * 0.15 + 0.5) if face.startswith("Helvetica") else 0
+            want = [int(o + 0.5) + round(ascent) + raised - 1 for o in OFFSETS]
             got = [None if c is None else c[1] for c in cells[len(OFFSETS):]]
             off = [f"{o:g}:{g - w:+g}" for o, g, w in zip(OFFSETS, got, want) if g is not None and g != w]
             verdict = "  css as Blink" if not off else "  css off " + " ".join(off)

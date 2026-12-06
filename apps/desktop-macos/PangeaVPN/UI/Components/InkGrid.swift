@@ -20,19 +20,20 @@ struct InkGrid: View {
         let body: [(Double, NSFont.Weight)] = [
             (8.48, .bold), (9.28, .bold), (9.92, .bold), (10.4, .regular), (10.56, .bold), (10.88, .regular),
             (11.2, .regular), (11.52, .regular), (11.52, .semibold), (12, .regular), (12.48, .regular),
-            (12.48, .semibold), (12.8, .semibold), (13.12, .regular), (13.6, .regular), (13.6, .medium),
-            (13.6, .semibold), (14.4, .semibold), (14.72, .semibold), (15.2, .semibold), (16.8, .semibold),
+            (12.48, .semibold), (12.8, .semibold), (13.12, .regular), (13.6, .semibold), (14.4, .semibold),
+            (14.72, .semibold), (15.2, .semibold), (16.8, .semibold),
         ]
         var list = body.map { Fonts.bodyNS($0.0, $0.1) }
         list += [9.6, 10.56, 10.88, 12.8, 13.76].map { Fonts.monoNS($0) }
-        list += [Fonts.displayNS(17.6, weight: 700), Fonts.displayNS(22.4, weight: 300)]
+        list += [17.6, 19.2, 22.4, 23.2].map { Fonts.displayNS($0, weight: 700) }
         return list
     }()
 
     /// The fonts by row, with the metrics the rows are judged by.
     static func log() {
         for (i, f) in fonts.enumerated() {
-            let metrics = String(format: "%.2f ascent %.3f descent %.3f leading %.3f", f.pointSize, f.ascender, -f.descender, f.leading)
+            let metrics = String(format: "%.2f ascent %.3f descent %.3f leading %.3f text %.2f",
+                                 f.pointSize, f.ascender, -f.descender, f.leading, textLineHeight(f))
             ShellLog.write("ink: \(i) \(f.fontName) \(metrics)")
         }
     }
@@ -66,6 +67,8 @@ struct InkGrid: View {
         .padding(.top, Self.origin.y)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.black)
+        // The hidden title bar's inset would move the card down.
+        .ignoresSafeArea()
     }
 
     /// A cell at whole pixels, its content's top `dy` below the cell's.
