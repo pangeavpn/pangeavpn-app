@@ -71,8 +71,7 @@ func (m *Manager) openDaemonLogStdio() *os.File {
 		}
 		stamp := m.deps.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 		if _, err := fmt.Fprintf(f, "\n--- daemon spawn %s (pid parent %d) ---\n", stamp, m.deps.Pid); err != nil {
-			f.Close()
-			return nil, err
+			return nil, errors.Join(err, f.Close())
 		}
 		return f, nil
 	}()
@@ -107,7 +106,11 @@ func jsNullableString(s string) string {
 func (m *Manager) spawnChild(cmd Command, label string, killFirst bool) {
 	if cmd.Log != nil {
 		// The child holds its own copy of the descriptor.
-		defer cmd.Log.Close()
+		defer func() {
+			if err := cmd.Log.Close(); err != nil {
+				m.warnf("could not close the daemon log %v", err)
+			}
+		}()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

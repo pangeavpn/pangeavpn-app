@@ -556,12 +556,18 @@ const (
 	percentIsNull = -2
 )
 
-func (u *Updater) downloadPackage(ctx context.Context, url, dest string) (string, error) {
+func (u *Updater) downloadPackage(ctx context.Context, url, dest string) (digest string, err error) {
 	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, packageFileMode)
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
+	defer func() {
+		// A close that fails may not have written everything: the digest
+		// would be of bytes the file does not hold.
+		if closeErr := file.Close(); closeErr != nil && err == nil {
+			digest, err = "", closeErr
+		}
+	}()
 	response, st, cancel, err := u.fetchWithStallTimeout(ctx, url)
 	if err != nil {
 		return "", err
