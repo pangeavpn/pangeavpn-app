@@ -255,13 +255,20 @@ struct LoginButton: View {
                 label
                     .background(
                         ZStack {
+                            // box-shadow: 0 6px 20px -6px (0 10px 26px -6px
+                            // hovered): the shape 6px in, blurred by half
+                            // the CSS radius (shadow's radius is the sigma,
+                            // as measured), behind the button.
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(look.accent.color)
+                                .padding(6)
+                                .shadow(color: look.accent.alpha(hover ? 0.85 : 0.7).color, radius: hover ? 13 : 10, x: 0, y: hover ? 10 : 6)
                             shape.fill((hover ? look.accentHover : look.accent).color)
                             shape.fill(LinearGradient(stops: [
                                 .init(color: RGBA(1, 1, 1, 0.12).color, location: 0),
                                 .init(color: RGBA(1, 1, 1, 0).color, location: 0.6),
                             ], startPoint: .top, endPoint: .bottom))
                         }
-                        .shadow(color: look.accent.alpha(hover ? 0.85 : 0.7).color, radius: hover ? 10 : 7, x: 0, y: hover ? 10 : 6)
                     )
                     .overlay(alignment: .top) {
                         // inset 0 1px 0 rgb(255 255 255 / .18)
