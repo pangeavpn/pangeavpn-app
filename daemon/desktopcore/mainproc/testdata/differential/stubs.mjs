@@ -2,7 +2,6 @@
 // for the recorder. Each stub-<module>.mjs re-exports its part of this
 // file; register.mjs points main.ts's imports at them. The Go replay's
 // fakes (../../differential_test.go) answer exactly as these do.
-import path from "node:path";
 import { world, record, nextReply, makeError, plain, compact, normPath } from "./world.mjs";
 
 /** An async call: recorded now, its result decided now (rules win over

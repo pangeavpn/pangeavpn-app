@@ -4,7 +4,7 @@
 // port asks the shell differently: one windowState for isVisible/isFocused).
 // The OS's own events (blur, a tray click) happen only when a step sends them.
 import { EventEmitter } from "node:events";
-import { world, later, nextReply, plain, normPath } from "./world.mjs";
+import { world, nextReply, plain, normPath } from "./world.mjs";
 
 const host = (call, ...args) => world.events.push({ e: "host", call, args: plain(args) });
 
