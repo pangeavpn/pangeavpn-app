@@ -51,6 +51,8 @@ public sealed class HostService : IDisposable
     private string trayTip = "";
     private List<(string Id, string Label, bool Enabled, bool Separator)> trayMenu = [];
     private bool layered;
+    private bool frameless;
+    private Win32.SubclassProc? frameProc;
     private long? lastTrayKeySelect;
     private bool notificationsRegistered;
     private bool quitting;
@@ -430,6 +432,7 @@ public sealed class HostService : IDisposable
             p.IsAlwaysOnTop = B("alwaysOnTop");
             p.SetBorderAndTitleBar(B("frame"), B("frame"));
         }
+        SetFrameless(!B("frame"));
         aw.IsShownInSwitchers = !B("skipTaskbar");
         var s = WindowScale;
         var size = new SizeInt32((int)Math.Round(w * s), (int)Math.Round(h * s));
@@ -454,6 +457,42 @@ public sealed class HostService : IDisposable
         {
             aw.SetIcon(path);
         }
+    }
+
+    /// <summary>
+    /// frame: false, as Chromium made it: the window keeps a frame style, so
+    /// Windows still gives it its shadow (and, on Windows 11, round corners
+    /// and a hairline), but all of it is client area. SetBorderAndTitleBar
+    /// alone leaves a dialog frame around the content: 3px a side at 150%,
+    /// taken out of the 640x440, with a white line along its inner edge.
+    /// </summary>
+    private void SetFrameless(bool on)
+    {
+        if (on == frameless)
+        {
+            return;
+        }
+        frameless = on;
+        if (frameProc is null)
+        {
+            frameProc = FrameProc;
+            Win32.SetWindowSubclass(hwnd, frameProc, FrameSubclassId, IntPtr.Zero);
+        }
+        // Has Windows work the client area out again.
+        Win32.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
+    }
+
+    private static readonly IntPtr FrameSubclassId = 1;
+
+    private IntPtr FrameProc(IntPtr h, int msg, IntPtr wParam, IntPtr lParam, IntPtr id, IntPtr data)
+    {
+        // Answered without touching the rectangle: the client area is the window's.
+        if (msg == Win32.WM_NCCALCSIZE && frameless)
+        {
+            return IntPtr.Zero;
+        }
+        return Win32.DefSubclassProc(h, msg, wParam, lParam);
     }
 
     private void SetBounds(JsonElement r)
@@ -939,6 +978,10 @@ public sealed class HostService : IDisposable
         if (trayIcon != IntPtr.Zero)
         {
             Win32.DestroyIcon(trayIcon);
+        }
+        if (frameProc is not null)
+        {
+            Win32.RemoveWindowSubclass(hwnd, frameProc, FrameSubclassId);
         }
         Win32.DestroyWindow(messageWindow);
     }
