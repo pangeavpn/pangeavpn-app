@@ -302,7 +302,8 @@ struct MultihopChip: View {
                 CSSText(chip.findClass("multihop-chip-name")?.textContent ?? chip.textContent,
                         Fonts.bodyNS(11.84, .semibold), fg.color)
             }
-            .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 11))
+            // 6px 11px 6px 8px inside the 1px border.
+            .padding(EdgeInsets(top: 7, leading: 9, bottom: 7, trailing: 12))
             .background(Capsule().fill((checked ? look.accentGlow.over(p.bgElevated) : p.bgElevated).color))
             .overlay(Capsule().strokeBorder(border.color, lineWidth: 1))
             .opacity(chip.disabled ? 0.4 : 1)
