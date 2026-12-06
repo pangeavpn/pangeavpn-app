@@ -63,9 +63,11 @@ struct ThemeToggle: View {
     var body: some View {
         NodeButton(node) { hover in
             IconButtonChrome(hover: hover) { color in
-                Text(node?.textContent ?? "")
-                    .font(.system(size: 13.6, weight: .medium))
-                    .foregroundStyle(color)
+                // line-height: 1 (.btn-icon): a box shorter than the font,
+                // so the glyph sits a pixel above where Text's own line,
+                // centred, puts it.
+                CSSText(node?.textContent ?? "", Fonts.bodyNS(13.6, .medium), color, lineHeight: cssLineHeight(13.6, 1))
+                    .fixedSize()
             }
         }
     }
