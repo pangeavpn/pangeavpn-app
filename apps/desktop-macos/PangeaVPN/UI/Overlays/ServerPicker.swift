@@ -35,7 +35,10 @@ struct ServerPickerOverlay: View {
                         PickerList(list: list)
                             .padding(EdgeInsets(top: 14, leading: 18, bottom: 22, trailing: 6))
                     }
-                    .scrollIndicators(.automatic)
+                    // As the settings pane: AppKit's legacy scroller (shown
+                    // when the system setting is "always") takes 15px from
+                    // the rows; the renderer's list gave its bar none.
+                    .scrollIndicators(.never)
                     .onChange(of: scroll.serial) { _, _ in
                         if scroll.toTop, scroll.container == "serverPickerOverlayList" {
                             withAnimation { proxy.scrollTo("picker-top", anchor: .top) }
