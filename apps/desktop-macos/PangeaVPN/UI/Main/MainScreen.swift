@@ -298,9 +298,9 @@ struct HeroHeadline: View {
                 text = text + Text(child.textContent).font(Font(child.tag == "strong" ? bold as CTFont : light as CTFont))
             }
         }
-        let natural = light.ascender - light.descender + light.leading
+        // The line Text sets for the two faces together.
+        let own = max(textLineHeight(light), textLineHeight(bold))
         let lineHeight = size * 1.1
-        let extra = max(0, lineHeight - natural)
         // Where Blink puts the baseline: its ascent for Helvetica is
         // raised (blinkAscentAdjust), and the line hangs from the floored
         // half-leading, negative here. At 22.4px: 19px down a 24.64px
@@ -310,9 +310,10 @@ struct HeroHeadline: View {
         return text
             .tracking(-0.03 * size)
             .foregroundStyle(look.p.textPrimary.color)
-            .lineSpacing(extra)
+            .lineSpacing(max(0, lineHeight - own))
             .padding(.top, above)
-            .padding(.bottom, max(0, extra - above))
+            // Negative when Text's line is taller than what is left.
+            .padding(.bottom, lineHeight - own - above)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -454,7 +455,7 @@ struct RegionMoreButton: View {
             HStack(spacing: 10) {
                 NodeIcon(node: node.findClass("region-more-icon"), size: 16, color: color)
                     .frame(width: 25)
-                CSSText(doc["serverPickerLabel"]?.textContent ?? "", Fonts.bodyNS(12.48, .semibold), color, underline: tiles)
+                CSSText(doc["serverPickerLabel"]?.textContent ?? "", Fonts.bodyNS(12.48, .semibold), color, underlineOffset: tiles ? 3 : nil)
                 Spacer(minLength: 0)
                 CSSText(doc["regionMoreCount"]?.textContent ?? "", Fonts.monoNS(10.56), hover ? color : look.p.textSecondary.color)
             }
