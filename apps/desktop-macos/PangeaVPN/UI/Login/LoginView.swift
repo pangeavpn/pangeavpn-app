@@ -183,16 +183,19 @@ struct BrowserSignInPanel: View {
         let p = look.p
         VStack(spacing: 12) {
             if let status = doc["browserSignInStatus"] {
-                CSSText(status.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.45), lines: nil, align: .center)
+                // #browserSignInStatus over .login-subtitle: 1rem semibold
+                // in the primary colour, the subtitle's line-height.
+                CSSText(status.textContent, Fonts.bodyNS(16, .semibold), p.textPrimary.color, lineHeight: cssLineHeight(16, 1.45), lines: nil, align: .center)
             }
             if let note = doc["browserSignInPanel"]?.elements.first(where: { $0.has("login-note") }), note.shown {
                 LoginNote(text: note.textContent)
             }
             if let pair = doc["browserSignInPairCode"], !pair.textContent.isEmpty {
                 // .browser-signin-pair: 1.6rem mono 600, tracked .12em, a dashed accent frame.
+                // 10px 22px inside the 1px border.
                 CSSText(pair.textContent, Fonts.monoNS(25.6, .semibold), p.textPrimary.color, tracking: 25.6 * 0.12)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 22)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 23)
                     .background(RoundedRectangle(cornerRadius: 12).fill(p.fieldBg.color))
                     .overlay(RoundedRectangle(cornerRadius: 12)
                         .strokeBorder(look.accent.alpha(0.6).color, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
