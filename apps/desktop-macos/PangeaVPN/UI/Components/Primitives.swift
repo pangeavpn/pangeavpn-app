@@ -64,16 +64,18 @@ struct CSSText: View {
             .lineSpacing(max(0, target - own))
         Group {
             if lines == 1 {
-                set
-                    // Negative where the box is tighter than Text's line:
-                    // the glyphs rise by the half, and what Text adds under
-                    // the line is given back.
-                    .padding(.top, above)
-                    .padding(.bottom, target - own - above)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // One line is its line box's height, the glyphs where
-                    // Blink puts them from its top.
-                    .frame(height: target, alignment: .top)
+                Advance(width: LineSetter.of(uppercase ? text.uppercased() : text, font, tracking).lines(in: nil).widest) {
+                    set
+                        // Negative where the box is tighter than Text's
+                        // line: the glyphs rise by the half, and what Text
+                        // adds under the line is given back.
+                        .padding(.top, above)
+                        .padding(.bottom, target - own - above)
+                        .fixedSize(horizontal: false, vertical: true)
+                        // One line is its line box's height, the glyphs
+                        // where Blink puts them from its top.
+                        .frame(height: target, alignment: .top)
+                }
             } else if lines == nil, !selectable {
                 Paragraph(text: uppercase ? text.uppercased() : text, font: font, color: color, tracking: tracking,
                           target: target, above: above, align: align)
@@ -94,6 +96,34 @@ struct CSSText: View {
                     .offset(y: above + font.ascender.rounded() + underlineOffset)
             }
         }
+    }
+}
+
+/// One line of text as wide as its advance. A Text reports its width to
+/// the whole pixel above, where an inline box is its text's advance to
+/// 1/64px: in a row of buttons the halves add up (the logs' fifth was 3px
+/// along). The Text is still given the pixel it asks for, or it would
+/// truncate; given less than the advance it truncates as before.
+private struct Advance: Layout {
+    let width: CGFloat
+
+    private func offer(_ offered: CGFloat?) -> CGFloat? {
+        guard let offered, offered >= width - 0.01 else { return offered }
+        return max(offered, width.rounded(.up))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let size = text.sizeThatFits(ProposedViewSize(width: offer(proposal.width), height: proposal.height))
+        // Anything else is not this advance rounded up: a truncated
+        // line, or a text Core Text measures otherwise than Text does.
+        guard size.width >= width, size.width - width < 1 else { return size }
+        return CGSize(width: width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: offer(bounds.width), height: bounds.height))
     }
 }
 
@@ -215,9 +245,8 @@ private struct ParagraphLines: View, Equatable {
 }
 
 /// A paragraph's box: n lines are n line-heights tall and as wide as the
-/// widest, to the whole pixel above as a Text is. The drawing is given
-/// `bleed` more on every side, for the glyphs that leave their line box
-/// (a line-height tighter than the font).
+/// widest. The drawing is given `bleed` more on every side, for the glyphs
+/// that leave their line box (a line-height tighter than the font).
 private struct ParagraphBox: Layout {
     let setter: LineSetter
     let target: CGFloat
@@ -225,11 +254,7 @@ private struct ParagraphBox: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let set = setter.lines(in: proposal.width)
-        var width = set.widest.rounded(.up)
-        if let offered = proposal.width, offered < width {
-            width = max(set.widest, offered)
-        }
-        return CGSize(width: width, height: CGFloat(set.lines.count) * target)
+        return CGSize(width: set.widest, height: CGFloat(set.lines.count) * target)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
