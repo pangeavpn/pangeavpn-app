@@ -169,6 +169,7 @@ struct MapColumn: View {
 struct HeroCard: View {
     let doc: UiDocument
     @Environment(\.look) private var look
+    @State private var cardHeight: CGFloat = 366
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -176,25 +177,27 @@ struct HeroCard: View {
             FactsStrip(doc: doc)
                 .padding(.top, 9)
             if let panel = doc["serverPanel"], panel.shown {
-                ServerPanel(doc: doc, panel: panel)
+                ServerPanel(doc: doc, panel: panel, cardHeight: cardHeight)
                     .padding(.top, 10)
+                    // The entry popover opens from it, over the actions.
+                    .zIndex(1)
             }
-            // The popover is absolute with no top, so it sits where it would
-            // flow: after the server panel, over the actions.
-            Color.clear
-                .frame(height: 0)
-                .overlay(alignment: .top) {
-                    MultihopPopover(doc: doc)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                }
-                .zIndex(1)
             HeroActions(doc: doc)
                 .padding(.top, 10)
             Spacer(minLength: 0)
         }
         .padding(EdgeInsets(top: 4, leading: 0, bottom: 16, trailing: 20))
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { cardHeight = g.size.height }
+                .onChange(of: g.size.height) { _, h in cardHeight = h }
+        })
+        // The popover's positioning box, and overflow: hidden.
+        .coordinateSpace(name: HeroCard.space)
+        .clipped()
     }
+
+    static let space = "heroCard"
 }
 
 /// .hero-state: the kicker (dot, state, PQ and split chips), the headline
@@ -419,6 +422,8 @@ struct FactsLayout: Layout {
 struct ServerPanel: View {
     let doc: UiDocument
     let panel: UiNode
+    /// The hero card's height, for the entry popover's max-height.
+    var cardHeight: CGFloat = 366
     @Environment(\.look) private var look
 
     var body: some View {
@@ -429,6 +434,21 @@ struct ServerPanel: View {
             }
             if let slots = doc["regionSlots"] {
                 RegionSlots(slots: slots)
+                    .overlay(alignment: .topLeading) {
+                        if let pop = doc["multihopEntryPop"], pop.shown {
+                            // openEntryPop in index.ts: 6px under the tiles,
+                            // across the card's content, and no taller than
+                            // the card has left below less 12px (120 at
+                            // least): past that it scrolls.
+                            GeometryReader { g in
+                                let top = g.frame(in: .named(HeroCard.space)).maxY + 6
+                                MultihopPopover(doc: doc, maxHeight: max(120, cardHeight - top - 12))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .offset(y: g.size.height + 6)
+                            }
+                        }
+                    }
+                    .zIndex(1)
             }
             ServerActions(doc: doc)
                 .padding(.top, 7)

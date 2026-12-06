@@ -234,16 +234,18 @@ struct RegionFlag: View {
     }
 }
 
-/// #multihopEntryPop: the entry chooser that opens over the hero below the
-/// server panel (absolute, inset-inline 0 20px), elevated, a wrap of chips.
+/// #multihopEntryPop: the entry chooser, elevated, over the hero under the
+/// tiles (ServerPanel places it): a label, a wrap of chips and a hint,
+/// 10px 12px 12px inside a 1px border, scrolling past its max-height.
 struct MultihopPopover: View {
     let doc: UiDocument
+    var maxHeight: CGFloat = 120
     @Environment(\.look) private var look
 
     var body: some View {
         if let pop = doc["multihopEntryPop"], pop.shown {
             let p = look.p
-            VStack(alignment: .leading, spacing: 0) {
+            let content = VStack(alignment: .leading, spacing: 0) {
                 if let label = pop.findClass("multihop-entry-label") {
                     CSSText(label.textContent, Fonts.bodyNS(8.48, .bold), p.textMuted.color, tracking: 8.48 * 0.15, uppercase: true)
                         .padding(.bottom, 8)
@@ -260,12 +262,20 @@ struct MultihopPopover: View {
                         .padding(.top, 8)
                 }
             }
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 12))
+            .padding(EdgeInsets(top: 11, leading: 13, bottom: 13, trailing: 13))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(p.bgElevated.color))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.border.color, lineWidth: 1))
-            // inset-inline: 0 20px from the card's padding box is the
-            // card's content box here.
+
+            CappedHeight(max: maxHeight) {
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView(.vertical) { content }
+                        .scrollIndicators(.never)
+                }
+            }
+            .background(p.bgElevated.color)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .cssBorder(p.border.color, radius: 14)
+            // box-shadow: 0 14px 40px, a sigma of 20.
             .shadow(color: RGBA(0, 0, 0, 0.45).color, radius: 20, x: 0, y: 14)
         }
     }
