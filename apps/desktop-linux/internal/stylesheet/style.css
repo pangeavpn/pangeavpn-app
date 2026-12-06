@@ -50,6 +50,10 @@ window.pangea button {
   font-weight: inherit;
   -gtk-icon-shadow: none;
   text-shadow: none;
+  /* libadwaita dims a disabled control with filter: opacity(0.5), on top
+     of the opacity the renderer's :disabled rule gives it here: the
+     devices list's "Current" came out at 0.2 for 0.4. */
+  filter: none;
 }
 
 window.pangea entry {
@@ -58,6 +62,7 @@ window.pangea entry {
   box-shadow: none;
   min-height: 0;
   outline: none;
+  filter: none;
 }
 
 window.pangea label selection,
