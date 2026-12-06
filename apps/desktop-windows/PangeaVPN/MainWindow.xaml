@@ -12,7 +12,7 @@
       640x440, .shell padding 14px (the max-width: 720px rule), a 46px
       header, then the stage: a 268px map column and the hero column.
     -->
-    <Grid x:Name="Root" Background="{ThemeResource BgBase}">
+    <c:CursorRoot x:Name="Root" Background="{ThemeResource BgBase}">
         <!-- .shell scrolls (no bar): the stage fills the window, the logs panel sits below it. -->
         <ScrollViewer x:Name="ShellScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Hidden">
@@ -217,5 +217,5 @@
         <v:LoadingView x:Name="LoadingView" />
         <v:DaemonRecoveryView x:Name="DaemonRecoveryView" />
         <c:ToastHost x:Name="ToastContainer" VerticalAlignment="Top" />
-    </Grid>
+    </c:CursorRoot>
 </Window>

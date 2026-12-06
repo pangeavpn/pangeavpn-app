@@ -372,6 +372,8 @@ public sealed partial class SettingsView : UserControl
                 Content = Strings.T("settings.provisioning.test"),
                 Style = (Style)Application.Current.Resources["HubTestButton"],
             };
+            // .hub-test-btn:disabled { cursor: progress }: disabled while it tests.
+            CursorRoot.SetDisabledCursor(test, CssCursor.Progress);
             Grid.SetColumn(test, 1);
             grid.Children.Add(test);
             hubTestButtons[method] = test;
@@ -387,6 +389,8 @@ public sealed partial class SettingsView : UserControl
             Child = grid,
             BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(140) },
         };
+        // .option-row { cursor: pointer }
+        CursorRoot.SetCursor(row, CssCursor.Pointer);
         var hover = false;
         void Paint()
         {

@@ -98,6 +98,8 @@ public sealed partial class ExpiredView : UserControl
             ((TextBlock)((StackPanel)button.Content).Children[1]).Text = label;
             button.IsEnabled = true;
             button.IsHitTestVisible = false;
+            // .expired-actions button[aria-busy="true"]:disabled { cursor: progress }
+            CursorRoot.SetCursor(button, CssCursor.Progress);
             return;
         }
         if (button.Content as string != label)
@@ -106,5 +108,6 @@ public sealed partial class ExpiredView : UserControl
         }
         button.IsHitTestVisible = true;
         button.IsEnabled = !node.Disabled;
+        button.ClearValue(CursorRoot.CursorProperty);
     }
 }

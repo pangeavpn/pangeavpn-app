@@ -414,6 +414,8 @@ public sealed partial class ToggleRow : Grid
         SetColumn(Switch, 1);
         Children.Add(Switch);
         Tapped += OnTapped;
+        // .toggle-label { cursor: pointer }: the whole row.
+        CursorRoot.SetCursor(this, CssCursor.Pointer);
     }
 
     public SwitchBox Switch { get; }
@@ -438,6 +440,9 @@ public sealed partial class ToggleRow : Grid
         {
             Switch.IsEnabled = value;
             Opacity = value ? 1 : 0.5;
+            // .toggle-label.is-disabled, and its switch: cursor: default.
+            CursorRoot.SetCursor(this, value ? CssCursor.Pointer : CssCursor.Default);
+            CursorRoot.SetDisabledCursor(Switch, value ? CssCursor.Auto : CssCursor.Default);
         }
     }
 

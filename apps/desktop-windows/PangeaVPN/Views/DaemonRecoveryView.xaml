@@ -68,7 +68,9 @@
                                FontFamily="{StaticResource BodyFont}" FontSize="11.84"
                                LineHeight="17.17" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
                 </Grid>
-                <Button x:Name="DaemonRecoveryBtn" Style="{StaticResource RecoveryButton}" Margin="0,24,0,0" Click="OnRestart">
+                <!-- .daemon-recovery-button:disabled { cursor: wait } -->
+                <Button x:Name="DaemonRecoveryBtn" Style="{StaticResource RecoveryButton}" Margin="0,24,0,0" Click="OnRestart"
+                        c:CursorRoot.DisabledCursor="Wait">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock x:Name="DaemonRecoveryButtonLabel" Tag="daemon-recovery-button-label"
                                    LineHeight="19" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" />
