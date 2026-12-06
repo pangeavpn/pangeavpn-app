@@ -4,7 +4,8 @@ import SwiftUI
 /// Text set the way a CSS rule sets it: one font, a colour, letter-spacing
 /// (which also follows the last letter, as CSS's does), an optional
 /// line-height (the extra split above and below each line, as Blink's
-/// half-leading), and text-transform: uppercase.
+/// half-leading), text-transform: uppercase, and an underline at a
+/// text-underline-offset.
 struct CSSText: View {
     let text: String
     let font: NSFont
@@ -14,10 +15,13 @@ struct CSSText: View {
     var uppercase = false
     var lines: Int? = 1
     var align: TextAlignment = .leading
-    var underline = false
+    /// text-decoration: underline with this text-underline-offset, in px
+    /// below the baseline. Text's own underline hugs the baseline and
+    /// breaks around descenders; the renderer's sits clear of them.
+    var underlineOffset: CGFloat?
 
     init(_ text: String, _ font: NSFont, _ color: Color, tracking: CGFloat = 0, lineHeight: CGFloat? = nil,
-         uppercase: Bool = false, lines: Int? = 1, align: TextAlignment = .leading, underline: Bool = false) {
+         uppercase: Bool = false, lines: Int? = 1, align: TextAlignment = .leading, underlineOffset: CGFloat? = nil) {
         self.text = text
         self.font = font
         self.color = color
@@ -26,45 +30,50 @@ struct CSSText: View {
         self.uppercase = uppercase
         self.lines = lines
         self.align = align
-        self.underline = underline
+        self.underlineOffset = underlineOffset
     }
 
-    /// The line Text sets with no spacing: the font's ascent, descent and
-    /// leading each rounded. From the unrounded sum, lineSpacing came out
-    /// up to a pixel over per line, and the settings hints (line-height
-    /// 1.4) ran 18px lines for 17.47.
-    private var natural: CGFloat { textLineHeight(font) }
-
     var body: some View {
-        // What Blink adds to the ascent (Helvetica only, of our fonts): its
-        // line-height: normal is that much taller than Text's line, and the
-        // glyphs sit that much lower in it.
+        // Text's own line and Chromium's are not the same: Text's can be a
+        // pixel taller below the baseline (11.52px: 14 for 13), and Blink
+        // raises Helvetica's ascent. The CSS line box is built around
+        // Text's line from the difference.
+        let own = textLineHeight(font)
         let raised = blinkAscentAdjust(font)
-        let target = lineHeight ?? (natural + raised)
+        let normal = cssNormalLineHeight(font)
+        let target = lineHeight ?? normal
         // Blink's half-leading: the extra (or, in a box tighter than the
         // font, the shortfall) split with the floored half above the
         // glyphs. Split evenly, a 1.92px leading put the settings
         // description a pixel low.
-        let extra = target - natural
-        let above = ((target - natural - raised) / 2).rounded(.down) + raised
+        let above = ((target - normal) / 2).rounded(.down) + raised
         Text(uppercase ? text.uppercased() : text)
             .font(Font(font as CTFont))
             .tracking(tracking)
-            .underline(underline)
             .foregroundStyle(color)
             .lineLimit(lines)
             .multilineTextAlignment(align)
-            .lineSpacing(max(0, extra))
-            .padding(.top, max(0, above))
-            .padding(.bottom, max(0, extra - above))
+            // Lines `target` apart; a box tighter than Text's line cannot
+            // be, and only its first line is placed.
+            .lineSpacing(max(0, target - own))
+            // Negative where the box is tighter than Text's line: the
+            // glyphs rise by the half, and what Text adds under the last
+            // line is given back, so n lines are n line boxes tall.
+            .padding(.top, above)
+            .padding(.bottom, target - own - above)
             .fixedSize(horizontal: false, vertical: true)
-            // A box tighter than the font: the glyphs rise by the half.
-            .offset(y: min(0, above))
             // One line is its line box's height, the glyphs where Blink
-            // puts them from its top. Text sets some sizes a pixel taller
-            // than Chromium's line (11.2px: 14 for 13); centred in the box,
-            // that pixel lifted the glyphs by one.
+            // puts them from its top.
             .frame(height: lines == 1 ? target : nil, alignment: .top)
+            .overlay(alignment: .topLeading) {
+                if let underlineOffset {
+                    // A pixel thick, its top the offset below the baseline.
+                    Rectangle()
+                        .fill(color)
+                        .frame(height: 1)
+                        .offset(y: above + font.ascender.rounded() + underlineOffset)
+                }
+            }
     }
 }
 
@@ -187,11 +196,19 @@ extension View {
     }
 }
 
-/// The line SwiftUI's Text sets: the font's rounded ascent plus its
-/// rounded descent (plus line gap), in px.
+/// The height SwiftUI's Text gives one line of a font. For the system
+/// font it is the rounded ascent plus the descent rounded up (11.52px: 14
+/// for 13.57), but no one rule was found to hold for every family, so it
+/// is measured, once per font.
 func textLineHeight(_ font: NSFont) -> CGFloat {
-    (font.ascender).rounded() + (-font.descender).rounded() + font.leading.rounded()
+    let key = "\(font.fontName)@\(font.pointSize)"
+    if let known = textLineHeights[key] { return known }
+    let line = NSHostingView(rootView: Text("Hg").font(Font(font as CTFont)).fixedSize()).fittingSize.height
+    textLineHeights[key] = line
+    return line
 }
+
+private var textLineHeights: [String: CGFloat] = [:]
 
 /// Blink's Mac adjustment for Times, Helvetica and Courier ("to closely
 /// match the vertical metrics of their Microsoft counterparts"): 15% of
@@ -203,9 +220,10 @@ func blinkAscentAdjust(_ font: NSFont) -> CGFloat {
     return ((font.ascender.rounded() + (-font.descender).rounded()) * 0.15).rounded()
 }
 
-/// Chromium's `line-height: normal`: Text's line plus Blink's adjustment.
+/// Chromium's `line-height: normal`: the font's ascent, descent and line
+/// gap, each rounded, plus Blink's adjustment.
 func cssNormalLineHeight(_ font: NSFont) -> CGFloat {
-    textLineHeight(font) + blinkAscentAdjust(font)
+    font.ascender.rounded() + (-font.descender).rounded() + font.leading.rounded() + blinkAscentAdjust(font)
 }
 
 /// The spinner (.spinner): a 2px ring in the track colour whose top
