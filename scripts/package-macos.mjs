@@ -430,7 +430,8 @@ function buildPkg(target, app, workDir) {
 
 function notarizeAndStaple(filePath) {
   console.log(`Notarizing ${path.basename(filePath)}...`);
-  run("xcrun", [
+  // Named, not echoed: the API key's path and ID are among the arguments.
+  runAs("xcrun notarytool submit", "xcrun", [
     "notarytool",
     "submit",
     filePath,
@@ -541,12 +542,18 @@ function capture(command, args) {
 }
 
 function run(command, args, options = {}) {
+  runAs(`${path.basename(command)} ${args.slice(0, 3).join(" ")} ...`, command, args, options);
+}
+
+// Runs a command; a failure is reported under `what`, which is all of the
+// command line that reaches the log.
+function runAs(what, command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", shell: false, cwd: rootDir, ...options });
   if (result.error) {
     fail(`${command} failed to start: ${result.error.message}`);
   }
   if (result.status !== 0) {
-    fail(`${path.basename(command)} ${args.slice(0, 3).join(" ")} ... exited with ${result.status ?? result.signal}`);
+    fail(`${what} exited with ${result.status ?? result.signal}`);
   }
 }
 
