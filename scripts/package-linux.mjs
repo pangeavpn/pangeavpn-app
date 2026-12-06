@@ -356,7 +356,13 @@ export function buildDeb({ app, daemon, version, arch, out }) {
 }
 
 async function fetchPinned(url, sha256, dst) {
-  if (fs.existsSync(dst) && sha256File(dst) === sha256) return dst;
+  // Kept when it is there with the pinned hash; missing, unreadable or
+  // different, it is fetched again.
+  try {
+    if (sha256File(dst) === sha256) return dst;
+  } catch {
+    // Not there yet.
+  }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
