@@ -80,6 +80,11 @@ public partial class App : Application
         Vectors.Load(core!);
         Controls.DriftMapView.Load(core!);
         window = new MainWindow();
+        // A thread's cursor is the hourglass until it sets one, and this one
+        // never did: WinUI draws its cursors from pointer input, not from
+        // WM_SETCURSOR. So a window shown under a pointer at rest (the tray
+        // icon just clicked) had the hourglass until the pointer moved.
+        Shell.Win32.SetCursor(Shell.Win32.LoadCursor(IntPtr.Zero, Shell.Win32.IDC_ARROW));
     }
 
     // requestSingleInstanceLock's lock: held for the life of the process.
