@@ -329,8 +329,8 @@ func parsePathQuery(s string, special, file bool, path []string) (requestURL, bo
 	}
 	segStart := 0
 	for i := 0; i <= len(raw); i++ {
-		atSep := i < len(raw) && isSlash(raw[i], special)
-		if i < len(raw) && !atSep {
+		atSep := i != len(raw) && isSlash(raw[i], special)
+		if i != len(raw) && !atSep {
 			continue
 		}
 		buf := encodeSet(raw[segStart:i], pathSet)
