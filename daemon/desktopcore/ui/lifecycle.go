@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1252,10 +1253,7 @@ func (p *Presenter) refreshLogs() {
 	for _, e := range *entries {
 		p.logsCursor = math.Max(p.logsCursor, e.Ts)
 	}
-	merged := make([]LogEntry, 0, len(p.logEntries)+len(*entries))
-	merged = append(merged, p.logEntries...)
-	merged = append(merged, *entries...)
-	p.logEntries = merged
+	p.logEntries = slices.Concat(p.logEntries, *entries)
 	if len(p.logEntries) > 4000 {
 		p.logEntries = append([]LogEntry(nil), p.logEntries[len(p.logEntries)-4000:]...)
 	}

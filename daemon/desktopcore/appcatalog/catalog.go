@@ -271,7 +271,7 @@ func DedupeIndices(candidates []CatalogCandidate, platform string) []int {
 			byRule[key] = i
 		}
 	}
-	all := make([]int, 0, len(order)+len(ruleless))
+	all := make([]int, 0, len(order))
 	for _, key := range order {
 		all = append(all, byRule[key])
 	}
