@@ -80,10 +80,10 @@ struct ExpiredScreen: View {
                 }
                 if let title = doc["expiredTitle"] {
                     CSSText(title.textContent, Fonts.displayNS(22.4, weight: 600), p.textPrimary.color,
-                            tracking: -0.03 * 22.4, lineHeight: 22.4 * 1.15, lines: nil, align: .center)
+                            tracking: -0.03 * 22.4, lineHeight: cssLineHeight(22.4, 1.15), lines: nil, align: .center)
                 }
                 if let bodyText = doc["expiredBody"] {
-                    CSSText(bodyText.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: 13.12 * 1.5, lines: nil, align: .center)
+                    CSSText(bodyText.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.5), lines: nil, align: .center)
                 }
                 if !hasMessage, let date = doc["expiredDate"], !date.textContent.isEmpty {
                     CSSText(date.textContent, Fonts.bodyNS(11.84), p.textMuted.color, lines: 2, align: .center)
@@ -97,7 +97,7 @@ struct ExpiredScreen: View {
                     .padding(.top, 8)
                 }
                 if let message = doc["expiredMessage"], message.has("is-shown") {
-                    CSSText(message.textContent, Fonts.bodyNS(12.16), p.textSecondary.color, lineHeight: 12.16 * 1.4, lines: 3, align: .center)
+                    CSSText(message.textContent, Fonts.bodyNS(12.16), p.textSecondary.color, lineHeight: cssLineHeight(12.16, 1.4), lines: 3, align: .center)
                         .opacity(message.has("is-refreshing") ? 0.35 : 1)
                         .padding(.top, 2)
                 }
@@ -170,7 +170,7 @@ struct DeviceLimitScreen: View {
                     CSSText(title.textContent, Fonts.displayNS(19.2, weight: 700), p.textPrimary.color, lines: nil, align: .center)
                 }
                 if let subtitle = doc["deviceLimitSubtitle"] {
-                    CSSText(subtitle.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: 13.12 * 1.5, lines: nil, align: .center)
+                    CSSText(subtitle.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.5), lines: nil, align: .center)
                 }
                 if let list = doc["deviceList"] {
                     ScrollView(.vertical) {
@@ -240,16 +240,16 @@ struct RecoveryScreen: View {
                         .padding(.bottom, 10)
                     // clamp(1.75rem, 5vw, 2.35rem) at 640px wide: 32px.
                     CSSText(doc["daemonRecoveryTitle"]?.textContent ?? "", Fonts.displayNS(32, weight: 600), p.textPrimary.color,
-                            tracking: -0.03 * 32, lineHeight: 32 * 1.05, lines: nil)
+                            tracking: -0.03 * 32, lineHeight: cssLineHeight(32, 1.05), lines: nil)
                         .frame(maxWidth: 12 * 32 * 0.55, alignment: .leading)
                     CSSText(doc["daemonRecoveryDescription"]?.textContent ?? "", Fonts.bodyNS(14.4), p.textSecondary.color,
-                            lineHeight: 14.4 * 1.55, lines: nil)
+                            lineHeight: cssLineHeight(14.4, 1.55), lines: nil)
                         .padding(.top, 16)
                     if let perm = screen.findClass("daemon-recovery-permission") {
                         HStack(alignment: .top, spacing: 9) {
                             NodeIcon(node: perm, size: 17, color: look.accent.color)
                             CSSText(perm.findTag("span")?.textContent ?? "", Fonts.bodyNS(11.84), p.textMuted.color,
-                                    lineHeight: 11.84 * 1.45, lines: nil)
+                                    lineHeight: cssLineHeight(11.84, 1.45), lines: nil)
                         }
                         .padding(.top, 20)
                     }
@@ -273,7 +273,7 @@ struct RecoveryScreen: View {
                         .padding(.top, 24)
                     }
                     CSSText(doc["daemonRecoveryMessage"]?.textContent ?? "", Fonts.bodyNS(11.84), p.danger.color,
-                            lineHeight: 11.84 * 1.4, lines: nil)
+                            lineHeight: cssLineHeight(11.84, 1.4), lines: nil)
                         .frame(minHeight: 11.84 * 2.8, alignment: .topLeading)
                         .padding(.top, 12)
                 }

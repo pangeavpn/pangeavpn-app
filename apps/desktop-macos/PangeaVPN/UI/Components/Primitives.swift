@@ -41,7 +41,8 @@ struct CSSText: View {
         let own = textLineHeight(font)
         let raised = blinkAscentAdjust(font)
         let normal = cssNormalLineHeight(font)
-        let target = lineHeight ?? normal
+        // Blink lays out in 1/64px units and cuts a length to one.
+        let target = lineHeight.map { ($0 * 64).rounded(.down) / 64 } ?? normal
         // Blink's half-leading: the extra (or, in a box tighter than the
         // font, the shortfall) split with the floored half above the
         // glyphs. Split evenly, a 1.92px leading put the settings
@@ -224,6 +225,18 @@ func blinkAscentAdjust(_ font: NSFont) -> CGFloat {
 /// gap, each rounded, plus Blink's adjustment.
 func cssNormalLineHeight(_ font: NSFont) -> CGFloat {
     font.ascender.rounded() + (-font.descender).rounded() + font.leading.rounded() + blinkAscentAdjust(font)
+}
+
+/// A unitless CSS line-height on a font size, as Blink computes it: in its
+/// 1/64px layout units, the font size rounded to one, times the factor
+/// (kept as a float percentage), cut to one. 12.8px at 1.4 is 17.90625px,
+/// not 17.92, and 9.92px at 1.6 is 15.875, not 15.872. The hundredths add
+/// up: with the products themselves, the settings pane's first switch came
+/// to y 261.5 for the renderer's 261.48 and was drawn a pixel lower.
+func cssLineHeight(_ size: CGFloat, _ factor: CGFloat) -> CGFloat {
+    let fontSize = Float((size * 64).rounded() / 64)
+    let px = fontSize * Float(factor * 100) / 100
+    return CGFloat((px * 64).rounded(.towardZero)) / 64
 }
 
 /// The spinner (.spinner): a 2px ring in the track colour whose top

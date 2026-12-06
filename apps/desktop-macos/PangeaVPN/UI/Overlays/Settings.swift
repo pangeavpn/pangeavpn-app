@@ -107,7 +107,7 @@ struct SettingsNavItem: View {
                 NodeIcon(node: item.findClass("set-icon"), size: 18, color: (active ? look.accent : p.textMuted).color)
                 VStack(alignment: .leading, spacing: 0) {
                     CSSText(item.findClass("set-title")?.textContent ?? "", Fonts.bodyNS(12.8, .semibold), p.textPrimary.color,
-                            lineHeight: 16, lines: 2)
+                            lineHeight: cssLineHeight(12.8, 1.25), lines: 2)
                     if let value = item.findClass("set-value"), !value.textContent.isEmpty {
                         // line-height: normal, which Chrome makes 13px for
                         // the mono stack at 0.68rem (the oracle's 44.98px
@@ -258,7 +258,7 @@ struct SettingsBlock: View {
                 .padding(.bottom, 6))
         }
         if n.has("settings-description") || n.has("split-pane-note") || n.has("split-live") {
-            return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textMuted.color, lineHeight: 12.8 * 1.4, lines: nil)
+            return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textMuted.color, lineHeight: cssLineHeight(12.8, 1.4), lines: nil)
                 .padding(.bottom, 10))
         }
         if n.has("subpane-head") {
@@ -333,7 +333,7 @@ struct SettingsBlock: View {
                     ForEach(n.elements.filter { $0.tag == "li" }, id: \.nid) { li in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("\u{2022}").foregroundStyle(p.textMuted.color)
-                            CSSText(li.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: 12.48 * 1.4, lines: nil)
+                            CSSText(li.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
                         }
                     }
                 }
@@ -341,7 +341,7 @@ struct SettingsBlock: View {
             )
         }
         if n.has("split-state") {
-            return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textSecondary.color, lineHeight: 12.8 * 1.4, lines: nil)
+            return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textSecondary.color, lineHeight: cssLineHeight(12.8, 1.4), lines: nil)
                 .padding(.bottom, 8))
         }
         if n.tag == "input" {
@@ -426,7 +426,7 @@ struct ToggleRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     CSSText(row.findClass("toggle-title")?.textContent ?? "", Fonts.bodyNS(13.6, .semibold), p.textPrimary.color, lines: nil)
                     if let hint = row.findClass("toggle-hint"), !hint.textContent.isEmpty {
-                        CSSText(hint.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: 12.48 * 1.4, lines: nil)
+                        CSSText(hint.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -489,7 +489,7 @@ struct OptionRow: View {
                         }
                     }
                     if let desc = row.findClass("option-desc"), !desc.textContent.isEmpty {
-                        CSSText(desc.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: 12.48 * 1.4, lines: nil)
+                        CSSText(desc.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
                             .padding(.top, 3)
                     }
                     if let result = row.findClass("hub-test-result"), result.shown {
@@ -618,7 +618,7 @@ struct SettingsField: View {
                     CSSText(child.textContent, Fonts.bodyNS(13.6, .semibold), p.textPrimary.color)
                 } else if child.has("settings-field-hint") {
                     let error = child.attr("data-tone") == "error"
-                    CSSText(child.textContent, Fonts.bodyNS(12.48), (error ? p.danger : p.textMuted).color, lineHeight: 12.48 * 1.4, lines: nil)
+                    CSSText(child.textContent, Fonts.bodyNS(12.48), (error ? p.danger : p.textMuted).color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
                 } else if child.has("settings-field-value") || child.has("settings-action-value") {
                     // line-height: normal, 11px in Chrome for the mono stack at 0.6rem.
                     CSSText(child.textContent, Fonts.monoNS(9.6),
@@ -720,7 +720,7 @@ struct InlineButton: View {
                 }
                 let label = node.children.filter { $0.isText }.map { $0.text ?? "" }.joined()
                 if !label.isEmpty {
-                    CSSText(label, Fonts.bodyNS(9.92, .semibold), (hover ? p.textPrimary : p.textSecondary).color, lineHeight: 9.92 * 1.6)
+                    CSSText(label, Fonts.bodyNS(9.92, .semibold), (hover ? p.textPrimary : p.textSecondary).color, lineHeight: cssLineHeight(9.92, 1.6))
                 }
             }
             // 1px 9px of padding inside a 1px border: strokeBorder draws

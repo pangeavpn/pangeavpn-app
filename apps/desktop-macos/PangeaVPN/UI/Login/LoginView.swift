@@ -183,7 +183,7 @@ struct BrowserSignInPanel: View {
         let p = look.p
         VStack(spacing: 12) {
             if let status = doc["browserSignInStatus"] {
-                CSSText(status.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: 13.12 * 1.45, lines: nil, align: .center)
+                CSSText(status.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.45), lines: nil, align: .center)
             }
             if let note = doc["browserSignInPanel"]?.elements.first(where: { $0.has("login-note") }), note.shown {
                 LoginNote(text: note.textContent)
@@ -312,7 +312,7 @@ struct LoginNote: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        CSSText(text, Fonts.bodyNS(12), look.p.textMuted.color, lineHeight: 12 * 1.45, lines: nil, align: .center)
+        CSSText(text, Fonts.bodyNS(12), look.p.textMuted.color, lineHeight: cssLineHeight(12, 1.45), lines: nil, align: .center)
     }
 }
 
