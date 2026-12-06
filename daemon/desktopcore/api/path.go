@@ -535,7 +535,7 @@ func (c *Client) tryFrontedPath() bool {
 }
 
 func (c *Client) promoteFronted(index int) {
-	promoted, ok := hub.PromoteFrontedEndpoint(c.frontedEndpoints, index)
+	promoted, ok := hub.PromoteEntry(c.frontedEndpoints, index)
 	if !ok {
 		return
 	}

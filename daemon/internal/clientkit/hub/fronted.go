@@ -105,10 +105,10 @@ func MergeFrontedEndpoints(current []string, advertised any) (next []string, ok 
 	}
 
 	// Keep the relay that last worked in front when the hub still lists it, so a
-	// refresh does not undo PromoteFrontedEndpoint.
+	// refresh does not undo PromoteEntry.
 	if len(current) > 0 && current[0] != "" {
 		leader := current[0]
-		if at := indexOf(next, leader); at > 0 {
+		if at := slices.Index(next, leader); at > 0 {
 			next = moveToFront(next, at)
 		}
 	}
@@ -117,15 +117,6 @@ func MergeFrontedEndpoints(current []string, advertised any) (next []string, ok 
 		return nil, false
 	}
 	return next, true
-}
-
-// PromoteFrontedEndpoint moves the relay that just worked to the front, so the
-// next start skips the dead ones. ok false (TS: null) when there is nothing to move.
-func PromoteFrontedEndpoint(list []string, index int) (next []string, ok bool) {
-	if index <= 0 || index >= len(list) {
-		return nil, false
-	}
-	return moveToFront(list, index), true
 }
 
 // jsListOrSingle is `Array.isArray(v) ? v : [v]` for a decoded JS value,
