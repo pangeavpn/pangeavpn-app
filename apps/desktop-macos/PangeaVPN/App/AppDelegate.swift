@@ -43,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainMenu.install(core: core, hide: { [weak self] in self?.hideFromMenu() })
         if launch.preview != nil {
             Fonts.logLineMetrics()
+            if launch.inkGrid {
+                InkGrid.log()
+            }
         }
 
         if launch.preview == nil {
@@ -140,7 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeContent() -> NSView {
         guard let session = self.session, let shell = self.shell else { return NSView() }
-        let view = NSHostingView(rootView: RootView(session: session, shell: shell))
+        let root = launch.inkGrid && launch.preview != nil ? AnyView(InkGrid()) : AnyView(RootView(session: session, shell: shell))
+        let view = NSHostingView(rootView: root)
         // The window's size is main's (createWindow, setWindowBounds). By
         // default the hosting view sets the window's minimum to its own,
         // which counts the hidden title bar's inset: 640x472, not 440.
