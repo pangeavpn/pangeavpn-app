@@ -19,9 +19,13 @@ struct CSSText: View {
     /// below the baseline. Text's own underline hugs the baseline and
     /// breaks around descenders; the renderer's sits clear of them.
     var underlineOffset: CGFloat?
+    /// user-select: text on a wrapped paragraph. Only a Text can be
+    /// selected, so the paragraph keeps Text's own lines (below).
+    var selectable = false
 
     init(_ text: String, _ font: NSFont, _ color: Color, tracking: CGFloat = 0, lineHeight: CGFloat? = nil,
-         uppercase: Bool = false, lines: Int? = 1, align: TextAlignment = .leading, underlineOffset: CGFloat? = nil) {
+         uppercase: Bool = false, lines: Int? = 1, align: TextAlignment = .leading, underlineOffset: CGFloat? = nil,
+         selectable: Bool = false) {
         self.text = text
         self.font = font
         self.color = color
@@ -31,6 +35,7 @@ struct CSSText: View {
         self.lines = lines
         self.align = align
         self.underlineOffset = underlineOffset
+        self.selectable = selectable
     }
 
     var body: some View {
@@ -69,7 +74,14 @@ struct CSSText: View {
                     // One line is its line box's height, the glyphs where
                     // Blink puts them from its top.
                     .frame(height: target, alignment: .top)
+            } else if lines == nil, !selectable {
+                Paragraph(text: uppercase ? text.uppercased() : text, font: font, color: color, tracking: tracking,
+                          target: target, above: above, align: align)
             } else {
+                // A line limit, or a selection: Text's own paragraph. It
+                // will not leave a last word alone on a line, and it sets
+                // each line a whole number of pixels from the first,
+                // rounded up, so one can sit a pixel low.
                 LineBoxes(own: own, target: target, above: above) { set }
             }
         }
@@ -110,6 +122,193 @@ private struct LineBoxes: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.minY + above), anchor: .topLeading,
                               proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+/// A wrapped paragraph as Blink sets one. Text's own paragraph differs in
+/// two ways: it pulls a word down rather than leave the last alone on a
+/// line, where Blink gives each line every word that fits; and its lines
+/// are a whole number of pixels from the first, rounded up, where Blink
+/// keeps the fractions (12.48px at 1.45 is 18.09375px a line) and rounds
+/// each line where it lands on the screen. So the lines are broken here,
+/// by Core Text, and each is drawn as a Text of its own at Blink's place.
+private struct Paragraph: View {
+    let text: String
+    let font: NSFont
+    let color: Color
+    let tracking: CGFloat
+    let target: CGFloat
+    let above: CGFloat
+    let align: TextAlignment
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let setter = LineSetter.of(text, font, tracking)
+        ParagraphBox(setter: setter, target: target) {
+            GeometryReader { g in
+                // Where the paragraph's top falls within a pixel: all the
+                // drawing needs of the position, and it changes seldom
+                // (scrolling moves by whole pixels).
+                let top = (g.frame(in: .global).minY + ParagraphBox.bleed) * scale
+                let phase = ((top - top.rounded(.down)) * 64).rounded() / 64
+                ParagraphLines(setter: setter, font: font, color: color, tracking: tracking, target: target,
+                               above: above, edge: edge, phase: phase, scale: scale)
+                    .equatable()
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// 0 for lines at the left, 0.5 centred, 1 at the right.
+    private var edge: CGFloat {
+        switch align {
+        case .center: return 0.5
+        case .leading: return direction == .rightToLeft ? 1 : 0
+        case .trailing: return direction == .rightToLeft ? 0 : 1
+        }
+    }
+}
+
+/// The paragraph's lines, drawn. Not redrawn while nothing of it changes.
+private struct ParagraphLines: View, Equatable {
+    let setter: LineSetter
+    let font: NSFont
+    let color: Color
+    let tracking: CGFloat
+    let target: CGFloat
+    let above: CGFloat
+    let edge: CGFloat
+    let phase: CGFloat
+    let scale: CGFloat
+
+    static func == (a: ParagraphLines, b: ParagraphLines) -> Bool {
+        a.setter === b.setter && a.color == b.color && a.target == b.target && a.above == b.above
+            && a.edge == b.edge && a.phase == b.phase && a.scale == b.scale
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let bleed = ParagraphBox.bleed
+            let width = size.width - 2 * bleed
+            for (k, line) in setter.lines(in: width).lines.enumerated() where !line.text.isEmpty {
+                let set = context.resolve(
+                    Text(line.text)
+                        .font(Font(font as CTFont))
+                        .tracking(tracking)
+                        .foregroundStyle(color)
+                )
+                // Blink: "We round the y-axis to ensure consistent line
+                // heights". The line box's top, in device pixels.
+                let top = (phase + CGFloat(k) * target * scale).rounded() - phase
+                context.draw(set, at: CGPoint(x: bleed + (width - line.width) * edge, y: bleed + top / scale + above),
+                             anchor: .topLeading)
+            }
+        }
+    }
+}
+
+/// A paragraph's box: n lines are n line-heights tall and as wide as the
+/// widest, to the whole pixel above as a Text is. The drawing is given
+/// `bleed` more on every side, for the glyphs that leave their line box
+/// (a line-height tighter than the font).
+private struct ParagraphBox: Layout {
+    let setter: LineSetter
+    let target: CGFloat
+    static let bleed: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let set = setter.lines(in: proposal.width)
+        var width = set.widest.rounded(.up)
+        if let offered = proposal.width, offered < width {
+            width = max(set.widest, offered)
+        }
+        return CGSize(width: width, height: CGFloat(set.lines.count) * target)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let bleed = Self.bleed
+        subviews.first?.place(at: CGPoint(x: bounds.minX - bleed, y: bounds.minY - bleed), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width + 2 * bleed, height: bounds.height + 2 * bleed))
+    }
+}
+
+/// A text's line breaks at a width, as Core Text's typesetter suggests
+/// them: each line takes all that fits, the space it breaks at hanging
+/// past the edge, and a newline ends one (white-space: pre-wrap).
+final class LineSetter {
+    struct Line {
+        /// Without the space or newline it broke at.
+        let text: String
+        let width: CGFloat
+    }
+
+    private let string: NSString
+    private let typesetter: CTTypesetter
+    private var broken: [CGFloat: (lines: [Line], widest: CGFloat)] = [:]
+
+    private static let known: NSCache<NSString, LineSetter> = {
+        let cache = NSCache<NSString, LineSetter>()
+        cache.countLimit = 512
+        return cache
+    }()
+
+    /// One per text, font and tracking: views are rebuilt far more often
+    /// than their text changes.
+    static func of(_ text: String, _ font: NSFont, _ tracking: CGFloat) -> LineSetter {
+        let key = "\(font.fontName)@\(font.pointSize)@\(tracking)\n\(text)" as NSString
+        if let setter = known.object(forKey: key) { return setter }
+        let setter = LineSetter(text, font, tracking)
+        known.setObject(setter, forKey: key)
+        return setter
+    }
+
+    private init(_ text: String, _ font: NSFont, _ tracking: CGFloat) {
+        string = text as NSString
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if tracking != 0 {
+            attributes[.kern] = tracking
+        }
+        typesetter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+    }
+
+    /// The lines at `width` (nil or infinite: only newlines break), and the
+    /// widest of them. An empty text is one empty line.
+    func lines(in width: CGFloat?) -> (lines: [Line], widest: CGFloat) {
+        var available: CGFloat = 1_000_000
+        if let width, width.isFinite {
+            // A hair's allowance: a box as wide as its text must hold it,
+            // and the advances are sums of fractions.
+            available = max(0, width) + 0.01
+        }
+        if let known = broken[available] { return known }
+        var lines: [Line] = []
+        var widest: CGFloat = 0
+        var start = 0
+        let blank = CharacterSet.whitespacesAndNewlines
+        while start < string.length {
+            let count = max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(available)))
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
+            var end = start + count
+            while end > start, let scalar = Unicode.Scalar(string.character(at: end - 1)), blank.contains(scalar) {
+                end -= 1
+            }
+            lines.append(Line(text: string.substring(with: NSRange(location: start, length: end - start)), width: width))
+            widest = max(widest, width)
+            start += count
+        }
+        if lines.isEmpty {
+            lines = [Line(text: "", width: 0)]
+        }
+        if broken.count > 16 {
+            broken.removeAll()
+        }
+        broken[available] = (lines, widest)
+        return (lines, widest)
     }
 }
 
