@@ -1,0 +1,11 @@
+{
+  "module": "src/shared/wssProfile.ts",
+  "adapter": "adapters/shared/wssProfile.ts",
+  "go": "daemon/internal/clientkit/profile/wss.go",
+  "goMethods": [
+    "buildWSSProfile"
+  ],
+  "tests": [
+    "src/shared/wssProfile.test.ts"
+  ]
+}
