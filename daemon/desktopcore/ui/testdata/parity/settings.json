@@ -2,9 +2,9 @@
  "scenario": "settings",
  "query": "state=DISCONNECTED",
  "storage": null,
- "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
  "checkpoints": [
-  {"name": "menu-open", "atMs": 3241, "focus": "html>body[1]", "full": [
+  {"name": "menu-open", "atMs": 3230, "focus": "html>body[1]", "full": [
    {"path":"html","tag":"html","attrs":{"lang":"en","data-theme":"dark","dir":"ltr","data-region-style":"tiles"},"style":{"--accent-rgb":"195 86 43","--accent-hover":"#a84a25","--region-current-label":"\"Your location\"","--region-column-location":"\"Location\"","--region-column-load":"\"Load\""}},
    {"path":"html>body[1]","tag":"body","attrs":{"data-theme":"dark","data-offline":"false","data-state":"DISCONNECTED"}},
    {"path":"#loadingScreen","tag":"div","id":"loadingScreen","cls":["loading-screen"],"style":{"display":"none"}},
@@ -88,6 +88,9 @@
    {"path":"#heroSplit","tag":"span","id":"heroSplit","cls":["hero-split"],"attrs":{"role":"img","title":"Some apps or addresses skip the VPN","data-i18n-title":"hero.split","aria-label":"Some apps or addresses skip the VPN","data-i18n-aria-label":"hero.split","hidden":""}},
    {"path":"#heroSplit>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"174107f20f63d24e"},
    {"path":"#heroSplit>span[1]","tag":"span","cls":["hero-split-label"],"attrs":{"data-i18n":"hero.splitBadge"},"text":"Split"},
+   {"path":"#heroInspect","tag":"span","id":"heroInspect","cls":["hero-split","hero-inspect"],"attrs":{"role":"img","hidden":""}},
+   {"path":"#heroInspect>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"04cbfffc9eecc12a"},
+   {"path":"#heroInspect>span[1]","tag":"span","cls":["hero-split-label"],"attrs":{"data-i18n":"hero.inspectedBadge"},"text":"Inspected"},
    {"path":"#heroHeadline","tag":"h2","id":"heroHeadline","cls":["hero-headline"],"text":"The world is "},
    {"path":"#heroHeadline>strong[0]","tag":"strong","text":"apart"},
    {"path":"#detail","tag":"span","id":"detail","cls":["hero-detail"],"attrs":{"tabindex":"0","title":""}},
@@ -310,10 +313,11 @@
    {"path":"#preferredTransportSelect>option[5]","tag":"option","attrs":{"value":"tuic","data-i18n":"settings.transport.tuic"},"text":"HTTP/3"},
    {"path":"#preferredTransportSelect>option[6]","tag":"option","attrs":{"value":"naive","data-i18n":"settings.transport.naive"},"text":"Browser"},
    {"path":"#preferredTransportSelect>option[7]","tag":"option","attrs":{"value":"anytls","data-i18n":"settings.transport.anytls"},"text":"Padded"},
-   {"path":"#preferredTransportSelect>option[8]","tag":"option","attrs":{"value":"cdnws","data-i18n":"settings.transport.cdnws"},"text":"CDN Sealed"},
-   {"path":"#preferredTransportSelect>option[9]","tag":"option","attrs":{"value":"cdn","data-i18n":"settings.transport.cdn"},"text":"CDN"},
-   {"path":"#preferredTransportSelect>option[10]","tag":"option","attrs":{"value":"tectonic","data-i18n":"settings.transport.tectonic"},"text":"Tectonic"},
-   {"path":"#preferredTransportSelect>option[11]","tag":"option","attrs":{"value":"wireguard","data-i18n":"settings.transport.wireguard"},"text":"WireGuard (no disguise)"},
+   {"path":"#preferredTransportSelect>option[8]","tag":"option","attrs":{"value":"wss","data-i18n":"settings.transport.wss"},"text":"WebSocket"},
+   {"path":"#preferredTransportSelect>option[9]","tag":"option","attrs":{"value":"cdnws","data-i18n":"settings.transport.cdnws"},"text":"CDN Sealed"},
+   {"path":"#preferredTransportSelect>option[10]","tag":"option","attrs":{"value":"cdn","data-i18n":"settings.transport.cdn"},"text":"CDN"},
+   {"path":"#preferredTransportSelect>option[11]","tag":"option","attrs":{"value":"tectonic","data-i18n":"settings.transport.tectonic"},"text":"Tectonic"},
+   {"path":"#preferredTransportSelect>option[12]","tag":"option","attrs":{"value":"wireguard","data-i18n":"settings.transport.wireguard"},"text":"WireGuard (no disguise)"},
    {"path":"#transportPickerBtn","tag":"button","id":"transportPickerBtn","cls":["settings-picker"],"attrs":{"type":"button","aria-haspopup":"true","aria-expanded":"false","aria-controls":"transportPane"}},
    {"path":"#transportPickerValue","tag":"span","id":"transportPickerValue","cls":["settings-picker-value"],"text":"Automatic (recommended)"},
    {"path":"#transportPickerBtn>span[1]","tag":"span","cls":["settings-picker-chevron"],"attrs":{"aria-hidden":"true"}},
@@ -654,11 +658,11 @@
    {"path":"#serverPickerOverlayList>div[1]>button[2]>div[2]>span[0]>span[0]","tag":"span","cls":["load-fill"],"style":{"width":"55%"}},
    {"path":"#serverPickerOverlayList>div[1]>button[2]>div[2]>span[1]","tag":"span","cls":["load-pct"],"text":"55%"}
   ]},
-  {"name": "menu-closed", "atMs": 3478, "focus": "html>body[1]", "changed": [
+  {"name": "menu-closed", "atMs": 3454, "focus": "html>body[1]", "changed": [
    {"path":"#menuBtn","tag":"button","id":"menuBtn","cls":["btn-icon","menu-btn-wrapper"],"attrs":{"type":"button","title":"Menu","data-i18n-title":"header.menu","aria-label":"Menu","data-i18n-aria-label":"header.menu","aria-haspopup":"true","aria-expanded":"false"}},
    {"path":"#menuDropdown","tag":"div","id":"menuDropdown","cls":["menu-dropdown"]}
   ], "removed": []},
-  {"name": "settings", "atMs": 4017, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "settings", "atMs": 4004, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"html>body[1]>main[4]","tag":"main","cls":["shell"],"attrs":{"inert":""}},
    {"path":"#settingsOverlay","tag":"div","id":"settingsOverlay","cls":["settings-overlay","visible"],"attrs":{"role":"dialog","aria-modal":"true","aria-label":"Settings","data-i18n-aria-label":"settings.title","aria-hidden":"false"}},
    {"path":"#settingsNav>button[0]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secTransport","aria-controls":"secTransport","aria-current":"true"}},
@@ -666,47 +670,47 @@
    {"path":"#settingsVersion","tag":"span","id":"settingsVersion","cls":["set-value"],"text":"v0.0.0-preview"},
    {"path":"#accountSubscription","tag":"span","id":"accountSubscription","cls":["settings-action-value"],"text":"Renews Nov 6, 2026"}
   ], "removed": []},
-  {"name": "nav-provisioning", "atMs": 5056, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-provisioning", "atMs": 5034, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[0]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secTransport","aria-controls":"secTransport"}},
    {"path":"#settingsNav>button[1]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secProvisioning","aria-controls":"secProvisioning","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-network", "atMs": 6087, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-network", "atMs": 6078, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[1]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secProvisioning","aria-controls":"secProvisioning"}},
    {"path":"#settingsNav>button[2]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secNetwork","aria-controls":"secNetwork","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-split", "atMs": 7124, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-split", "atMs": 7112, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[2]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secNetwork","aria-controls":"secNetwork"}},
    {"path":"#settingsNav>button[3]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secSplitTunnel","aria-controls":"secSplitTunnel","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-startup", "atMs": 8161, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-startup", "atMs": 8149, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[3]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secSplitTunnel","aria-controls":"secSplitTunnel"}},
    {"path":"#settingsNav>button[4]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secStartup","aria-controls":"secStartup","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-notifications", "atMs": 9203, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-notifications", "atMs": 9176, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[4]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secStartup","aria-controls":"secStartup"}},
    {"path":"#settingsNav>button[5]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secNotifications","aria-controls":"secNotifications","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-panic", "atMs": 10230, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-panic", "atMs": 10198, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[5]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secNotifications","aria-controls":"secNotifications"}},
    {"path":"#settingsNav>button[6]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secPanic","aria-controls":"secPanic","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-language", "atMs": 11261, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-language", "atMs": 11220, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[6]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secPanic","aria-controls":"secPanic"}},
    {"path":"#settingsNav>button[7]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secLanguage","aria-controls":"secLanguage","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-appearance", "atMs": 12291, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-appearance", "atMs": 12250, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[7]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secLanguage","aria-controls":"secLanguage"}},
    {"path":"#settingsNav>button[8]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secAppearance","aria-controls":"secAppearance","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-update", "atMs": 13327, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-update", "atMs": 13281, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[8]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secAppearance","aria-controls":"secAppearance"}},
    {"path":"#settingsNav>button[9]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secUpdate","aria-controls":"secUpdate","aria-current":"true"}}
   ], "removed": []},
-  {"name": "nav-transport", "atMs": 14359, "focus": "#settingsOverlayCloseBtn", "changed": [
+  {"name": "nav-transport", "atMs": 14328, "focus": "#settingsOverlayCloseBtn", "changed": [
    {"path":"#settingsNav>button[0]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secTransport","aria-controls":"secTransport","aria-current":"true"}},
    {"path":"#settingsNav>button[9]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secUpdate","aria-controls":"secUpdate"}}
   ], "removed": []},
-  {"name": "transport-pane", "atMs": 14710, "focus": "#transportOptions>button[0]", "changed": [
+  {"name": "transport-pane", "atMs": 14670, "focus": "#transportOptions>button[0]", "changed": [
    {"path":"#settingsPane","tag":"div","id":"settingsPane","cls":["settings-pane"],"attrs":{"hidden":""},"style":{"padding-bottom":"320px"}},
    {"path":"#transportPickerBtn","tag":"button","id":"transportPickerBtn","cls":["settings-picker"],"attrs":{"type":"button","aria-haspopup":"true","aria-expanded":"true","aria-controls":"transportPane"}},
    {"path":"#transportPane","tag":"div","id":"transportPane","cls":["settings-pane","settings-subpane"]},
@@ -758,30 +762,36 @@
    {"path":"#transportOptions>button[7]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"A padded TLS session, smoothing the TLS-in-TLS shape other TLS transports leak."},
    {"path":"#transportOptions>button[7]>span[1]","tag":"span","cls":["option-check"]},
    {"path":"#transportOptions>button[7]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"},
-   {"path":"#transportOptions>button[8]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"cdnws","aria-checked":"false"}},
+   {"path":"#transportOptions>button[8]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"wss","aria-checked":"false"}},
    {"path":"#transportOptions>button[8]>span[0]","tag":"span","cls":["option-copy"]},
-   {"path":"#transportOptions>button[8]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"CDN Sealed"},
-   {"path":"#transportOptions>button[8]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Also goes through a content delivery network, and stays unreadable even on networks that open up HTTPS traffic. Slower than the others."},
+   {"path":"#transportOptions>button[8]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"WebSocket"},
+   {"path":"#transportOptions>button[8]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Connects straight to the server over a standard WebSocket, like a website. Stays unreadable even on networks that open up HTTPS traffic."},
    {"path":"#transportOptions>button[8]>span[1]","tag":"span","cls":["option-check"]},
    {"path":"#transportOptions>button[8]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"},
-   {"path":"#transportOptions>button[9]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"cdn","aria-checked":"false"}},
+   {"path":"#transportOptions>button[9]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"cdnws","aria-checked":"false"}},
    {"path":"#transportOptions>button[9]>span[0]","tag":"span","cls":["option-copy"]},
-   {"path":"#transportOptions>button[9]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"CDN"},
-   {"path":"#transportOptions>button[9]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Goes through a content delivery network, so blocking our servers' addresses doesn't stop it. Slower than the others."},
+   {"path":"#transportOptions>button[9]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"CDN Sealed"},
+   {"path":"#transportOptions>button[9]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Also goes through a content delivery network, and stays unreadable even on networks that open up HTTPS traffic. Slower than the others."},
    {"path":"#transportOptions>button[9]>span[1]","tag":"span","cls":["option-check"]},
    {"path":"#transportOptions>button[9]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"},
-   {"path":"#transportOptions>button[10]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"tectonic","aria-checked":"false"}},
+   {"path":"#transportOptions>button[10]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"cdn","aria-checked":"false"}},
    {"path":"#transportOptions>button[10]>span[0]","tag":"span","cls":["option-copy"]},
-   {"path":"#transportOptions>button[10]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"Tectonic"},
-   {"path":"#transportOptions>button[10]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"PangeaVPN's own transport: WireGuard spread over several short-lived connections that look like Chrome loading a website."},
+   {"path":"#transportOptions>button[10]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"CDN"},
+   {"path":"#transportOptions>button[10]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Goes through a content delivery network, so blocking our servers' addresses doesn't stop it. Slower than the others."},
    {"path":"#transportOptions>button[10]>span[1]","tag":"span","cls":["option-check"]},
    {"path":"#transportOptions>button[10]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"},
-   {"path":"#transportOptions>button[11]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"wireguard","aria-checked":"false"}},
+   {"path":"#transportOptions>button[11]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"tectonic","aria-checked":"false"}},
    {"path":"#transportOptions>button[11]>span[0]","tag":"span","cls":["option-copy"]},
-   {"path":"#transportOptions>button[11]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"WireGuard (no disguise)"},
-   {"path":"#transportOptions>button[11]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Connects straight to the server, nothing hiding it. The easiest for a censor to spot and block."},
+   {"path":"#transportOptions>button[11]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"Tectonic"},
+   {"path":"#transportOptions>button[11]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"PangeaVPN's own transport: WireGuard spread over several short-lived connections that look like Chrome loading a website."},
    {"path":"#transportOptions>button[11]>span[1]","tag":"span","cls":["option-check"]},
-   {"path":"#transportOptions>button[11]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"}
+   {"path":"#transportOptions>button[11]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"},
+   {"path":"#transportOptions>button[12]","tag":"button","cls":["option-row"],"attrs":{"type":"button","role":"radio","data-value":"wireguard","aria-checked":"false"}},
+   {"path":"#transportOptions>button[12]>span[0]","tag":"span","cls":["option-copy"]},
+   {"path":"#transportOptions>button[12]>span[0]>span[0]","tag":"span","cls":["option-title"],"text":"WireGuard (no disguise)"},
+   {"path":"#transportOptions>button[12]>span[0]>span[1]","tag":"span","cls":["option-desc"],"text":"Connects straight to the server, nothing hiding it. The easiest for a censor to spot and block."},
+   {"path":"#transportOptions>button[12]>span[1]","tag":"span","cls":["option-check"]},
+   {"path":"#transportOptions>button[12]>span[1]>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"a8603f5a4821cc43"}
   ], "removed": [], "order": [
    "html",
    "html>body[1]",
@@ -866,6 +876,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -1092,6 +1105,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -1372,6 +1386,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -1504,7 +1524,7 @@
    "#serverPickerOverlayList>div[1]>button[2]>div[2]>span[0]>span[0]",
    "#serverPickerOverlayList>div[1]>button[2]>div[2]>span[1]"
   ]},
-  {"name": "transport-picked", "atMs": 15247, "focus": "#transportOptions>button[0]", "changed": [
+  {"name": "transport-picked", "atMs": 15232, "focus": "#transportOptions>button[0]", "changed": [
    {"path":"#toastContainer>div[0]","tag":"div","cls":["toast","toast-success"],"text":"Connection method updated. Reconnect for it to take effect."},
    {"path":"#serverSelect","tag":"select","id":"serverSelect","attrs":{"hidden":"","disabled":""},"value":""},
    {"path":"#serverSelect>option[0]","tag":"option","attrs":{"value":""},"text":"No servers support this transport"},
@@ -1677,6 +1697,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -1883,6 +1906,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -2163,6 +2187,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -2249,19 +2279,19 @@
    "#serverPickerOverlayList",
    "#serverPickerOverlayList>div[0]"
   ]},
-  {"name": "transport-escaped", "atMs": 15590, "focus": "#transportPickerBtn", "changed": [
+  {"name": "transport-escaped", "atMs": 15560, "focus": "#transportPickerBtn", "changed": [
    {"path":"#settingsPane","tag":"div","id":"settingsPane","cls":["settings-pane"],"style":{"padding-bottom":"320px"}},
    {"path":"#transportPickerBtn","tag":"button","id":"transportPickerBtn","cls":["settings-picker"],"attrs":{"type":"button","aria-haspopup":"true","aria-expanded":"false","aria-controls":"transportPane"}},
    {"path":"#transportPane","tag":"div","id":"transportPane","cls":["settings-pane","settings-subpane"],"attrs":{"hidden":""}}
   ], "removed": []},
-  {"name": "provisioning-pane", "atMs": 15937, "focus": "#hubDirectIpToggle", "changed": [
+  {"name": "provisioning-pane", "atMs": 15900, "focus": "#hubDirectIpToggle", "changed": [
    {"path":"#settingsNav>button[0]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secTransport","aria-controls":"secTransport"}},
    {"path":"#settingsNav>button[1]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secProvisioning","aria-controls":"secProvisioning","aria-current":"true"}},
    {"path":"#settingsPane","tag":"div","id":"settingsPane","cls":["settings-pane"],"attrs":{"hidden":""},"style":{"padding-bottom":"320px"}},
    {"path":"#provisioningPickerBtn","tag":"button","id":"provisioningPickerBtn","cls":["settings-picker"],"attrs":{"type":"button","aria-haspopup":"true","aria-expanded":"true","aria-controls":"provisioningPane"}},
    {"path":"#provisioningPane","tag":"div","id":"provisioningPane","cls":["settings-pane","settings-subpane"]}
   ], "removed": []},
-  {"name": "hub-toggled", "atMs": 16293, "focus": "#hubDirectIpToggle", "changed": [
+  {"name": "hub-toggled", "atMs": 16233, "focus": "#hubDirectIpToggle", "changed": [
    {"path":"#toastContainer>div[1]","tag":"div","cls":["toast"],"text":"Failed to update setting."},
    {"path":"#setProvisioningValue","tag":"span","id":"setProvisioningValue","cls":["set-value"],"text":"Direct IP · Scramble · Relay · Normal connection"},
    {"path":"#provisioningPickerValue","tag":"span","id":"provisioningPickerValue","cls":["settings-picker-value"],"text":"Direct IP · Scramble · Relay · Normal connection"}
@@ -2351,6 +2381,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -2557,6 +2590,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -2837,6 +2871,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -2923,22 +2963,22 @@
    "#serverPickerOverlayList",
    "#serverPickerOverlayList>div[0]"
   ]},
-  {"name": "hub-tested", "atMs": 16642, "focus": "#hubDirectIpToggle", "changed": [
+  {"name": "hub-tested", "atMs": 16565, "focus": "#hubDirectIpToggle", "changed": [
    {"path":"#hubFrontedResult","tag":"span","id":"hubFrontedResult","cls":["hub-test-result"],"attrs":{"role":"status","aria-live":"polite","data-state":"ok"},"text":"Works (undefined ms)"}
   ], "removed": []},
-  {"name": "provisioning-back", "atMs": 16982, "focus": "#provisioningPickerBtn", "changed": [
+  {"name": "provisioning-back", "atMs": 16900, "focus": "#provisioningPickerBtn", "changed": [
    {"path":"#settingsNav>button[0]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secTransport","aria-controls":"secTransport","aria-current":"true"}},
    {"path":"#settingsNav>button[1]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secProvisioning","aria-controls":"secProvisioning"}},
    {"path":"#settingsPane","tag":"div","id":"settingsPane","cls":["settings-pane"],"style":{"padding-bottom":"320px"}},
    {"path":"#provisioningPickerBtn","tag":"button","id":"provisioningPickerBtn","cls":["settings-picker"],"attrs":{"type":"button","aria-haspopup":"true","aria-expanded":"false","aria-controls":"provisioningPane"}},
    {"path":"#provisioningPane","tag":"div","id":"provisioningPane","cls":["settings-pane","settings-subpane"],"attrs":{"hidden":""}}
   ], "removed": []},
-  {"name": "account-revealed", "atMs": 17322, "focus": "#provisioningPickerBtn", "changed": [
+  {"name": "account-revealed", "atMs": 17222, "focus": "#provisioningPickerBtn", "changed": [
    {"path":"#accountNumberCopyBtn","tag":"button","id":"accountNumberCopyBtn","cls":["settings-inline-btn","settings-icon-btn"],"attrs":{"type":"button","aria-label":"Copy","data-i18n-aria-label":"update.copy","title":"Copy","data-i18n-title":"update.copy"}},
    {"path":"#accountNumberToggleBtn","tag":"button","id":"accountNumberToggleBtn","cls":["settings-inline-btn"],"attrs":{"type":"button","data-i18n":"settings.account.show"},"text":"Hide"},
    {"path":"#accountNumberValue","tag":"span","id":"accountNumberValue","cls":["settings-action-value","settings-field-value","revealed"],"text":"ABCD-EFGH-JKMN-PQRS"}
   ], "removed": []},
-  {"name": "network-toggles", "atMs": 17661, "focus": "#provisioningPickerBtn", "changed": [
+  {"name": "network-toggles", "atMs": 17543, "focus": "#provisioningPickerBtn", "changed": [
    {"path":"#toastContainer>div[2]","tag":"div","cls":["toast","toast-success"],"text":"Allow LAN enabled. Reconnect for it to take effect."},
    {"path":"#toastContainer>div[3]","tag":"div","cls":["toast","toast-success"],"text":"Post-quantum key enabled. Reconnect for it to take effect."},
    {"path":"#setProvisioningValue","tag":"span","id":"setProvisioningValue","cls":["set-value"],"text":"Direct IP · Stealth · Scramble · Relay · Normal connection"},
@@ -3034,6 +3074,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -3240,6 +3283,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -3520,6 +3564,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -3606,7 +3656,7 @@
    "#serverPickerOverlayList",
    "#serverPickerOverlayList>div[0]"
   ]},
-  {"name": "dns-quad9", "atMs": 18002, "focus": "#provisioningPickerBtn", "changed": [
+  {"name": "dns-quad9", "atMs": 17870, "focus": "#provisioningPickerBtn", "changed": [
    {"path":"#toastContainer>div[4]","tag":"div","cls":["toast"],"text":"Failed to update setting."}
   ], "removed": [], "order": [
    "html",
@@ -3697,6 +3747,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -3903,6 +3956,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -4183,6 +4237,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -4269,14 +4329,14 @@
    "#serverPickerOverlayList",
    "#serverPickerOverlayList>div[0]"
   ]},
-  {"name": "dns-custom", "atMs": 18345, "focus": "#customDnsInput", "changed": [
+  {"name": "dns-custom", "atMs": 18214, "focus": "#customDnsInput", "changed": [
    {"path":"#settingsNav>button[0]","tag":"button","cls":["settings-nav-item"],"attrs":{"type":"button","data-settings-target":"secTransport","aria-controls":"secTransport"}},
    {"path":"#settingsNav>button[2]","tag":"button","cls":["settings-nav-item","is-active"],"attrs":{"type":"button","data-settings-target":"secNetwork","aria-controls":"secNetwork","aria-current":"true"}},
    {"path":"#setNetworkValue","tag":"span","id":"setNetworkValue","cls":["set-value"],"text":"MTU 1280 · Custom · Allow LAN · PQ"},
    {"path":"#dnsPresetSelect","tag":"select","id":"dnsPresetSelect","cls":["language-select"],"attrs":{"aria-label":"DNS Provider","data-i18n-aria-label":"settings.network.dns.provider.title"},"value":"custom"},
    {"path":"#customDnsField","tag":"div","id":"customDnsField","cls":["settings-field"]}
   ], "removed": []},
-  {"name": "mtu", "atMs": 18683, "focus": "#customDnsInput", "changed": [
+  {"name": "mtu", "atMs": 18543, "focus": "#customDnsInput", "changed": [
    {"path":"#toastContainer>div[5]","tag":"div","cls":["toast"],"text":"Enter a whole number between 1280 and 1420."},
    {"path":"#setNetworkValue","tag":"span","id":"setNetworkValue","cls":["set-value"],"text":"MTU 1300 · Custom · Allow LAN · PQ"},
    {"path":"#wireguardMtuInput","tag":"input","id":"wireguardMtuInput","cls":["settings-field-input"],"attrs":{"type":"number","min":"1280","max":"1420","step":"1","value":"1380","inputmode":"numeric","data-i18n-aria-label":"settings.network.mtu.title","aria-label":"Tunnel MTU"},"value":""}
@@ -4370,6 +4430,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -4576,6 +4639,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -4856,6 +4920,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -4942,7 +5012,7 @@
    "#serverPickerOverlayList",
    "#serverPickerOverlayList>div[0]"
   ]},
-  {"name": "startup-toggles", "atMs": 19029, "focus": "#customDnsInput", "changed": [
+  {"name": "startup-toggles", "atMs": 18868, "focus": "#customDnsInput", "changed": [
    {"path":"#toastContainer>div[0]","tag":"div","cls":["toast","toast-success","toast-out"],"text":"Connection method updated. Reconnect for it to take effect."},
    {"path":"#toastContainer>div[6]","tag":"div","cls":["toast","toast-success"],"text":"Auto-connect on — PangeaVPN reconnects on launch and after drops."},
    {"path":"#toastContainer>div[7]","tag":"div","cls":["toast","toast-success"],"text":"Lockdown on — the kill switch stays on until you turn it off."},
@@ -5051,6 +5121,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -5257,6 +5330,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
@@ -5537,6 +5611,12 @@
    "#transportOptions>button[11]>span[0]>span[1]",
    "#transportOptions>button[11]>span[1]",
    "#transportOptions>button[11]>span[1]>svg[0]",
+   "#transportOptions>button[12]",
+   "#transportOptions>button[12]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[0]",
+   "#transportOptions>button[12]>span[0]>span[1]",
+   "#transportOptions>button[12]>span[1]",
+   "#transportOptions>button[12]>span[1]>svg[0]",
    "#provisioningPane",
    "#provisioningPane>div[0]",
    "#provisioningBackBtn",
@@ -5623,7 +5703,7 @@
    "#serverPickerOverlayList",
    "#serverPickerOverlayList>div[0]"
   ]},
-  {"name": "update-checked", "atMs": 19390, "focus": "#customDnsInput", "changed": [
+  {"name": "update-checked", "atMs": 19199, "focus": "#customDnsInput", "changed": [
    {"path":"#toastContainer>div[0]","tag":"div","cls":["toast"],"text":"Failed to update setting."},
    {"path":"#toastContainer>div[1]","tag":"div","cls":["toast","toast-success"],"text":"Allow LAN enabled. Reconnect for it to take effect."},
    {"path":"#toastContainer>div[2]","tag":"div","cls":["toast","toast-success"],"text":"Post-quantum key enabled. Reconnect for it to take effect."},
@@ -5635,7 +5715,7 @@
    {"path":"#toastContainer>div[8]","tag":"div","cls":["toast","toast-success"],"text":"Panic wipe armed."},
    {"path":"#toastContainer>div[9]","tag":"div","cls":["toast","toast-success"],"text":"You're on the latest version."}
   ], "removed": []},
-  {"name": "closed", "atMs": 19751, "focus": "html>body[1]", "changed": [
+  {"name": "closed", "atMs": 19541, "focus": "html>body[1]", "changed": [
    {"path":"html>body[1]>main[4]","tag":"main","cls":["shell"]},
    {"path":"#settingsOverlay","tag":"div","id":"settingsOverlay","cls":["settings-overlay"],"attrs":{"role":"dialog","aria-modal":"true","aria-label":"Settings","data-i18n-aria-label":"settings.title","aria-hidden":"true"}},
    {"path":"#accountNumberCopyBtn","tag":"button","id":"accountNumberCopyBtn","cls":["settings-inline-btn","settings-icon-btn"],"attrs":{"type":"button","aria-label":"Copy","data-i18n-aria-label":"update.copy","title":"Copy","data-i18n-title":"update.copy","hidden":""}},

@@ -279,5 +279,15 @@
       { "click": "#menuBtn" }, { "click": "#menuSettingsBtn" }, { "wait": 500 }, { "checkpoint": "settings" },
       { "click": "#accountBrowserGetNumberBtn" }, { "wait": 200 }, { "checkpoint": "opened" }
     ]
+  },
+  {
+    "name": "inspected",
+    "query": "state=CONNECTED&inspect=1",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "notice" },
+      { "wait": 10500 }, { "checkpoint": "toast-gone" },
+      { "click": "#serverDisconnectBtn" }, { "wait": 300 }, { "checkpoint": "disconnecting" },
+      { "wait": 14000 }, { "checkpoint": "noticed-again" }
+    ]
   }
 ]

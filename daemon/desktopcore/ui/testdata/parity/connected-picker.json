@@ -2,9 +2,9 @@
  "scenario": "connected-picker",
  "query": "state=CONNECTED&servers=many",
  "storage": null,
- "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
  "checkpoints": [
-  {"name": "loaded", "atMs": 3035, "focus": "html>body[1]", "full": [
+  {"name": "loaded", "atMs": 3020, "focus": "html>body[1]", "full": [
    {"path":"html","tag":"html","attrs":{"lang":"en","data-theme":"dark","dir":"ltr","data-region-style":"tiles"},"style":{"--accent-rgb":"195 86 43","--accent-hover":"#a84a25","--region-current-label":"\"Your location\"","--region-column-location":"\"Location\"","--region-column-load":"\"Load\""}},
    {"path":"html>body[1]","tag":"body","attrs":{"data-theme":"dark","data-offline":"false","data-state":"CONNECTED"}},
    {"path":"#loadingScreen","tag":"div","id":"loadingScreen","cls":["loading-screen"],"style":{"display":"none"}},
@@ -88,6 +88,9 @@
    {"path":"#heroSplit","tag":"span","id":"heroSplit","cls":["hero-split"],"attrs":{"role":"img","title":"Some apps or addresses skip the VPN","data-i18n-title":"hero.split","aria-label":"Some apps or addresses skip the VPN","data-i18n-aria-label":"hero.split","hidden":""}},
    {"path":"#heroSplit>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"174107f20f63d24e"},
    {"path":"#heroSplit>span[1]","tag":"span","cls":["hero-split-label"],"attrs":{"data-i18n":"hero.splitBadge"},"text":"Split"},
+   {"path":"#heroInspect","tag":"span","id":"heroInspect","cls":["hero-split","hero-inspect"],"attrs":{"role":"img","hidden":""}},
+   {"path":"#heroInspect>svg[0]","tag":"svg","attrs":{"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},"svg":"04cbfffc9eecc12a"},
+   {"path":"#heroInspect>span[1]","tag":"span","cls":["hero-split-label"],"attrs":{"data-i18n":"hero.inspectedBadge"},"text":"Inspected"},
    {"path":"#heroHeadline","tag":"h2","id":"heroHeadline","cls":["hero-headline"],"text":"The world is "},
    {"path":"#heroHeadline>strong[0]","tag":"strong","text":"whole"},
    {"path":"#detail","tag":"span","id":"detail","cls":["hero-detail"],"attrs":{"tabindex":"0","title":""}},
@@ -323,10 +326,11 @@
    {"path":"#preferredTransportSelect>option[5]","tag":"option","attrs":{"value":"tuic","data-i18n":"settings.transport.tuic"},"text":"HTTP/3"},
    {"path":"#preferredTransportSelect>option[6]","tag":"option","attrs":{"value":"naive","data-i18n":"settings.transport.naive"},"text":"Browser"},
    {"path":"#preferredTransportSelect>option[7]","tag":"option","attrs":{"value":"anytls","data-i18n":"settings.transport.anytls"},"text":"Padded"},
-   {"path":"#preferredTransportSelect>option[8]","tag":"option","attrs":{"value":"cdnws","data-i18n":"settings.transport.cdnws"},"text":"CDN Sealed"},
-   {"path":"#preferredTransportSelect>option[9]","tag":"option","attrs":{"value":"cdn","data-i18n":"settings.transport.cdn"},"text":"CDN"},
-   {"path":"#preferredTransportSelect>option[10]","tag":"option","attrs":{"value":"tectonic","data-i18n":"settings.transport.tectonic"},"text":"Tectonic"},
-   {"path":"#preferredTransportSelect>option[11]","tag":"option","attrs":{"value":"wireguard","data-i18n":"settings.transport.wireguard"},"text":"WireGuard (no disguise)"},
+   {"path":"#preferredTransportSelect>option[8]","tag":"option","attrs":{"value":"wss","data-i18n":"settings.transport.wss"},"text":"WebSocket"},
+   {"path":"#preferredTransportSelect>option[9]","tag":"option","attrs":{"value":"cdnws","data-i18n":"settings.transport.cdnws"},"text":"CDN Sealed"},
+   {"path":"#preferredTransportSelect>option[10]","tag":"option","attrs":{"value":"cdn","data-i18n":"settings.transport.cdn"},"text":"CDN"},
+   {"path":"#preferredTransportSelect>option[11]","tag":"option","attrs":{"value":"tectonic","data-i18n":"settings.transport.tectonic"},"text":"Tectonic"},
+   {"path":"#preferredTransportSelect>option[12]","tag":"option","attrs":{"value":"wireguard","data-i18n":"settings.transport.wireguard"},"text":"WireGuard (no disguise)"},
    {"path":"#transportPickerBtn","tag":"button","id":"transportPickerBtn","cls":["settings-picker"],"attrs":{"type":"button","aria-haspopup":"true","aria-expanded":"false","aria-controls":"transportPane"}},
    {"path":"#transportPickerValue","tag":"span","id":"transportPickerValue","cls":["settings-picker-value"],"text":"Automatic (recommended)"},
    {"path":"#transportPickerBtn>span[1]","tag":"span","cls":["settings-picker-chevron"],"attrs":{"aria-hidden":"true"}},
@@ -802,16 +806,16 @@
    {"path":"#serverPickerOverlayList>div[1]>button[13]>div[2]>span[0]>span[0]","tag":"span","cls":["load-fill"],"style":{"width":"58%"}},
    {"path":"#serverPickerOverlayList>div[1]>button[13]>div[2]>span[1]","tag":"span","cls":["load-pct"],"text":"58%"}
   ]},
-  {"name": "picker-open", "atMs": 3593, "focus": "#serverPickerOverlayCloseBtn", "changed": [
+  {"name": "picker-open", "atMs": 3566, "focus": "#serverPickerOverlayCloseBtn", "changed": [
    {"path":"html>body[1]>main[4]","tag":"main","cls":["shell"],"attrs":{"inert":""}},
    {"path":"#serverPickerBtn","tag":"button","id":"serverPickerBtn","cls":["region-more"],"attrs":{"type":"button","aria-haspopup":"dialog","aria-expanded":"true"}},
    {"path":"#serverPickerOverlay","tag":"div","id":"serverPickerOverlay","cls":["server-picker-overlay","visible"],"attrs":{"role":"dialog","aria-modal":"true","aria-label":"Select region","data-i18n-aria-label":"serverPicker.title","aria-hidden":"false"}}
   ], "removed": []},
-  {"name": "expanded", "atMs": 3839, "focus": "#serverPickerOverlayCloseBtn", "changed": [
+  {"name": "expanded", "atMs": 3785, "focus": "#serverPickerOverlayCloseBtn", "changed": [
    {"path":"#serverPickerOverlayList>div[1]>div[3]>div[0]>button[1]","tag":"button","cls":["region-expand"],"attrs":{"type":"button","aria-expanded":"true","aria-label":"Show servers in Los Angeles"}},
    {"path":"#serverPickerOverlayList>div[1]>div[3]>div[1]","tag":"div","cls":["region-nodes"]}
   ], "removed": []},
-  {"name": "node-picked", "atMs": 4181, "focus": "html>body[1]", "changed": [
+  {"name": "node-picked", "atMs": 4114, "focus": "html>body[1]", "changed": [
    {"path":"html>body[1]","tag":"body","attrs":{"data-theme":"dark","data-offline":"false","data-state":"CONNECTING"}},
    {"path":"html>body[1]>main[4]","tag":"main","cls":["shell"]},
    {"path":"#heroCard","tag":"section","id":"heroCard","cls":["hero-card"],"attrs":{"data-state":"CONNECTING","data-offline":"false"}},
@@ -1203,7 +1207,7 @@
    "#serverPickerOverlayList>div[1]>button[13]>div[2]>span[0]>span[0]",
    "#serverPickerOverlayList>div[1]>button[13]>div[2]>span[1]"
   ]},
-  {"name": "switched", "atMs": 6211, "focus": "html>body[1]", "changed": [
+  {"name": "switched", "atMs": 6136, "focus": "html>body[1]", "changed": [
    {"path":"html>body[1]","tag":"body","attrs":{"data-theme":"dark","data-offline":"false","data-state":"CONNECTED"}},
    {"path":"#heroCard","tag":"section","id":"heroCard","cls":["hero-card"],"attrs":{"data-state":"CONNECTED","data-offline":"false"}},
    {"path":"#state","tag":"strong","id":"state","attrs":{"data-i18n":"state.DISCONNECTED"},"text":"CONNECTED"},
@@ -1213,7 +1217,7 @@
    {"path":"#serverRotateBtn","tag":"button","id":"serverRotateBtn","cls":["btn-icon"],"attrs":{"type":"button","aria-label":"Switch to another server","data-i18n-aria-label":"hero.switchServer","title":"Switch to another server","data-i18n-title":"hero.switchServer"}},
    {"path":"#serverDisconnectBtn","tag":"button","id":"serverDisconnectBtn","cls":["btn-quiet","btn-lg"],"attrs":{"data-i18n":"hero.disconnect"},"text":"Disconnect"}
   ], "removed": []},
-  {"name": "picker-multihop", "atMs": 7060, "focus": "#serverPickerOverlayCloseBtn", "changed": [
+  {"name": "picker-multihop", "atMs": 6981, "focus": "#serverPickerOverlayCloseBtn", "changed": [
    {"path":"html>body[1]","tag":"body","attrs":{"data-theme":"dark","data-offline":"false","data-state":"CONNECTING"}},
    {"path":"html>body[1]>main[4]","tag":"main","cls":["shell"],"attrs":{"inert":""}},
    {"path":"#heroCard","tag":"section","id":"heroCard","cls":["hero-card"],"attrs":{"data-state":"CONNECTING","data-offline":"false"}},
@@ -1352,6 +1356,9 @@
    "#heroSplit",
    "#heroSplit>svg[0]",
    "#heroSplit>span[1]",
+   "#heroInspect",
+   "#heroInspect>svg[0]",
+   "#heroInspect>span[1]",
    "#heroHeadline",
    "#heroHeadline>strong[0]",
    "#detail",
@@ -1608,6 +1615,7 @@
    "#preferredTransportSelect>option[9]",
    "#preferredTransportSelect>option[10]",
    "#preferredTransportSelect>option[11]",
+   "#preferredTransportSelect>option[12]",
    "#transportPickerBtn",
    "#transportPickerValue",
    "#transportPickerBtn>span[1]",
