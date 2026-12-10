@@ -42,6 +42,9 @@ type spec struct {
 	targetPort int
 	localPort  int
 	annotate   func(context.Context, *box.Box, error) error
+	// inspect, once the session is up, names the issuer when a TLS-inspecting filter the
+	// user trusts carries it; "" otherwise. See refusalProbe.interceptedBy.
+	inspect func(context.Context, *box.Box) string
 	// extraRoots are added to the system store, which the platform verifier still checks first.
 	extraRoots []string
 	// applyPin, set only for a shared destination, points the outbound at a pinned dial and
@@ -83,6 +86,9 @@ type Manager[P comparable] struct {
 	boundLocalPort int
 	done           chan struct{}
 	generation     uint64
+	// interceptor is the issuer a TLS-inspecting filter signed this session's certificate
+	// with, found after the session came up; "" when the server's own answered.
+	interceptor string
 }
 
 var (
@@ -236,6 +242,10 @@ func (m *Manager[P]) launch(ctx context.Context, profile P, sp spec) error {
 	m.logs.Add(state.LogInfo, m.source, fmt.Sprintf("%s started, listening on 127.0.0.1:%d, relaying to %s (target %s)",
 		m.name, boundPort, sp.remote, target))
 
+	if sp.inspect != nil {
+		go m.inspect(engineCtx, engine, generation, sp.inspect)
+	}
+
 	go func() {
 		bridgeErr := transport.BridgeUDP(engineCtx, localConn, remote, destinationAddr(sp.targetHost, sp.targetPort))
 		cancel()
@@ -269,9 +279,31 @@ func destinationAddr(host string, port int) net.Addr {
 	return M.ParseSocksaddrHostPort(host, uint16(port))
 }
 
+// inspect records whether a TLS-inspecting filter carries the session, off the connect
+// path: the app tells the user, since the filter sees the route's name and its credential
+// even though WireGuard inside stays end to end.
+func (m *Manager[P]) inspect(ctx context.Context, engine *box.Box, generation uint64, inspect func(context.Context, *box.Box) string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*probeTimeout)
+	defer cancel()
+	issuer := inspect(ctx, engine)
+	if issuer == "" {
+		return
+	}
+	m.mu.Lock()
+	current := m.generation == generation && m.running
+	if current {
+		m.interceptor = issuer
+	}
+	m.mu.Unlock()
+	if current {
+		m.logs.Add(state.LogWarn, m.source, fmt.Sprintf("%s is carried through a TLS-inspecting filter: its certificate is from %q, a root only this user trusts; WireGuard inside stays end to end", m.name, issuer))
+	}
+}
+
 func (m *Manager[P]) clearLocked() {
 	var zero P
 	m.running = false
+	m.interceptor = ""
 	m.profile = zero
 	m.engine = nil
 	m.localConn = nil
@@ -304,7 +336,7 @@ func (m *Manager[P]) Status() state.TransportStatus {
 		return state.TransportStatus{}
 	}
 	pid := os.Getpid()
-	return state.TransportStatus{Running: true, PID: &pid}
+	return state.TransportStatus{Running: true, PID: &pid, Interceptor: m.interceptor}
 }
 
 func (m *Manager[P]) Stop(ctx context.Context) error {

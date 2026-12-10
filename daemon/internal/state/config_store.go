@@ -426,6 +426,12 @@ func profilePortClaims(profile Profile) ([]portClaim, error) {
 		}
 		claims = append(claims, portClaim{"cdnws", profile.CDNWS.LocalPort})
 	}
+	if profile.WSS != nil {
+		if profile.WSS.RemoteHost == "" {
+			return nil, fmt.Errorf("profile %s wss missing remote host", profile.ID)
+		}
+		claims = append(claims, portClaim{"wss", profile.WSS.LocalPort})
+	}
 	if profile.Snowflake != nil {
 		if profile.Snowflake.BrokerURL == "" {
 			return nil, fmt.Errorf("profile %s snowflake missing broker url", profile.ID)
@@ -473,6 +479,7 @@ func cloneProfile(profile Profile) Profile {
 	copyProfile.Tectonic = CloneTectonicProfile(profile.Tectonic)
 	copyProfile.CDN = clonePtr(profile.CDN)
 	copyProfile.CDNWS = clonePtr(profile.CDNWS)
+	copyProfile.WSS = clonePtr(profile.WSS)
 	copyProfile.Snowflake = cloneSnowflakeProfile(profile.Snowflake)
 	return copyProfile
 }

@@ -112,6 +112,8 @@ export const fa = {
   "hero.postQuantumBadge": "PQ",
   "hero.split": "برخی برنامه‌ها یا نشانی‌ها از VPN عبور نمی‌کنند",
   "hero.splitBadge": "تفکیک",
+  "hero.inspected": "این شبکه HTTPS را با گواهی {issuer} که این دستگاه به آن اعتماد دارد رمزگشایی و بازرسی می‌کند. ترافیک شما درون VPN همچنان رمزگذاری‌شده می‌ماند.",
+  "hero.inspectedBadge": "بازرسی",
   "state.KILL_SWITCH": "کلید قطع اضطراری فعال",
   "hero.headline.KILL_SWITCH": "هیچ چیز {x}",
   "hero.emphasis.KILL_SWITCH": "عبور نمی‌کند",
@@ -256,6 +258,7 @@ export const fa = {
   "settings.transport.shadowsocks": "Scramble",
   "settings.transport.anytls": "Padded",
   "settings.transport.tuic": "HTTP/3",
+  "settings.transport.wss": "WebSocket",
   "settings.transport.cdn": "CDN",
   "settings.transport.cdnws": "CDN Sealed",
   "settings.transport.wireguard": "WireGuard (بدون استتار)",
@@ -269,6 +272,7 @@ export const fa = {
   "settings.transport.shadowsocks.desc": "هیچ TLS ندارد، پس مسدودسازیِ متمرکز بر TLS به آن نمی‌رسد.",
   "settings.transport.anytls.desc": "یک نشست TLS با لایه‌گذاری که الگوی TLS-در-TLS را که دیگر ترابری‌های TLS نشان می‌دهند، هموار می‌کند.",
   "settings.transport.tuic.desc": "QUIC که شبیه HTTP/3 معمولی است. به شبکه‌ای نیاز دارد که UDP را عبور دهد.",
+  "settings.transport.wss.desc": "مستقیم و از راه یک WebSocket استاندارد به سرور وصل می‌شود، مثل یک وب‌سایت. حتی در شبکه‌هایی که ترافیک HTTPS را باز می‌کنند، خواندنی نیست.",
   "settings.transport.cdn.desc": "از راه یک شبکه توزیع محتوا (CDN) می‌رود، پس مسدود کردن نشانی سرورهای ما جلویش را نمی‌گیرد. کندتر از بقیه است.",
   "settings.transport.cdnws.desc": "این هم از راه یک شبکه توزیع محتوا (CDN) می‌رود و حتی در شبکه‌هایی که ترافیک HTTPS را باز می‌کنند، خواندنی نیست. کندتر از بقیه است.",
   "settings.transport.wireguard.desc": "مستقیم به سرور وصل می‌شود، بدون هیچ پوششی. آسان‌ترین روش برای اینکه سانسورچی ببیند و قطع کند.",
@@ -505,6 +509,7 @@ export const fa = {
   "connect.offline": "اتصال اینترنت وجود ندارد. به محض بازگشت آن متصل می‌شویم.",
   "connect.expired": "زمان شما تمام شد — برای اتصال مجدد شارژ کنید.",
   "connect.recovered": "اتصال بازیابی شد.",
+  "connect.inspected": "از طریق شبکه‌ای وصل شدید که ترافیک رمزگذاری‌شده را بازرسی می‌کند ({issuer}). این شبکه می‌بیند به کدام سرور وصل می‌شوید، اما ترافیک شما درون VPN را نمی‌بیند.",
   "connect.refreshServersFailed": "به‌روزرسانی فهرست سرورها ممکن نشد. به‌طور خودکار دوباره تلاش می‌شود.",
 
   // ── Settings toggles ──────────────────────────────────

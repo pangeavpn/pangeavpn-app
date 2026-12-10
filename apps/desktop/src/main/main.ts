@@ -32,7 +32,6 @@ import {
 } from "./resourcePaths";
 import {
   IPC_CHANNELS,
-  toPublicServerInfo,
   type AccountNumberResult,
   type AuthState,
   type BrowserSignInStartResult,
@@ -42,6 +41,7 @@ import {
   type PublicServerInfo,
   type ServerInfo
 } from "../shared/ipc";
+import { toPublicServerInfo } from "../shared/publicServerInfo";
 import * as auth from "./auth";
 import { readSecret, writeSecret } from "./secureStore";
 import {
@@ -69,6 +69,7 @@ import { LOG_FILE_NAME, installConsoleFileSink } from "./logFileSink";
 import { collectDiagnostics } from "./diagnosticsReport";
 import { collectWindowsHostSnapshot, collectDarwinHostSnapshot } from "./hostSnapshot";
 import { SNI_PROBE_CANDIDATES } from "../shared/sniCandidates";
+import { formatSurvey, planSurvey } from "../shared/surveyTargets";
 import { splitNode } from "../shared/tectonicProfile";
 import type { SniProbeTarget } from "./sniProbe";
 import { uploadDiagnostics } from "./diagnosticsUpload";
@@ -110,6 +111,7 @@ import { shouldRecoverFromNetworkChange } from "./networkRecovery";
 import {
   commitProfileSet,
   dropExpired,
+  fingerprintedServer,
   forgetProfile,
   isLatestProvision,
   isReusable,
@@ -193,9 +195,9 @@ function isDockIconAccent(value: unknown): value is DockIconAccent {
 let dockSwitching = false;
 // Panic wipe: the global removal shortcut is inert until the user opts in. Off by default.
 let panicWipeEnabled = false;
-// "auto" (reality, then cloak, shadowsocks, hysteria2, tuic, naive, anytls, cdnws, cdn, snowflake, tectonic),
+// "auto" (reality, then cloak, shadowsocks, hysteria2, tuic, naive, anytls, wss, cdnws, cdn, snowflake, tectonic),
 // or one of those transports only, or "wireguard".
-let preferredTransport: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard" = "auto";
+let preferredTransport: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard" = "auto";
 // Stored language preference: a locale code, or "system" to follow the OS.
 let localePref = "system";
 const hiddenLaunch = process.argv.some(isHiddenLaunchArg);
@@ -1115,14 +1117,12 @@ function fingerprintForServer(serverId: string, entryServerId: string | null): s
     customDns: pangeaApiClient.getCustomDns(),
     hubInTunnel: pangeaApiClient.getHubInTunnel(),
     server: entryServerId
-      ? { exit: withoutEch(exit), entry: withoutEch(servers.find((server) => server.id === entryServerId) ?? null) }
-      : withoutEch(exit)
+      ? {
+          exit: fingerprintedServer(exit),
+          entry: fingerprintedServer(servers.find((server) => server.id === entryServerId) ?? null)
+        }
+      : fingerprintedServer(exit)
   });
-}
-
-// The hub rotates ECH keys every few minutes and the edge hands back retry configs, so a rotation needs no new peer.
-function withoutEch(server: ServerInfo | null): ServerInfo | null {
-  return server?.cdn ? { ...server, cdn: { ...server.cdn, ech: undefined } } : server;
 }
 
 // The still-fresh peer the hub registered on an earlier run, if any — reusing
@@ -1361,6 +1361,7 @@ async function provisionAcrossServers(
       return { ok: false, error: "cancelled" };
     }
     if (err instanceof TransportExhaustedError) {
+      surveyAfterExhaustion(serverIds[0] ? profileIdFor(serverIds[0], entryServerId) : null);
       return { ok: false, error: "all-servers-exhausted" };
     }
     // The daemon is holding the session (kill switch armed) and connects
@@ -1441,7 +1442,7 @@ async function cancelConnectAttempt(): Promise<void> {
 function connectionOptions(): {
   allowLAN: boolean;
   lockdown: boolean;
-  preferredTransport?: "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard";
+  preferredTransport?: "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard";
   disableTransportRace?: boolean;
   gamingMode?: boolean;
 } {
@@ -1627,6 +1628,7 @@ function sanitizePublicServer(candidate: unknown): PublicServerInfo | null {
     shadowsocks: Boolean(s.shadowsocks),
     anytls: Boolean(s.anytls),
     tuic: Boolean(s.tuic),
+    wss: Boolean(s.wss),
     cdn: Boolean(s.cdn),
     cdnws: Boolean(s.cdnws),
     snowflake: Boolean(s.snowflake)
@@ -1695,6 +1697,7 @@ function redactConfigForRenderer(config: ConfigResponse): ConfigResponse {
       tectonic: profile.tectonic
         ? { ...profile.tectonic, keyId: "<redacted>", deviceKey: "<redacted>" }
         : profile.tectonic,
+      wss: profile.wss ? { ...profile.wss, uuid: "<redacted>", path: "<redacted>" } : profile.wss,
       cdn: profile.cdn ? { ...profile.cdn, uuid: "<redacted>", path: "<redacted>" } : profile.cdn,
       cdnws: profile.cdnws ? { ...profile.cdnws, uuid: "<redacted>", path: "<redacted>" } : profile.cdnws,
       wireguard: { ...profile.wireguard, configText: redactWireGuardKeys(profile.wireguard.configText) }
@@ -2150,6 +2153,42 @@ async function collectDarwinSnapshotWithSniProbe(): Promise<string> {
   return collectDarwinHostSnapshot(await sniProbeTargets(), SNI_PROBE_CANDIDATES);
 }
 
+const SURVEY_AFTER_EXHAUSTION_GAP_MS = 30 * 60 * 1000;
+let lastExhaustionSurveyAtMs = 0;
+let lastExhaustionSurvey: string | null = null;
+
+/** Asks the daemon how this network treats each name the server's routes dial: the last
+ *  session's server unless told which, plus one offering wss when that one doesn't. */
+async function runNetworkSurvey(profileId: string | null = lastConnectedProfileId): Promise<string> {
+  const groups = planSurvey(pangeaApiClient.getCachedServers(), profileId);
+  if (groups.length === 0) return "<no cached server has a route the survey can ask about>";
+  const lines = await daemonClient.survey(groups.flatMap((group) => group.targets));
+  return formatSurvey(groups, lines, new Date());
+}
+
+/** Once every transport has failed, the network that refused them is the one worth asking
+ *  about, and it may be gone by the time a report is sent: survey it now, log it, and keep
+ *  it for the next report. At most once every half hour. */
+function surveyAfterExhaustion(profileId: string | null): void {
+  const now = Date.now();
+  if (now - lastExhaustionSurveyAtMs < SURVEY_AFTER_EXHAUSTION_GAP_MS) return;
+  lastExhaustionSurveyAtMs = now;
+  void runNetworkSurvey(profileId)
+    .then((text) => {
+      lastExhaustionSurvey = text;
+      for (const line of text.split("\n")) console.info(`[survey] ${line}`);
+    })
+    .catch((error) => console.warn("[survey] could not run after every transport failed:", sanitizeLog(error)));
+}
+
+/** The report's survey: a fresh one, and the one taken when every transport last failed. */
+async function networkSurveyForReport(): Promise<string> {
+  const fresh = await runNetworkSurvey().catch(
+    (error) => `<survey could not run: ${error instanceof Error ? error.message : String(error)}>`
+  );
+  return lastExhaustionSurvey ? `${fresh}\n\nwhen every transport last failed:\n${lastExhaustionSurvey}` : fresh;
+}
+
 async function sniProbeTargets(): Promise<SniProbeTarget[]> {
   try {
     const config = await daemonClient.getConfig();
@@ -2276,6 +2315,7 @@ function registerConnectionHandlers(): void {
             : process.platform === "darwin"
               ? collectDarwinSnapshotWithSniProbe
               : undefined,
+        networkSurvey: networkSurveyForReport,
         note: typeof note === "string" ? note : undefined
       });
       // The hub can be unreachable for minutes at a time; keep the report beside
@@ -2417,7 +2457,7 @@ function registerTransportSettingsHandlers(): void {
     () => pangeaApiClient.getHubInTunnel()
   );
 
-  ipcMain.handle(IPC_CHANNELS.setPreferredTransport, async (_event, value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "cdn" | "cdnws" | "snowflake" | "wireguard") => {
+  ipcMain.handle(IPC_CHANNELS.setPreferredTransport, async (_event, value: "auto" | "tectonic" | "cloak" | "naive" | "reality" | "hysteria2" | "shadowsocks" | "anytls" | "tuic" | "wss" | "cdn" | "cdnws" | "snowflake" | "wireguard") => {
     preferredTransport =
       value === "cloak" ||
       value === "naive" ||
@@ -2427,6 +2467,7 @@ function registerTransportSettingsHandlers(): void {
       value === "tectonic" ||
       value === "anytls" ||
       value === "tuic" ||
+      value === "wss" ||
       value === "cdn" ||
       value === "cdnws" ||
       value === "snowflake" ||
@@ -3010,6 +3051,7 @@ function applyPersistedSettings(settings: Record<string, unknown>): void {
     settings.preferredTransport === "tectonic" ||
     settings.preferredTransport === "anytls" ||
     settings.preferredTransport === "tuic" ||
+    settings.preferredTransport === "wss" ||
     settings.preferredTransport === "cdn" ||
     settings.preferredTransport === "cdnws" ||
     settings.preferredTransport === "snowflake" ||

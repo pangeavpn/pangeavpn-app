@@ -1,6 +1,6 @@
 {
   "name": "pangea-vpn",
-  "version": "0.8.3-rc.4",
+  "version": "0.8.3-rc.5",
   "private": true,
   "workspaces": [
     "apps/*",

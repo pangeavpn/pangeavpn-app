@@ -12,6 +12,7 @@ import { buildShadowsocksProfile, isShadowsocksServerInfo } from "../shared/shad
 import { buildAnyTLSProfile } from "../shared/anytlsProfile";
 import { buildTUICProfile } from "../shared/tuicProfile";
 import { buildCDNProfile, buildCDNWSProfile } from "../shared/cdnProfile";
+import { buildWSSProfile } from "../shared/wssProfile";
 import {
   buildTectonicProfile,
   tectonicNodeHosts,
@@ -68,6 +69,7 @@ import {
   type PostQuantumProvider
 } from "../shared/postQuantum";
 import { DOH_TLS_OPTIONS, fetchViaConnectProxy } from "./hubTransport";
+import { describeHubProbePath, type HubProbePath, type ProxyHubMethod } from "./hubProbePath";
 import { renameDevice as renameDeviceOnHub, shownDevices, type HubDeviceList } from "./deviceName";
 
 export class AuthError extends Error {
@@ -531,14 +533,6 @@ export interface DeviceInfo {
   status: string;
 }
 
-/** One fully-specified way to reach the hub, holding no instance state, so a
- *  probe can run against a path the client is not currently using. */
-type HubProbePath =
-  | { kind: "ip"; ip: string }
-  | { kind: "proxy"; port: number; username?: string; password?: string }
-  | { kind: "fronted"; host: string }
-  | { kind: "domain"; host: string };
-
 /** A test result before the method name and elapsed time are stamped on. */
 type HubMethodOutcome = Omit<HubMethodTestResult, "method" | "ms">;
 
@@ -558,9 +552,6 @@ export interface HubProxyEndpoint {
 
 export type ShadowsocksHubProxy = HubProxy<HubShadowsocksCreds>;
 export type RealityHubProxy = HubProxy<HubRealityCreds>;
-
-/** The hub methods that ride a daemon proxy. */
-type ProxyHubMethod = Extract<HubMethod, "reality" | "shadowsocks">;
 
 export class PangeaApiClient {
   private readonly timeoutMs: number;
@@ -588,10 +579,14 @@ export class PangeaApiClient {
   private cachedHubIp: string | null = null;
   private onHubIpResolved: ((ip: string) => void) | null = null;
 
-  // The daemon proxy carrying our traffic and how to stop it; null when no
-  // proxy method is the path in use.
-  private activeProxy: { method: ProxyHubMethod; endpoint: HubProxyEndpoint; stop: () => Promise<void> } | null =
-    null;
+  // The daemon proxy carrying our traffic, the node it runs through and how to
+  // stop it; null when no proxy method is the path in use.
+  private activeProxy: {
+    method: ProxyHubMethod;
+    node: string;
+    endpoint: HubProxyEndpoint;
+    stop: () => Promise<void>;
+  } | null = null;
   private shadowsocksHubProxy: ShadowsocksHubProxy | null = null;
   private realityHubProxy: RealityHubProxy | null = null;
   // The daemon's post-quantum key material. Every hub request needs it: without
@@ -970,8 +965,16 @@ export class PangeaApiClient {
   /** The path the next hub request would take, as an explicit value. */
   private currentProbePath(): HubProbePath {
     if (this.activeProxy) {
+      const { method, node } = this.activeProxy;
       const { port, proxyUsername, proxyPassword } = this.activeProxy.endpoint;
-      return { kind: "proxy", port, username: proxyUsername || undefined, password: proxyPassword || undefined };
+      return {
+        kind: "proxy",
+        method,
+        node,
+        port,
+        username: proxyUsername || undefined,
+        password: proxyPassword || undefined
+      };
     }
     if (this.frontedHost) return { kind: "fronted", host: this.frontedHost };
     if (this.dohResolvedIp) return { kind: "ip", ip: this.dohResolvedIp };
@@ -1022,12 +1025,16 @@ export class PangeaApiClient {
         }
       }
 
+      // An answer that is not the hub's (a filter's block page, say) fails as surely
+      // as a timeout, so it gets a line too.
       if (!rawResponse.ok) {
+        console.log(`[HubURL] Secure probe failed: HTTP ${rawResponse.status} (${describeHubProbePath(path)})`);
         return false;
       }
 
       const responseText = await rawResponse.text();
       if (responseText.trimStart().startsWith("<")) {
+        console.log(`[HubURL] Secure probe failed: an HTML page, not the hub (${describeHubProbePath(path)})`);
         return false;
       }
 
@@ -1035,7 +1042,7 @@ export class PangeaApiClient {
       sealed.open(encryptedResponse);
       return true;
     } catch (err) {
-      console.log(`[HubURL] Secure probe failed: ${sanitizeLog(err)}`);
+      console.log(`[HubURL] Secure probe failed: ${sanitizeLog(err)} (${describeHubProbePath(path)})`);
       return false;
     }
   }
@@ -1273,7 +1280,7 @@ export class PangeaApiClient {
 
   /** Tries each cached node on one daemon proxy, leaving the winner running as
    *  the active path. Resolves to the winning index, or null — never throws. */
-  private async tryProxyHubPath<C>(
+  private async tryProxyHubPath<C extends { remoteHost: string }>(
     method: ProxyHubMethod,
     proxy: HubProxy<C> | null,
     list: readonly C[]
@@ -1287,7 +1294,7 @@ export class PangeaApiClient {
       async (creds) => {
         const endpoint = await proxy.start(creds);
         if (!endpoint) return null;
-        this.activeProxy = { method, endpoint, stop: () => proxy.stop() };
+        this.activeProxy = { method, node: creds.remoteHost, endpoint, stop: () => proxy.stop() };
         if (await this.trySecureProbeCurrentPath()) return endpoint.port;
         this.activeProxy = null;
         await proxy.stop();
@@ -1432,6 +1439,8 @@ export class PangeaApiClient {
       if (!started) continue;
       const ok = await this.probeSecurePath({
         kind: "proxy",
+        method,
+        node: creds.remoteHost,
         port: started.port,
         username: started.proxyUsername,
         password: started.proxyPassword
@@ -1951,6 +1960,7 @@ export class PangeaApiClient {
     const tuic = server.tuic ? buildTUICProfile(server.tuic, nodeIp) : undefined;
     const cdn = server.cdn ? buildCDNProfile(server.cdn) : undefined;
     const cdnws = server.cdn ? buildCDNWSProfile(server.cdn) : undefined;
+    const wss = buildWSSProfile(server.wss);
     // Never under a hop: the node relays only to its own WireGuard, so it would egress at the entry.
     const tectonic = reg.tectonic && !isMultihop ? buildTectonicProfile(reg.tectonic, nodeIp) : undefined;
     // The reply's copy is current; the cached list may be one this client cannot refresh.
@@ -1966,6 +1976,8 @@ export class PangeaApiClient {
       shadowsocks?.remoteIp,
       anytls?.remoteHost,
       tuic?.remoteHost,
+      // Unlike the CDN pair, wss dials the node itself.
+      wss?.remoteHost,
       // Every address its lanes may use, or the lanes taking the ones left
       // out would be blocked by the killswitch.
       ...tectonicNodeHosts(tectonic)
@@ -2045,6 +2057,7 @@ export class PangeaApiClient {
       ...(anytls ? { anytls } : {}),
       ...(tuic ? { tuic } : {}),
       ...(tectonic ? { tectonic } : {}),
+      ...(wss ? { wss } : {}),
       ...(cdn ? { cdn } : {}),
       ...(cdnws ? { cdnws } : {}),
       ...(server.snowflake ? {

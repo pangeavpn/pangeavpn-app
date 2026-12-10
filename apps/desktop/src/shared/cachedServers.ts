@@ -39,6 +39,7 @@ export function isCachedServer(value: unknown): value is ServerInfo {
     isOptionalBlock(s.shadowsocks) &&
     isOptionalBlock(s.anytls) &&
     isOptionalBlock(s.tuic) &&
+    isOptionalBlock(s.wss) &&
     isOptionalBlock(s.cdn) &&
     isOptionalBlock(s.snowflake)
   );

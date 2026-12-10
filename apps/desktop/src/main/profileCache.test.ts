@@ -5,6 +5,7 @@ import {
   PROFILE_TTL_MS,
   commitProfileSet,
   dropExpired,
+  fingerprintedServer,
   forgetProfile,
   isLatestProvision,
   isReusable,
@@ -16,6 +17,7 @@ import {
   retainOnly,
   type ProfileRecord
 } from "./profileCache.ts";
+import type { ServerInfo } from "../shared/ipc.ts";
 
 const FP = "fingerprint";
 const record = (overrides: Partial<ProfileRecord> = {}): ProfileRecord => ({
@@ -75,6 +77,27 @@ test("the fingerprint tracks MTU, custom DNS and the server entry", () => {
   assert.notEqual(profileFingerprint(base), profileFingerprint({ ...base, customDns: ["9.9.9.9"] }));
   assert.notEqual(profileFingerprint(base), profileFingerprint({ ...base, hubInTunnel: true }));
   assert.notEqual(profileFingerprint(base), profileFingerprint({ ...base, server: { id: "b" } }));
+});
+
+test("a server-list refresh that only moves load or rotates ECH keeps the peer", () => {
+  const node: ServerInfo = {
+    id: "de-fra-1",
+    name: "Frankfurt",
+    region: "de-fra",
+    country: "DE",
+    load: 31,
+    cloak: { remoteHost: "198.51.100.20", uid: "uid-1", publicKey: "pk-1" },
+    cdn: { remoteHost: "fra.edge.example", uuid: "vless-uuid", ech: "ech-a" }
+  };
+  const fingerprint = (server: ServerInfo | null) =>
+    profileFingerprint({ wireguardMtu: 1420, customDns: [], hubInTunnel: false, server: fingerprintedServer(server) });
+
+  assert.equal(fingerprint(node), fingerprint({ ...node, load: 87 }));
+  assert.equal(fingerprint(node), fingerprint({ ...node, load: null }));
+  assert.equal(fingerprint(node), fingerprint({ ...node, cdn: { ...node.cdn!, ech: "ech-b" } }));
+  assert.notEqual(fingerprint(node), fingerprint({ ...node, cloak: { ...node.cloak, uid: "uid-2" } }));
+  assert.notEqual(fingerprint(node), fingerprint({ ...node, cdn: { ...node.cdn!, uuid: "vless-uuid-2" } }));
+  assert.equal(fingerprintedServer(null), null);
 });
 
 test("parseProfileRecords drops malformed and unmanaged entries", () => {

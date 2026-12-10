@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -38,6 +39,26 @@ type refusalProbe struct {
 	ech        []byte
 	// websocket sends a real WebSocket key, as the VMess route does; HTTPUpgrade servers 404 one.
 	websocket bool
+	// userAgent is what the route itself sends; "" is Go's own, which both of sing-box's
+	// upgrade clients fill in.
+	userAgent string
+}
+
+// goUserAgent is what Go's HTTP client, and so sing-box's upgrade clients, send by default.
+const goUserAgent = "Go-http-client/1.1"
+
+// BrowserUserAgent and GoUserAgent are the two kinds of User-Agent the upgrade routes send.
+const (
+	BrowserUserAgent = browserUserAgent
+	GoUserAgent      = goUserAgent
+)
+
+// DescribeAnswer names who answered an HTTP request and what they answered, the way a
+// refused upgrade is described: the Server header (and Cloudflare's mitigation), the
+// status, a redirect's host and path, and a page title. It reads up to 8 KiB of the body.
+func DescribeAnswer(resp *http.Response) (who, answer string) {
+	r := describeRefusal(resp)
+	return r.who, r.answer
 }
 
 func (r *refusalProbe) annotate(ctx context.Context, engine *box.Box, err error) error {
@@ -75,11 +96,50 @@ func (r *refusalProbe) whoRefused(ctx context.Context, engine *box.Box) string {
 	for _, root := range r.roots {
 		roots.AppendCertsFromPEM([]byte(root))
 	}
-	tlsConn, err := r.handshake(ctx, out, roots, r.ech, true)
-	if err != nil {
+	own := r.userAgent
+	if own == "" {
+		own = goUserAgent
+	}
+	first, state, ok := r.ask(ctx, out, roots, own)
+	if !ok {
 		return ""
 	}
+	if first == nil {
+		return "a second attempt was let through"
+	}
+	refused := first.String() + "; " + r.issuedBy(state)
+	// The same request under the other kind of User-Agent separates a filter that gates
+	// browsers (cookie sign-in, a caution page) from one that refuses the name outright.
+	other, otherKind := browserUserAgent, "with a browser's User-Agent"
+	if own == browserUserAgent {
+		other, otherKind = goUserAgent, "without a browser's User-Agent"
+	}
+	switch again, _, ok := r.ask(ctx, out, roots, other); {
+	case !ok:
+	case again == nil:
+		refused += "; " + otherKind + " it was let through"
+	case again.who == first.who:
+		refused += "; " + otherKind + " the answer was " + again.answer
+	default:
+		refused += "; " + otherKind + " it was " + again.String()
+	}
+	return refused
+}
+
+// refusal is who answered an upgrade in its place, and what they answered.
+type refusal struct{ who, answer string }
+
+func (f *refusal) String() string { return "refused by " + f.who + ": " + f.answer }
+
+// ask sends the route's upgrade once with userAgent and describes the answer: nil when the
+// upgrade was accepted. ok is false when no answer came back at all.
+func (r *refusalProbe) ask(ctx context.Context, out adapter.Outbound, roots *x509.CertPool, userAgent string) (*refusal, tls.ConnectionState, bool) {
+	tlsConn, err := r.handshake(ctx, out, roots, r.ech, true)
+	if err != nil {
+		return nil, tls.ConnectionState{}, false
+	}
 	defer tlsConn.Close()
+	state := tlsConn.ConnectionState()
 	upgrade := "Connection: Upgrade\r\nUpgrade: websocket\r\n"
 	if r.websocket {
 		var key [16]byte
@@ -90,19 +150,25 @@ func (r *refusalProbe) whoRefused(ctx context.Context, engine *box.Box) string {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	request := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n%s\r\n", path, r.serverName, browserUserAgent, upgrade)
+	request := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\n%s\r\n", path, r.serverName, userAgent, upgrade)
 	if _, err := io.WriteString(tlsConn, request); err != nil {
-		return ""
+		return nil, state, false
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(tlsConn), nil)
 	if err != nil {
-		return ""
+		return nil, state, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusSwitchingProtocols {
-		return "a second attempt was let through"
+		return nil, state, true
 	}
+	return describeRefusal(resp), state, true
+}
 
+// describeRefusal names who answered and where a redirect pointed. A filter's redirect
+// target (its sign-in, caution or block page) says which of its policies fired; only the
+// host and path are kept, since a query can carry the user's own URL or a session token.
+func describeRefusal(resp *http.Response) *refusal {
 	who := "a server that sends no Server header"
 	if server := resp.Header.Get("Server"); server != "" {
 		who = fmt.Sprintf("server %q", server)
@@ -110,12 +176,35 @@ func (r *refusalProbe) whoRefused(ctx context.Context, engine *box.Box) string {
 	if mitigated := resp.Header.Get("Cf-Mitigated"); mitigated != "" {
 		who += fmt.Sprintf(" (Cloudflare %q)", mitigated)
 	}
-	refused := fmt.Sprintf("refused by %s: %s", who, resp.Status)
+	answer := resp.Status
+	if target := redirectTarget(resp.Header.Get("Location")); target != "" {
+		answer += ", redirecting to " + target
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 	if title := pageTitle(body); title != "" {
-		refused += fmt.Sprintf(", page titled %q", title)
+		answer += fmt.Sprintf(", page titled %q", title)
 	}
-	return refused + "; " + r.issuedBy(tlsConn.ConnectionState())
+	return &refusal{who: who, answer: answer}
+}
+
+// redirectTarget is a Location's host and path, cut to 120 characters.
+func redirectTarget(location string) string {
+	location = strings.TrimSpace(location)
+	if location == "" {
+		return ""
+	}
+	u, err := url.Parse(location)
+	if err != nil {
+		return "an unparseable location"
+	}
+	target := u.Host + u.EscapedPath()
+	if target == "" {
+		return ""
+	}
+	if len(target) > 120 {
+		target = target[:120]
+	}
+	return target
 }
 
 func (r *refusalProbe) handshake(ctx context.Context, out adapter.Outbound, roots *x509.CertPool, ech []byte, retry bool) (*tls.Conn, error) {
@@ -135,6 +224,53 @@ func (r *refusalProbe) handshake(ctx context.Context, out adapter.Outbound, root
 		return nil, err
 	}
 	return tlsConn, nil
+}
+
+// interceptedBy shakes hands once more over the route's own path and names the issuer when
+// the chain ends at one of the user's own roots: the app hands over only roots the OS
+// trusts beyond the public set, so such a chain is a filter's, not the server's. "" when
+// the server's own certificate answered, no roots were handed over, or nothing answered.
+func (r *refusalProbe) interceptedBy(ctx context.Context, engine *box.Box) string {
+	if len(r.roots) == 0 {
+		return ""
+	}
+	out, ok := engine.Outbound().Outbound(r.tag)
+	if !ok {
+		return ""
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil {
+		roots = x509.NewCertPool()
+	}
+	own := x509.NewCertPool()
+	for _, root := range r.roots {
+		roots.AppendCertsFromPEM([]byte(root))
+		own.AppendCertsFromPEM([]byte(root))
+	}
+	tlsConn, err := r.handshake(ctx, out, roots, r.ech, true)
+	if err != nil {
+		return ""
+	}
+	defer tlsConn.Close()
+	state := tlsConn.ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		return ""
+	}
+	intermediates := x509.NewCertPool()
+	for _, cert := range state.PeerCertificates[1:] {
+		intermediates.AddCert(cert)
+	}
+	leaf := state.PeerCertificates[0]
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: r.serverName, Roots: own, Intermediates: intermediates}); err != nil {
+		return ""
+	}
+	if name := leaf.Issuer.CommonName; name != "" {
+		return name
+	}
+	if len(leaf.Issuer.Organization) > 0 {
+		return leaf.Issuer.Organization[0]
+	}
+	return "an unnamed issuer"
 }
 
 // issuedBy names the certificate's issuer. A chain only the user's own roots complete
