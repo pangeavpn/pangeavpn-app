@@ -20,6 +20,7 @@ import (
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/auth"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/survey"
 )
 
 // A transport cascade can outlast the server-wide write timeout; the client
@@ -187,6 +188,11 @@ type okResponse struct {
 	// Error stays a stable machine code to branch on; Detail is the reason
 	// behind it, so a failure reads as more than a bare {"ok":false}.
 	Detail string `json:"detail,omitempty"`
+}
+// surveyResponse is one line per surveyed name, in the order asked (see package survey).
+type surveyResponse struct {
+	OK    bool     `json:"ok"`
+	Lines []string `json:"lines"`
 }
 
 // ssProxyStartRequest carries the control-plane Shadowsocks credentials, a
@@ -440,6 +446,36 @@ func NewHandler(token string, service *Service) http.Handler {
 		}
 		service.SetUserRoots(*payload.PEM)
 		writeJSON(w, http.StatusOK, okResponse{OK: true})
+	}))
+
+	mux.Handle("/diagnostics/survey", withAuthAndLimit(token, limiter, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+		var payload struct {
+			Targets []survey.Target `json:"targets"`
+		}
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&payload); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		if len(payload.Targets) == 0 || len(payload.Targets) > survey.MaxTargets {
+			writeError(w, http.StatusBadRequest, "a survey takes 1 to "+strconv.Itoa(survey.MaxTargets)+" targets")
+			return
+		}
+		for _, target := range payload.Targets {
+			if err := target.Validate(); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		// Up to three handshakes per name can outlast the server-wide write timeout.
+		extendWriteDeadline(w)
+		writeJSON(w, http.StatusOK, surveyResponse{OK: true, Lines: service.Survey(r.Context(), payload.Targets)})
 	}))
 
 	mux.Handle("/killswitch/engage", withAuthAndLimit(token, limiter, func(w http.ResponseWriter, r *http.Request) {

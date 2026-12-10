@@ -37,6 +37,7 @@ const (
 	SourceTUIC        LogSource = "tuic"
 	SourceCDN         LogSource = "cdn"
 	SourceCDNWS       LogSource = "cdnws"
+	SourceWSS         LogSource = "wss"
 	SourceSnowflake   LogSource = "snowflake"
 	SourceWireGuard   LogSource = "wireguard"
 )
@@ -58,6 +59,9 @@ type CloakStatus struct {
 type TransportStatus struct {
 	Running bool `json:"running"`
 	PID     *int `json:"pid"`
+	// Interceptor names the issuer when a TLS-inspecting filter the user trusts carries the
+	// session (wss and the CDN routes, which accept one); the app shows a notice.
+	Interceptor string `json:"interceptor,omitempty"`
 }
 
 type WireGuardStatus struct {
@@ -78,7 +82,7 @@ type StatusResponse struct {
 	// ProfileID is the profile the session runs on (or is held for), "" when idle.
 	ProfileID string `json:"profileId,omitempty"`
 	// ActiveTransport is "tectonic", "cloak", "naive", "reality", "hysteria2", "shadowsocks",
-	// "anytls", "tuic", "cdn", "cdnws", "snowflake", "wireguard" (no transport at all), or "" when disconnected.
+	// "anytls", "tuic", "wss", "cdn", "cdnws", "snowflake", "wireguard" (no transport at all), or "" when disconnected.
 	ActiveTransport string `json:"activeTransport"`
 	// ConnectingTransport is the candidate the cascade is trying right now,
 	// "" outside a bring-up. Lets clients show "via X" while connecting.
@@ -93,6 +97,7 @@ type StatusResponse struct {
 	TUIC                TransportStatus `json:"tuic"`
 	CDN                 TransportStatus `json:"cdn"`
 	CDNWS               TransportStatus `json:"cdnws"`
+	WSS                 TransportStatus `json:"wss"`
 	Snowflake           TransportStatus `json:"snowflake"`
 	WireGuard           WireGuardStatus `json:"wireguard"`
 	KillSwitchActive    bool            `json:"killSwitchActive"`
@@ -344,6 +349,29 @@ type TUICProfile struct {
 	TargetPort int    `json:"targetPort,omitempty"`
 }
 
+// WSSProfile is VMess over a WebSocket over TLS straight to the node, the shape that a
+// filter decrypting TLS lets through as an ordinary site. RemoteHost is the node's
+// address literal, so the dial needs no DNS; ServerName is the node's own hostname,
+// whose public certificate makes the session pass both plain and inspecting networks.
+type WSSProfile struct {
+	LocalPort  int    `json:"localPort"`
+	RemoteHost string `json:"remoteHost"`
+	RemotePort int    `json:"remotePort"`
+	UUID       string `json:"uuid"`
+	ServerName string `json:"serverName"`
+	Path       string `json:"path,omitempty"`
+	// UserAgent is "" for the WebSocket client's own non-browser value, "chrome" for a
+	// browser's upgrade headers, or a literal value. A filter that authenticates "known
+	// browsers" by cookie redirects a browser-looking request it can't follow, so a
+	// non-browser value is the default.
+	UserAgent  string `json:"userAgent,omitempty"`
+	TargetHost string `json:"targetHost,omitempty"`
+	TargetPort int    `json:"targetPort,omitempty"`
+	// ExtraRootsPEM holds roots the signed-in user trusts that this service's account
+	// cannot see. Set at dial time, never stored.
+	ExtraRootsPEM string `json:"-"`
+}
+
 // CDNProfile is a TLS connection to a CDN edge that proxies to the node: VLESS over
 // HTTPUpgrade as Profile.CDN, VMess over a WebSocket as Profile.CDNWS. RemoteHost is the
 // edge, never the node; ServerName is the proxied hostname.
@@ -446,6 +474,9 @@ type Profile struct {
 	// CDNWS is the node's VMess-over-WebSocket route through the same CDN; nil when the
 	// node serves only VLESS there.
 	CDNWS *CDNProfile `json:"cdnws,omitempty"`
+	// WSS is the node's own VMess-over-WebSocket listener, dialled directly; nil when the
+	// node has no hostname for it.
+	WSS *WSSProfile `json:"wss,omitempty"`
 	// Snowflake is optional; nil means this profile has no Snowflake
 	// transport configured.
 	Snowflake *SnowflakeProfile `json:"snowflake,omitempty"`

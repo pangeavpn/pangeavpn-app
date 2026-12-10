@@ -224,3 +224,29 @@ func TestCDNWSEdge_IsASharedEdgeLikeCDN(t *testing.T) {
 		t.Errorf("daemonEgressHosts() = %v, want [%s]", got, testCDNEdgeName)
 	}
 }
+
+// wss dials the node's own address, not a shared edge: like the other direct transports it
+// gets a route out of the tunnel and an all-app permit, and the hub vouches for it.
+func TestWSS_IsADedicatedNodeNotASharedEdge(t *testing.T) {
+	const node = "203.0.113.24"
+	profile := testProfile()
+	profile.WSS = &state.WSSProfile{RemoteHost: node, RemotePort: 8443, UUID: "u", ServerName: "node.example"}
+	for name, hosts := range map[string][]string{
+		"killSwitchPermits": killSwitchPermits(profile),
+		"bypassHosts":       withTransportBypassHosts(profile).BypassHosts,
+	} {
+		if !slices.Contains(hosts, node) {
+			t.Errorf("%s = %v, want the node %s", name, hosts, node)
+		}
+		if slices.Contains(hosts, "node.example") {
+			t.Errorf("%s = %v, names the node's hostname, which would be resolved outside the tunnel", name, hosts)
+		}
+	}
+	if got := sharedEdgeHosts(profile); len(got) != 0 {
+		t.Errorf("sharedEdgeHosts() = %v, want none", got)
+	}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, &fakeKillSwitch{}, profile)
+	if !svc.vouchedHosts()[node] {
+		t.Errorf("vouchedHosts() = %v, want the node %s", svc.vouchedHosts(), node)
+	}
+}
