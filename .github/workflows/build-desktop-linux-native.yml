@@ -190,6 +190,7 @@ jobs:
             signin=auth=0
             light=theme=light
             connected-light=state=CONNECTED&theme=light
+            inspect=state=CONNECTED&inspect=1
             menu=state=CONNECTED&click=menuBtn
             settings=state=CONNECTED&click=menuBtn,menuSettingsBtn
             settings-transport=state=CONNECTED&click=menuBtn,menuSettingsBtn,transportPickerBtn

@@ -22,6 +22,7 @@ map_for() {
     logs*) echo logs ;;
     browser-signin*|signin-browser*) echo browser-signin ;;
     toast*) echo toast ;;
+    inspect*) echo inspect ;;
     loading*) echo loading ;;
     signin*|login*) echo login ;;
     *) echo main ;;

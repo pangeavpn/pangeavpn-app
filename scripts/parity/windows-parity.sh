@@ -25,6 +25,7 @@ root=$(cd "$here/../.." && pwd)
 [ $# -gt 0 ] || set -- \
   connected=state=CONNECTED disconnected=state=DISCONNECTED signin=auth=0 light=theme=light \
   'connected-light=state=CONNECTED&theme=light' \
+  'inspect=state=CONNECTED&inspect=1' \
   'menu=state=CONNECTED&click=menuBtn' \
   'settings=state=CONNECTED&click=menuBtn,menuSettingsBtn' \
   'settings-transport=state=CONNECTED&click=menuBtn,menuSettingsBtn,transportPickerBtn' \
