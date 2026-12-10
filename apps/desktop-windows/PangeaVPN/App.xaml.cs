@@ -23,8 +23,8 @@ public partial class App : Application
     {
         try
         {
-            var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "0.0.0";
-            UiLog.Write("app: loading core");
+            var version = AppVersion();
+            UiLog.Write($"app: loading core, version {version}");
             core = new CoreClient(version);
             UiLog.Write("app: core loaded, opening window");
             var argv = Environment.GetCommandLineArgs();
@@ -58,6 +58,23 @@ public partial class App : Application
             UiLog.Write($"app: launch failed {ex}");
             throw;
         }
+    }
+
+    /// <summary>
+    /// app.getVersion(): the package version, prerelease and all ("0.8.3-rc.4").
+    /// The assembly version cannot carry it: it is four numbers ("0.8.3.0"),
+    /// which the update policy reads as a stable release equal to 0.8.3, so a
+    /// candidate build asked the stable channel and was never offered its final.
+    /// </summary>
+    private static string AppVersion()
+    {
+        var informational = typeof(App).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion;
+        // "+<commit>" is build metadata the SDK may append; it is not part of the version.
+        var version = informational?.Split('+')[0].Trim();
+        return string.IsNullOrEmpty(version) ? "0.0.0" : version;
     }
 
     private static string? PreviewQuery(string[] argv)
