@@ -6,6 +6,7 @@
     "PROFILE_TTL_MS",
     "MAX_CACHED_PROFILES",
     "profileFingerprint",
+    "fingerprintedServer",
     "parseProfileRecords",
     "isReusable",
     "isLatestProvision",

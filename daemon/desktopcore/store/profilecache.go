@@ -104,6 +104,62 @@ type FingerprintInput struct {
 	Server       any
 }
 
+// FingerprintedServer is a hub server entry as the fingerprint sees it:
+// without what the hub changes on its own between list refreshes, so a
+// refresh alone never discards a reusable peer. `load` is a live figure
+// recomputed from node stats on nearly every refresh; the hub rotates ECH
+// keys every few minutes and the edge hands back retry configs.
+//
+// server is a JSON value (*clientkit.OrderedJSObject or a map); anything
+// falsy comes back as it is.
+func FingerprintedServer(server any) any {
+	if !clientkit.JSTruthy(server) {
+		return server
+	}
+	// const { load: _load, ...rest } = server
+	rest := spreadObject(server)
+	rest.Delete("load")
+	cdn, _ := rest.Get("cdn")
+	if !clientkit.JSTruthy(cdn) {
+		return rest
+	}
+	// {...rest, cdn: {...rest.cdn, ech: undefined}}: the key stays,
+	// JSON.stringify drops it.
+	cdnCopy := spreadObject(cdn)
+	cdnCopy.Set("ech", clientkit.Undefined)
+	rest.Set("cdn", cdnCopy)
+	return rest
+}
+
+// spreadObject is `{...v}`: v's own properties, in order (none for a value
+// that is not an object).
+func spreadObject(v any) *clientkit.OrderedJSObject {
+	out := clientkit.NewOrderedJSObject()
+	switch o := v.(type) {
+	case *clientkit.OrderedJSObject:
+		if o != nil {
+			for _, k := range o.Keys() {
+				value, _ := o.Get(k)
+				out.Set(k, value)
+			}
+		}
+	case clientkit.JSObject:
+		for _, p := range o {
+			out.Set(p.Key, p.Value)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(o))
+		for k := range o {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			out.Set(k, o[k])
+		}
+	}
+	return out
+}
+
 // ProfileFingerprint hashes the provisioning inputs.
 func ProfileFingerprint(input FingerprintInput) string {
 	payload := clientkit.NewOrderedJSObject()

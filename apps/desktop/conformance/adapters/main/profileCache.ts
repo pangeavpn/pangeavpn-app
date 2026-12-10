@@ -7,6 +7,7 @@ import type {
   ProfileRecord,
   ProfileRecords
 } from "../../../src/main/profileCache.ts";
+import type { ServerInfo } from "../../../src/shared/ipc.ts";
 import { goCallSync, goPure, toWire } from "../../goBridge.ts";
 
 export type { FingerprintInput, ProfileRecord, ProfileRecords };
@@ -21,6 +22,10 @@ function ordered<T>(fn: string, ...args: unknown[]): T {
 
 export function profileFingerprint(input: FingerprintInput): string {
   return ordered("profileFingerprint", input);
+}
+
+export function fingerprintedServer(server: ServerInfo | null): unknown {
+  return ordered("fingerprintedServer", server);
 }
 
 export function parseProfileRecords(stored: unknown): ProfileRecords {

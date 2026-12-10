@@ -83,6 +83,9 @@ func init() {
 			Server:       orderedField(in, "server"),
 		}), nil
 	})
+	registerOrdered("main/profileCache.fingerprintedServer", func(a []any) (any, error) {
+		return store.FingerprintedServer(arg(a, 0)), nil
+	})
 	registerOrdered("main/profileCache.parseProfileRecords", func(a []any) (any, error) {
 		return store.ParseProfileRecords(arg(a, 0)), nil
 	})
