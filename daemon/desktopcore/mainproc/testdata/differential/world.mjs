@@ -152,7 +152,18 @@ export function installClock() {
   };
   globalThis.clearTimeout = clear;
   globalThis.clearInterval = clear;
-  Date.now = () => world.now;
+  // `new Date()` reads the same clock as Date.now(): the survey stamps its
+  // report with one, and a recording must not carry the day it was made.
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(world.now);
+      else super(...args);
+    }
+    static now() {
+      return world.now;
+    }
+  };
 }
 
 /** Runs every queued macrotask (and what they queue) until none is left. */

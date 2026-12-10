@@ -63,7 +63,8 @@ async function runScenario(scenario) {
 
   // The process as main.ts sees it.
   const output = process.stdout.write.bind(process.stdout);
-  for (const level of ["log", "warn", "error"]) {
+  // info too: main.ts logs the survey with it, though the app's file sink never wrapped it.
+  for (const level of ["log", "info", "warn", "error"]) {
     console[level] = (...parts) => record({ e: "log", level, text: parts.map(formatPart).join(" ") });
   }
   Object.defineProperty(process, "platform", { value: scenario.platform });

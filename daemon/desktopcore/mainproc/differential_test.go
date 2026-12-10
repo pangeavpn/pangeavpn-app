@@ -66,6 +66,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/loop"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/hub"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/profile"
 )
 
 const diffEpochMs = 1_700_000_000_000
@@ -932,6 +933,24 @@ func (d *diffDaemon) GetFileLogs(context.Context, *float64) (json.RawMessage, er
 func (d *diffDaemon) GetCrashLog(context.Context, *float64) (string, error) {
 	v, err := d.w().op("daemon.getCrashLog", nil, nil)
 	return into[string](v), err
+}
+func (d *diffDaemon) Survey(_ context.Context, targets []profile.SurveyTarget) ([]string, error) {
+	// The targets as JSON.stringify wrote them, key order and all.
+	raw, err := json.Marshal(targets)
+	if err != nil {
+		return nil, err
+	}
+	v, err := d.w().op("daemon.survey", []any{decodeOrdered(raw)}, func() (any, error) { return []any{}, nil })
+	if err != nil {
+		return nil, err
+	}
+	lines := []string{}
+	if list, ok := v.([]any); ok {
+		for _, line := range list {
+			lines = append(lines, clientkit.JSString(line))
+		}
+	}
+	return lines, nil
 }
 func (d *diffDaemon) GetConfig(context.Context) (json.RawMessage, error) {
 	return d.raw("daemon.getConfig")

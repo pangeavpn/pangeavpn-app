@@ -27,6 +27,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/hub"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/store"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/profile"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
@@ -204,6 +205,45 @@ func (c *DaemonClient) shareUserRoots(ctx context.Context) {
 	if err != nil && !(errors.As(err, &he) && he.Status == http.StatusNotFound) {
 		log.Printf("could not share the user's trusted roots with the daemon: %v", err)
 	}
+}
+
+// surveyTimeout: the daemon bounds a survey at 40s; up to three handshakes a
+// name, four names at a time.
+const surveyTimeout = 50 * time.Second
+
+// Survey asks, from outside any tunnel, how the network treats each name
+// (POST /diagnostics/survey).
+func (c *DaemonClient) Survey(ctx context.Context, targets []profile.SurveyTarget) ([]string, error) {
+	// Without the user's roots the daemon can't tell a filter's trusted root
+	// from no trust at all.
+	c.shareUserRoots(ctx)
+	var reply struct {
+		Lines json.RawMessage `json:"lines"`
+	}
+	if targets == nil {
+		targets = []profile.SurveyTarget{}
+	}
+	body := struct {
+		Targets []profile.SurveyTarget `json:"targets"`
+	}{targets}
+	if err := c.request(ctx, http.MethodPost, "/diagnostics/survey", body, surveyTimeout, &reply); err != nil {
+		return nil, err
+	}
+	// Array.isArray(reply.lines) ? reply.lines.map(String) : []
+	out := []string{}
+	if len(reply.Lines) == 0 {
+		return out, nil
+	}
+	parsed, err := clientkit.JSONParse(reply.Lines)
+	if err != nil {
+		return out, nil
+	}
+	if list, ok := parsed.([]any); ok {
+		for _, line := range list {
+			out = append(out, clientkit.JSString(line))
+		}
+	}
+	return out, nil
 }
 
 // Disconnect ends the session. With no options it sends no body at all.

@@ -63,6 +63,29 @@ const SERVERS = [
   { id: "s1", name: "One", region: "nz", country: "NZ", load: 12, reality: true, multihop: true, host: "s1.example" },
   { id: "s2", name: "Two", region: "au", country: "AU", load: 40, naive: true, multihop: true, host: "s2.example" }
 ];
+// A server whose routes a filter could single out by name: a direct WebSocket and the CDN pair.
+const SURVEYED = [
+  {
+    ...SERVERS[0],
+    wss: {
+      remoteHost: "198.51.100.20",
+      remotePort: 8443,
+      serverName: "s1.node.example",
+      path: "/secret",
+      uuid: "v",
+      altServerNames: ["host-1.provider.example", "S1.node.example", "not a name"]
+    },
+    cdn: {
+      remoteHost: "edge.cdn.example",
+      remoteIp: "203.0.113.5",
+      uuid: "vless",
+      path: "/vl",
+      serverName: "sync.cdn.example",
+      vmess: { uuid: "vmess", path: "/vm" }
+    }
+  },
+  SERVERS[1]
+];
 const CONNECTED = { state: "CONNECTED", detail: "up", profileId: "auto-s1" };
 const DISCONNECTED = { state: "DISCONNECTED", detail: "idle" };
 const settingsFile = (settings) => ({ "/state/settings.json": JSON.stringify(settings, null, 2) });
@@ -148,6 +171,29 @@ export const scenarios = [
     cachedServers: SERVERS,
     rules: { "daemon.connect": [{ error: { name: "TransportExhaustedError" } }] },
     steps: [invoke("pangea:provisionAndConnect", ["s1", "s2"]), invoke("pangea:provisionAndConnect", "bad")]
+  },
+  {
+    // Every name the dialled server's routes use is asked about, once: the second
+    // exhaustion falls inside the half hour, the third after it.
+    name: "every transport exhausted surveys the network",
+    auth: SIGNED_IN,
+    cachedServers: SURVEYED,
+    rules: {
+      "daemon.connect": [{ error: { name: "TransportExhaustedError" } }],
+      "daemon.survey": [
+        { value: ["wss s1.node.example at 198.51.100.20:8443: refused", "alt: ok", "cdn: ok", "cdnws: ok"] },
+        { error: { name: "DaemonHttpError", status: 404, body: "not found" } }
+      ]
+    },
+    steps: [
+      invoke("pangea:provisionAndConnect", ["s1"]),
+      { advance: 1000 },
+      invoke("pangea:provisionAndConnect", ["s1"]),
+      { advance: 31 * 60 * 1000 },
+      invoke("pangea:provisionAndConnect", ["s2"]),
+      { advance: 1000 },
+      invoke("pangea:getCachedServers")
+    ]
   },
   {
     name: "connect hub unreachable reuses the last profile",

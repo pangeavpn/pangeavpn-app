@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/app"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/appcatalog"
@@ -104,6 +105,106 @@ func (m *Main) send(channel string, payload any) {
  *  disguises reach the node untouched and which something decrypts. */
 func (m *Main) collectDarwinSnapshotWithSniProbe(ctx context.Context) (string, error) {
 	return m.d.Diagnostics.DarwinHostSnapshot(ctx, m.sniProbeTargets(ctx), hub.SNIProbeCandidates())
+}
+
+const surveyAfterExhaustionGapMs = 30 * 60 * 1000
+
+// surveyPlan is runNetworkSurvey up to its request: the groups to ask about
+// (the last session's server unless told which, plus one offering wss when
+// that one doesn't).
+func (m *Main) surveyPlan(profileID *string) []profile.SurveyGroup {
+	cached := m.api.GetCachedServers()
+	servers := make([]any, len(cached))
+	for i, s := range cached {
+		servers[i] = s
+	}
+	return profile.PlanSurvey(servers, deref(profileID))
+}
+
+func surveyTargets(groups []profile.SurveyGroup) []profile.SurveyTarget {
+	targets := []profile.SurveyTarget{}
+	for _, group := range groups {
+		targets = append(targets, group.Targets...)
+	}
+	return targets
+}
+
+const noSurveyRoute = "<no cached server has a route the survey can ask about>"
+
+/** Asks the daemon how this network treats each name the server's routes dial: the last
+ *  session's server unless told which, plus one offering wss when that one doesn't. */
+func (m *Main) runNetworkSurvey(profileID *string) (string, error) {
+	groups := m.surveyPlan(profileID)
+	if len(groups) == 0 {
+		return noSurveyRoute, nil
+	}
+	lines, err := await(m, func(ctx context.Context) ([]string, error) {
+		return m.daemon.Survey(ctx, surveyTargets(groups))
+	})
+	if err != nil {
+		return "", err
+	}
+	return profile.FormatSurvey(groups, lines, m.nowMs())
+}
+
+/** Once every transport has failed, the network that refused them is the one worth asking
+ *  about, and it may be gone by the time a report is sent: survey it now, log it, and keep
+ *  it for the next report. At most once every half hour. */
+func (m *Main) surveyAfterExhaustion(profileID *string) {
+	now := m.nowMs()
+	if now-m.lastExhaustionSurveyAtMs < surveyAfterExhaustionGapMs {
+		return
+	}
+	m.lastExhaustionSurveyAtMs = now
+	// void runNetworkSurvey(profileId).then(...).catch(...): the survey runs
+	// now, up to its request; what follows it is a microtask at the earliest.
+	run := m.async(func() (any, error) { return m.runNetworkSurvey(profileID) })
+	run.Then(func(v any, err error) {
+		if err != nil {
+			// .catch sits one promise further down the chain.
+			m.loop.Microtask(func() {
+				m.consoleWarn("[survey] could not run after every transport failed:", sanitizeLog(err))
+			})
+			return
+		}
+		text, _ := v.(string)
+		m.shared.Lock()
+		m.shared.lastExhaustionSurvey = &text
+		m.shared.Unlock()
+		for _, line := range strings.Split(text, "\n") {
+			m.consoleInfo("[survey] " + line)
+		}
+	})
+}
+
+/** The report's survey: a fresh one, and the one taken when every transport last failed. */
+// It runs off the loop (inside diagnostics collection), so it reads
+// lastConnectedProfileId and the kept survey from the shared mirror.
+func (m *Main) networkSurveyForReport(ctx context.Context) (string, error) {
+	m.shared.Lock()
+	lastID := m.shared.lastConnectedProfileID
+	m.shared.Unlock()
+	fresh, err := func() (string, error) {
+		groups := m.surveyPlan(lastID)
+		if len(groups) == 0 {
+			return noSurveyRoute, nil
+		}
+		lines, err := m.daemon.Survey(ctx, surveyTargets(groups))
+		if err != nil {
+			return "", err
+		}
+		return profile.FormatSurvey(groups, lines, m.nowMs())
+	}()
+	if err != nil {
+		fresh = "<survey could not run: " + err.Error() + ">"
+	}
+	m.shared.Lock()
+	kept := m.shared.lastExhaustionSurvey
+	m.shared.Unlock()
+	if kept != nil && *kept != "" {
+		return fresh + "\n\nwhen every transport last failed:\n" + *kept, nil
+	}
+	return fresh, nil
 }
 
 // sniProbeTargets runs off the loop (inside diagnostics collection), so it
@@ -307,7 +408,8 @@ func (m *Main) registerConnectionHandlers() {
 					}
 					return raw, nil
 				},
-				Note: note,
+				NetworkSurvey: m.networkSurveyForReport,
+				Note:          note,
 			}
 			switch m.platform {
 			case "win32":
@@ -724,28 +826,10 @@ func plainMap(v any) map[string]any {
 	return m
 }
 
+// toPublicServerInfo strips per-node transport credentials before a server
+// list crosses into the renderer (shared/publicServerInfo.ts).
 func toPublicServerInfo(server any) *clientkit.OrderedJSObject {
-	cdnws := false
-	if vmess := get(get(server, "cdn"), "vmess"); vmess != clientkit.Undefined && vmess != nil {
-		cdnws = clientkit.JSTruthy(get(vmess, "uuid"))
-	}
-	return obj(
-		"id", get(server, "id"),
-		"name", get(server, "name"),
-		"region", get(server, "region"),
-		"country", get(server, "country"),
-		"load", get(server, "load"),
-		"multihop", get(server, "multihop") == true,
-		"naive", clientkit.JSTruthy(get(server, "naive")),
-		"reality", clientkit.JSTruthy(get(server, "reality")),
-		"hysteria2", clientkit.JSTruthy(get(server, "hysteria2")),
-		"shadowsocks", clientkit.JSTruthy(get(server, "shadowsocks")),
-		"anytls", clientkit.JSTruthy(get(server, "anytls")),
-		"tuic", clientkit.JSTruthy(get(server, "tuic")),
-		"cdn", clientkit.JSTruthy(get(server, "cdn")),
-		"cdnws", cdnws,
-		"snowflake", clientkit.JSTruthy(get(server, "snowflake")),
-	)
+	return hub.ToPublicServerInfo(server)
 }
 
 // authInvalidated is the AuthError branch the provisioning handlers share.

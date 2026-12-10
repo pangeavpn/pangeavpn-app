@@ -128,6 +128,7 @@ export class DaemonClient {
   getFileLogs() { return op("daemon.getFileLogs", []); }
   getCrashLog() { return op("daemon.getCrashLog", []); }
   getConfig() { return op("daemon.getConfig", []); }
+  survey(targets) { return op("daemon.survey", [targets], () => []); }
   setConfig(profiles) { return op("daemon.setConfig", [profiles]); }
   permitHosts(hosts) { return op("daemon.permitHosts", [hosts]); }
   engageKillSwitch(opts) { return op("daemon.engageKillSwitch", [compact(opts)]); }
