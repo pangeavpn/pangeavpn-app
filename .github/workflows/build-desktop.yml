@@ -170,6 +170,20 @@ jobs:
           if ($boxes.Count -lt 1) { throw "the layout dump is empty" }
           Write-Output "x64 app started, loaded pangeacore.dll and laid out $($boxes.Count) elements"
 
+      # The upgrade every existing user makes, run for real on this runner: the
+      # released Electron 0.8.2 installer, then this build's x64 installer over
+      # it, both silent. Nothing of Electron may be left, the one Apps &
+      # features entry shows the new version, the PangeaDaemon service runs the
+      # new daemon, the installed app starts and lays out a screen, and the
+      # uninstaller then removes the app, the service and the registry keys.
+      - name: Upgrade over the Electron install (x64)
+        shell: pwsh
+        timeout-minutes: 30
+        env:
+          # Downloads the Electron installer from the v0.8.2 release.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/ci/windows-upgrade-test.ps1 -Installer dist\bin\windows\installer\x64\PangeaVPN-Setup-*-x64.exe -StagedDir dist\windows\x64\app
+
       - name: Upload Windows NSIS installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -280,6 +294,146 @@ jobs:
         with:
           name: pangeavpn-mac-installers
           path: dist/bin/mac/installer/**/*.pkg
+          if-no-files-found: error
+          retention-days: 14
+
+  # The GTK 4 / libadwaita app over the Go core, packaged as a .deb and an
+  # AppImage by scripts/package-linux.mjs. gotk4 calls GTK 4.22 and libadwaita
+  # 1.9, which the runner images lack, so the job runs in the Ubuntu 26.04
+  # container build-desktop-linux-native.yml uses, and follows its steps.
+  #
+  # The packages are workflow artifacts only: the release job below does not
+  # download them and SHA256SUMS.txt does not list them. Releases have never
+  # carried Linux builds, and neither package installs the daemon's systemd
+  # service (scripts/install-linux.sh does).
+  build-linux:
+    name: Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    needs: test
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    container:
+      image: ubuntu:26.04
+    env:
+      PACKAGE_ARCH: ${{ matrix.arch }}
+      DEBIAN_FRONTEND: noninteractive
+      LANG: C.UTF-8
+      # The checkout belongs to another user than the container's root, so git
+      # will not read it for the VCS stamp; every go build goes without it.
+      GOFLAGS: -buildvcs=false
+      # The smoke run under Xvfb: X11, the cairo renderer, no a11y bus.
+      GDK_BACKEND: x11
+      GSK_RENDERER: cairo
+      NO_AT_BRIDGE: '1'
+      GTK_A11Y: none
+    steps:
+      - name: Install GTK, libadwaita and the packaging tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git tar xz-utils gcc libc6-dev \
+            libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config \
+            xvfb xauth dbus dbus-x11 fonts-dejavu-core fontconfig \
+            dpkg-dev file desktop-file-utils
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Toolkit
+        run: |
+          . /etc/os-release && echo "$PRETTY_NAME"
+          pkg-config --modversion gtk4 gtk4-x11 libadwaita-1 gobject-introspection-1.0
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop-linux/go.mod
+          cache: true
+          cache-dependency-path: |
+            apps/desktop-linux/go.sum
+            daemon/go.sum
+
+      # Node only runs the build and packaging scripts, which use no npm packages.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      # The release version, as the Windows and macOS installers take it.
+      - name: Read the version
+        run: echo "VERSION=$(node -p 'require("./apps/desktop/package.json").version')" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        working-directory: apps/desktop-linux
+        run: |
+          go build -trimpath -buildvcs=false -ldflags "-X main.version=${VERSION}" -o pangeavpn .
+          ls -la pangeavpn
+          ldd pangeavpn | grep -E 'gtk|adwaita|X11' || true
+
+      # Starts, draws the sign-in preview on the mock bridge (no daemon) and
+      # is stopped by the timeout: 124. Anything else means it did not stay up.
+      - name: Smoke run
+        working-directory: apps/desktop-linux
+        shell: bash
+        run: |
+          code=0
+          xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" timeout -s INT 8 ./pangeavpn --ui-preview=auth=0 || code=$?
+          echo "exit $code (124 means the timeout stopped it)"
+          test "$code" -eq 124
+
+      - name: Build the daemon
+        run: node scripts/build-daemon.mjs
+
+      - name: Package the deb and AppImage
+        run: |
+          node --test scripts/package-linux.test.mjs
+          node scripts/package-linux.mjs --app apps/desktop-linux/pangeavpn --daemon daemon/bin/daemon \
+            --version "$VERSION" --arch "$PACKAGE_ARCH" --out dist/linux
+          ls -la dist/linux
+
+      - name: Check the deb
+        run: |
+          deb=$(ls dist/linux/*.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          # Every Depends resolves on this release (nothing is installed).
+          apt-get install --simulate "./$deb" > /tmp/simulate.txt
+          tail -n 5 /tmp/simulate.txt
+          # The maintainer scripts, on a throwaway container: install, check
+          # the link and the entry, remove, purge.
+          dpkg --force-depends -i "$deb"
+          test "$(readlink -f /usr/bin/pangeavpn)" = /opt/PangeaVPN/pangeavpn
+          test -x /opt/PangeaVPN/resources/daemon/daemon
+          grep '^Exec=/opt/PangeaVPN/pangeavpn' /usr/share/applications/pangeavpn.desktop
+          desktop-file-validate /usr/share/applications/pangeavpn.desktop || true
+          ldd /opt/PangeaVPN/pangeavpn | grep -E 'not found' && exit 1 || true
+          dpkg -r pangeavpn
+          test ! -e /usr/bin/pangeavpn
+          dpkg --purge pangeavpn
+
+      - name: Check the AppImage
+        run: |
+          img=$(ls "$PWD"/dist/linux/*.AppImage)
+          file "$img"
+          # Lists the image without FUSE: the runtime extracts it.
+          cd "$(mktemp -d)" && "$img" --appimage-extract > /dev/null
+          ls -la squashfs-root squashfs-root/resources/daemon squashfs-root/resources/build
+          test -x squashfs-root/AppRun && test -x squashfs-root/pangeavpn
+
+      - name: Upload the deb and AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pangeavpn-linux-packages-${{ matrix.arch }}
+          path: |
+            dist/linux/*.deb
+            dist/linux/*.AppImage
           if-no-files-found: error
           retention-days: 14
 
