@@ -237,7 +237,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="c:NavItem">
-                    <Border x:Name="Bg" Background="Transparent" CornerRadius="9" Padding="10,7">
+                    <Border x:Name="Bg" Background="{ThemeResource BgElevatedClear}" CornerRadius="9" Padding="10,7">
                         <Border.BackgroundTransition>
                             <BrushTransition Duration="0:0:0.14" />
                         </Border.BackgroundTransition>
@@ -277,7 +277,7 @@
 
     <!-- .settings-action: padding 6px 10px, radius 8px, 0.78rem/600; hover bg-elevated. -->
     <Style x:Key="SettingsActionButton" TargetType="Button">
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{ThemeResource BgElevatedClear}" />
         <Setter Property="Foreground" Value="{ThemeResource TextPrimary}" />
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="CornerRadius" Value="8" />
@@ -459,7 +459,7 @@
     <Style x:Key="SubpaneBackButton" TargetType="Button">
         <Setter Property="Width" Value="26" />
         <Setter Property="Height" Value="26" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{ThemeResource BgElevatedClear}" />
         <Setter Property="Foreground" Value="{ThemeResource TextMuted}" />
         <Setter Property="CornerRadius" Value="13" />
         <Setter Property="Template">
@@ -987,7 +987,7 @@
 
     <!-- .menu-item: padding 8px 12px, radius 6px, 0.85rem; hover btn-ghost-bg over 0.1s. -->
     <Style x:Key="MenuItemButton" TargetType="Button">
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{ThemeResource BtnGhostBgClear}" />
         <Setter Property="Foreground" Value="{ThemeResource TextPrimary}" />
         <Setter Property="Padding" Value="12,8" />
         <Setter Property="CornerRadius" Value="6" />

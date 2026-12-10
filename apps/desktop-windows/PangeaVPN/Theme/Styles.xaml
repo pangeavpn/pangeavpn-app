@@ -130,7 +130,7 @@
         <Setter Property="Width" Value="30" />
         <Setter Property="Height" Value="30" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{ThemeResource BgElevatedClear}" />
         <Setter Property="Foreground" Value="{ThemeResource TextMuted}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="CornerRadius" Value="15" />
@@ -184,7 +184,7 @@
     <Style x:Key="MultihopToggle" TargetType="ToggleButton">
         <Setter Property="Height" Value="30" />
         <Setter Property="Padding" Value="10,0" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{ThemeResource BgElevatedClear}" />
         <Setter Property="Foreground" Value="{ThemeResource TextSecondary}" />
         <Setter Property="BorderBrush" Value="{ThemeResource Border}" />
         <Setter Property="BorderThickness" Value="1" />
