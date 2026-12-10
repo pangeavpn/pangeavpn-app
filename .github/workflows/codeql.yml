@@ -55,7 +55,8 @@ jobs:
             build-mode: none
             runs-on: ubuntu-latest
 
-          # Electron main + renderer + shared-types.
+          # apps/desktop (the Electron reference app the native apps are
+          # compared with; it no longer ships), shared-types and the build scripts.
           - language: javascript-typescript
             build-mode: none
             runs-on: ubuntu-latest

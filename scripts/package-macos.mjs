@@ -1,11 +1,11 @@
 // Builds the native macOS installers: PangeaVPN-<version>-<arch>.pkg, the
 // SwiftUI/AppKit app (apps/desktop-macos) over the Go core, in place of
-// electron-builder's pkg (scripts/build-bin/mac.mjs).
+// electron-builder's pkg (the removed scripts/build-bin/mac.mjs, "mac.mjs" below).
 //
 //   node scripts/package-macos.mjs [--arch arm64|x64|arm64,x64]
 //
 // Per arch it builds the daemon (with_utls, plus naive_cgo when it resolves,
-// as mac.mjs does), builds the app with xcodebuild against the universal
+// as mac.mjs did), builds the app with xcodebuild against the universal
 // libpangeacore.a (scripts/build-core.mjs, once), stages it with the daemon,
 // signs it inside-out, builds the pkg with pkgbuild + productbuild the way
 // electron-builder's PkgTarget did, notarizes it when the API key is set, and
