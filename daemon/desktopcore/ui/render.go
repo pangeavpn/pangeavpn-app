@@ -31,6 +31,7 @@ var transportLabels = map[string]string{
 	"hysteria2":   "QUIC",
 	"anytls":      "Padded",
 	"tuic":        "HTTP/3",
+	"wss":         "WebSocket",
 	"cdn":         "CDN",
 	"cdnws":       "CDN Sealed",
 	"snowflake":   "Snowflake",
@@ -94,6 +95,9 @@ type stateF struct {
 	// the poll: "no internet" while it lasts, Connected/Disconnected once it lands.
 	offlineResolutionPending bool
 
+	// "" is null: syncInspectedNotice only ever compares it with a non-empty issuer.
+	inspectNoticeShownFor string
+
 	currentAccent      string
 	currentRegionStyle string
 
@@ -123,6 +127,7 @@ func (p *Presenter) moduleF() {
 	p.connectOpSawTransition = false
 	p.connectedSince = nil
 	p.offlineResolutionPending = false
+	p.inspectNoticeShownFor = ""
 	p.currentAccent = view.ResolveAccent(nil)
 	p.currentRegionStyle = view.ResolveRegionStyle(nil)
 	p.clearActiveConnectionMessages = nil
@@ -440,6 +445,11 @@ func (p *Presenter) renderStatus(status *StatusResponse) {
 	// A post-quantum keyed tunnel looks like any other; the chip is its only tell.
 	p.heroPq.SetHidden(!(connected && isTrue(wg.PostQuantum)))
 	p.heroSplit.SetHidden(!view.SplitChipVisible(connected, status.Raw))
+	issuer := ""
+	if connected {
+		issuer = interceptorOf(status)
+	}
+	p.syncInspectedNotice(issuer, connected)
 	p.syncSplitStatus(status)
 	p.renderSessionClock()
 
@@ -470,6 +480,38 @@ func (p *Presenter) renderStatus(status *StatusResponse) {
 	p.refreshEntrySlot()
 	p.updateControlStates()
 	p.updateBusyIndicator()
+}
+
+// interceptorOf: the issuer a TLS-inspecting filter signed the active route's
+// certificate with, if any: only wss and the CDN routes accept one.
+func interceptorOf(status *StatusResponse) string {
+	switch status.ActiveTransport {
+	case "wss":
+		return status.WSS.Interceptor
+	case "cdn":
+		return status.CDN.Interceptor
+	case "cdnws":
+		return status.CDNWS.Interceptor
+	default:
+		return ""
+	}
+}
+
+// syncInspectedNotice: a filter the user trusts may carry the tunnel, but never
+// silently: a chip while it does, and a toast the first time each session.
+func (p *Presenter) syncInspectedNotice(issuer string, connected bool) {
+	p.heroInspect.SetHidden(issuer == "")
+	if issuer != "" {
+		note := p.t("hero.inspected", "issuer", issuer)
+		p.heroInspect.SetTitle(note)
+		p.heroInspect.SetAttribute("aria-label", note)
+		if p.inspectNoticeShownFor != issuer {
+			p.inspectNoticeShownFor = issuer
+			p.showToast(p.t("connect.inspected", "issuer", issuer), 12000, "notice")
+		}
+	} else if !connected {
+		p.inspectNoticeShownFor = ""
+	}
 }
 
 func (p *Presenter) renderLogs(entries []LogEntry) {
@@ -760,16 +802,21 @@ func (p *Presenter) startConnectionProgressMessages() func() {
 	return cleanup
 }
 
-func (p *Presenter) showToast(message string, durationMs float64, success bool) {
+// showToast. tone: false for an error, true for a success, "notice" for
+// something the user should know.
+func (p *Presenter) showToast(message string, durationMs float64, tone any) {
 	container := p.byID("toastContainer")
 	if container == nil {
 		return
 	}
 
 	toast := p.create("div")
-	if success {
+	switch tone {
+	case "notice":
+		toast.SetClassName("toast toast-notice")
+	case true:
 		toast.SetClassName("toast toast-success")
-	} else {
+	default:
 		toast.SetClassName("toast")
 	}
 	toast.SetTextContent(message)
@@ -958,6 +1005,8 @@ func serverSupportsTransport(server *Server, transport string) bool {
 		return server.AnyTLS
 	case "tuic":
 		return server.TUIC
+	case "wss":
+		return server.WSS
 	case "cdn":
 		return server.CDN
 	case "cdnws":

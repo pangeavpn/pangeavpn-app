@@ -14,6 +14,14 @@ type runningBlock struct {
 	Running bool `json:"running"`
 }
 
+// interceptedBlock is the wss, cdn and cdnws blocks as interceptorOf reads
+// them: interceptor names the issuer when a TLS-inspecting filter the user
+// trusts carries the session. A daemon from before wss sends no wss block,
+// and "" is `?.interceptor ?? ""`.
+type interceptedBlock struct {
+	Interceptor string `json:"interceptor"`
+}
+
 type wireguardBlock struct {
 	Running     bool     `json:"running"`
 	BytesIn     *float64 `json:"bytesIn"`
@@ -24,17 +32,20 @@ type wireguardBlock struct {
 // StatusResponse is daemonApi.getStatus()'s reply. Raw keeps the whole
 // object for the helpers that read it loosely (splitStatusOf).
 type StatusResponse struct {
-	State               string         `json:"state"`
-	Detail              string         `json:"detail"`
-	ActiveTransport     string         `json:"activeTransport"`
-	ConnectingTransport string         `json:"connectingTransport"`
-	Cloak               runningBlock   `json:"cloak"`
-	Wireguard           wireguardBlock `json:"wireguard"`
-	KillSwitchActive    *bool          `json:"killSwitchActive"`
-	Reconnecting        *bool          `json:"reconnecting"`
-	Offline             *bool          `json:"offline"`
-	ServerID            string         `json:"serverId"`
-	Raw                 any            `json:"-"`
+	State               string           `json:"state"`
+	Detail              string           `json:"detail"`
+	ActiveTransport     string           `json:"activeTransport"`
+	ConnectingTransport string           `json:"connectingTransport"`
+	Cloak               runningBlock     `json:"cloak"`
+	WSS                 interceptedBlock `json:"wss"`
+	CDN                 interceptedBlock `json:"cdn"`
+	CDNWS               interceptedBlock `json:"cdnws"`
+	Wireguard           wireguardBlock   `json:"wireguard"`
+	KillSwitchActive    *bool            `json:"killSwitchActive"`
+	Reconnecting        *bool            `json:"reconnecting"`
+	Offline             *bool            `json:"offline"`
+	ServerID            string           `json:"serverId"`
+	Raw                 any              `json:"-"`
 }
 
 func (s *StatusResponse) UnmarshalJSON(data []byte) error {
@@ -94,6 +105,7 @@ type Server struct {
 	Shadowsocks bool            `json:"shadowsocks"`
 	AnyTLS      bool            `json:"anytls"`
 	TUIC        bool            `json:"tuic"`
+	WSS         bool            `json:"wss"`
 	CDN         bool            `json:"cdn"`
 	CDNWS       bool            `json:"cdnws"`
 	Snowflake   bool            `json:"snowflake"`

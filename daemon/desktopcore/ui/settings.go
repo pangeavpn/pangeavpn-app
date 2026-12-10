@@ -39,6 +39,7 @@ var transportDescriptions = map[string]string{
 	"shadowsocks": "settings.transport.shadowsocks.desc",
 	"anytls":      "settings.transport.anytls.desc",
 	"tuic":        "settings.transport.tuic.desc",
+	"wss":         "settings.transport.wss.desc",
 	"cdn":         "settings.transport.cdn.desc",
 	"cdnws":       "settings.transport.cdnws.desc",
 	"wireguard":   "settings.transport.wireguard.desc",
