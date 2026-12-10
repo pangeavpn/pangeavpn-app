@@ -8,8 +8,25 @@ name: Build macOS native shell
 # installs it over the released Electron app, and launches what it installed.
 
 on:
+  # Path-filtered, on what ships: a pull request to master and master itself.
+  # (While the shells lived on feat/native-desktop this ran on pushes there,
+  # and would have stopped running the day that branch merged.)
   push:
-    branches: [feat/native-desktop]
+    branches: [master]
+    paths:
+      - 'apps/desktop-macos/**'
+      - 'apps/desktop/src/renderer/**'
+      - 'apps/desktop/build/**'
+      - 'daemon/**'
+      - 'apps/desktop/package.json'
+      - 'scripts/build-core.mjs'
+      - 'scripts/package-macos.mjs'
+      - 'scripts/verify-macos-package.mjs'
+      - 'scripts/lib/**'
+      - 'scripts/parity/**'
+      - '.github/workflows/build-desktop-macos-native.yml'
+  pull_request:
+    branches: [master]
     paths:
       - 'apps/desktop-macos/**'
       - 'apps/desktop/src/renderer/**'

@@ -12,9 +12,24 @@ name: Build Desktop Linux (native)
 # both sides draw with the same fontconfig.
 
 on:
+  # Path-filtered, on what ships: a pull request to master and master itself.
+  # (While the shells lived on feat/native-desktop this ran on pushes there,
+  # and would have stopped running the day that branch merged.)
   push:
-    branches:
-      - feat/native-desktop
+    branches: [master]
+    paths:
+      - 'apps/desktop-linux/**'
+      - 'daemon/**'
+      - 'apps/desktop/src/renderer/**'
+      - 'apps/desktop/scripts/preview/**'
+      - 'scripts/parity/**'
+      - 'scripts/package-linux*'
+      - 'scripts/lib/pinned-download.mjs'
+      - 'scripts/build-daemon.mjs'
+      - 'apps/desktop/build/PangeaVPN*.png'
+      - '.github/workflows/build-desktop-linux-native.yml'
+  pull_request:
+    branches: [master]
     paths:
       - 'apps/desktop-linux/**'
       - 'daemon/**'
