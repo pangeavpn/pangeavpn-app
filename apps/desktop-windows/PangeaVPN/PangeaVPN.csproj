@@ -22,6 +22,16 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!-- The app's version is the desktop package's, as Electron's app.getVersion()
+       was, in every build: scripts/package-windows.mjs passes it; a build from
+       the IDE or `dotnet build` reads it here. App.AppVersion() hands it to the
+       core, which shows it and decides updates by it. -->
+  <PropertyGroup Condition="'$(InformationalVersion)' == ''">
+    <PangeaPackageJson>$(MSBuildThisFileDirectory)..\..\desktop\package.json</PangeaPackageJson>
+    <InformationalVersion Condition="Exists('$(PangeaPackageJson)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(PangeaPackageJson)')), '"version"\s*:\s*"([^"]+)"').Groups[1].Value)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
