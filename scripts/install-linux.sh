@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# Builds PangeaVPN from this checkout and installs it: the GTK 4 app
+# (apps/desktop-linux) in /opt/PangeaVPN, the daemon as a systemd service,
+# and the desktop entry.
+#
+# The app is installed as a plain binary in the layout the .deb uses
+# (scripts/package-linux.mjs): /opt/PangeaVPN/pangeavpn with its tray icons
+# in resources/build beside it. Not as a package, because the .deb needs
+# dpkg and this script also serves dnf and pacman systems, and not as an
+# AppImage, which would add a download and a FUSE dependency for nothing.
+# An Electron AppImage that an earlier version of this script put in the
+# same directory is removed, and the entries that started it are repointed.
 set -euo pipefail
 
 RED='\033[0;31m'
@@ -19,10 +30,10 @@ if [ "$RUNTIME_USER" = "root" ]; then
   RUNTIME_USER=""
 fi
 
-# Builds must never run as root: npm would leave root-owned node_modules/,
+# Builds must never run as root: they would leave root-owned daemon/bin/,
 # dist/, and .cache/ behind, breaking later unprivileged builds with EACCES.
 if [ "$(id -u)" -eq 0 ] && [ -n "$RUNTIME_USER" ]; then
-  # -H so npm's cache and config resolve under the user's home, not /root's.
+  # -H so Go's and Node's caches and config resolve under the user's home, not /root's.
   run_as_user() { sudo -u "$RUNTIME_USER" -H --preserve-env=PATH -- "$@"; }
 else
   run_as_user() { "$@"; }
@@ -36,6 +47,9 @@ if [ "$(id -u)" -ne 0 ] && id -nG 2>/dev/null | tr ' ' '\n' | grep -qx pangeavpn
 fi
 
 INSTALL_DIR="/opt/PangeaVPN"
+APP_BIN="$INSTALL_DIR/pangeavpn"
+# The Electron build an earlier version of this script installed.
+OLD_APPIMAGE="$INSTALL_DIR/PangeaVPN.AppImage"
 DAEMON_BIN="/usr/local/bin/pangea-daemon"
 DESKTOP_FILE="/usr/share/applications/pangeavpn.desktop"
 ICON_DIR="/usr/share/icons/hicolor/256x256/apps"
@@ -62,7 +76,47 @@ install_pkg() {
   esac
 }
 
+# --- Check GTK and libadwaita ---
+# The app's bindings (gotk4) are generated from GTK 4.22 and libadwaita 1.9
+# and call their functions unconditionally, so older libraries fail in the
+# middle of a long cgo build, or at load time. Checked with pkg-config, which
+# knows the versions once the development packages are installed.
+GTK_MIN="4.22"
+ADW_MIN="1.9"
+TOOLKIT_NEEDS="PangeaVPN needs GTK >= $GTK_MIN and libadwaita >= $ADW_MIN (Ubuntu 26.04, Fedora 44, or a distribution as new)."
+
+# check_toolkit early: stop if a library that is already installed is too old.
+# check_toolkit:       also stop if anything the build needs is missing.
+check_toolkit() {
+  local mode="${1:-}" gtk="" adw="" mod
+  if ! command -v pkg-config &>/dev/null; then
+    [ "$mode" = "early" ] && return 0
+    fail "pkg-config not found. Install it with the GTK 4 and libadwaita development packages. $TOOLKIT_NEEDS"
+  fi
+  gtk="$(pkg-config --modversion gtk4 2>/dev/null || true)"
+  adw="$(pkg-config --modversion libadwaita-1 2>/dev/null || true)"
+  if [ -n "$gtk" ] && ! pkg-config --atleast-version="$GTK_MIN" gtk4; then
+    fail "$TOOLKIT_NEEDS This system has GTK $gtk."
+  fi
+  if [ -n "$adw" ] && ! pkg-config --atleast-version="$ADW_MIN" libadwaita-1; then
+    fail "$TOOLKIT_NEEDS This system has libadwaita $adw."
+  fi
+  [ "$mode" = "early" ] && return 0
+  if [ -z "$gtk" ] || [ -z "$adw" ]; then
+    fail "The GTK 4 and libadwaita development files were not found by pkg-config (gtk4, libadwaita-1). $TOOLKIT_NEEDS"
+  fi
+  for mod in gtk4-x11 x11 gobject-introspection-1.0; do
+    if ! pkg-config --exists "$mod"; then
+      fail "pkg-config cannot find $mod, which the app's build needs. Install its development package."
+    fi
+  done
+  info "Found GTK $gtk and libadwaita $adw"
+}
+
+check_toolkit early
+
 # --- Check Node.js ---
+# Node only runs the daemon's build script; no npm packages are installed.
 info "Checking Node.js..."
 if command -v node &>/dev/null; then
   info "Found Node.js $(node -v)"
@@ -70,29 +124,31 @@ else
   fail "Node.js not found. Install Node.js 18+ from https://nodejs.org or your package manager."
 fi
 
-if ! command -v npm &>/dev/null; then
-  fail "npm not found. It should come with Node.js — check your installation."
-fi
-
 # --- Check Go ---
 info "Checking Go..."
+GO_WANTED="$(awk '$1 == "go" { print $2; exit }' "$REPO_ROOT/apps/desktop-linux/go.mod")"
 if command -v go &>/dev/null; then
   info "Found $(go version | awk '{print $3}')"
 elif [ -x /usr/local/go/bin/go ]; then
   export PATH="$PATH:/usr/local/go/bin"
   info "Found Go at /usr/local/go/bin/go"
 else
-  fail "Go not found. Install Go 1.22+ from https://go.dev/dl/"
+  fail "Go not found. Install Go $GO_WANTED or later from https://go.dev/dl/"
 fi
 
 # --- Install system dependencies ---
+# What the daemon uses at run time (ip, wg), then what the app is built with:
+# a C compiler, pkg-config, and the GTK 4, libadwaita and GObject
+# introspection development files, which bring the run-time libraries.
 info "Installing system dependencies..."
 case "$PM" in
-  apt)    install_pkg iproute2 wireguard-tools libfuse2 ;;
-  dnf)    install_pkg iproute wireguard-tools fuse-libs ;;
-  pacman) install_pkg iproute2 wireguard-tools fuse2 ;;
-  *)      warn "Unknown package manager — make sure iproute2, wireguard-tools, and libfuse2 are installed." ;;
+  apt)    install_pkg iproute2 wireguard-tools gcc libc6-dev pkg-config libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev ;;
+  dnf)    install_pkg iproute wireguard-tools gcc pkgconf-pkg-config gtk4-devel libadwaita-devel gobject-introspection-devel libX11-devel ;;
+  pacman) install_pkg iproute2 wireguard-tools gcc pkgconf gtk4 libadwaita gobject-introspection libx11 ;;
+  *)      warn "Unknown package manager — make sure iproute2, wireguard-tools, a C compiler, pkg-config, and the GTK 4, libadwaita and GObject introspection development files are installed." ;;
 esac
+
+check_toolkit
 
 # --- Build ---
 cd "$REPO_ROOT"
@@ -104,30 +160,41 @@ if [ -n "$RUNTIME_USER" ] && [ -n "$(find "$REPO_ROOT" -user root -print -quit 2
   sudo chown -R "$RUNTIME_USER:" "$REPO_ROOT"
 fi
 
-info "Installing npm dependencies..."
-run_as_user npm install
+# The release version, stamped into the app as its own.
+VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+if [ -z "$VERSION" ] || [ "$VERSION" = "undefined" ]; then
+  fail "Could not read the version from apps/desktop/package.json."
+fi
 
-info "Building project..."
-run_as_user npm run build
+info "Building the daemon..."
+run_as_user node scripts/build-daemon.mjs
+
+# The same build as .github/workflows/build-desktop-linux-native.yml, with the
+# module and build caches the daemon's build script keeps in .cache/.
+info "Building PangeaVPN $VERSION (the GTK bindings take several minutes to compile the first time)..."
+APP_SRC="$REPO_ROOT/dist/linux/pangeavpn"
+run_as_user mkdir -p "$REPO_ROOT/dist/linux" "$REPO_ROOT/.cache/go-mod" "$REPO_ROOT/.cache/go-build"
+(
+  cd "$REPO_ROOT/apps/desktop-linux"
+  run_as_user env GOMODCACHE="$REPO_ROOT/.cache/go-mod" GOCACHE="$REPO_ROOT/.cache/go-build" \
+    go build -trimpath -buildvcs=false -ldflags "-X main.version=$VERSION" -o "$APP_SRC" .
+)
+if [ ! -x "$APP_SRC" ]; then
+  fail "App binary not found at $APP_SRC — build may have failed."
+fi
 
 # --- Install app ---
 info "Installing PangeaVPN to $INSTALL_DIR..."
-sudo mkdir -p "$INSTALL_DIR"
+sudo mkdir -p "$INSTALL_DIR/resources/build"
 
-# Build the AppImage
-info "Packaging AppImage..."
-run_as_user npm exec --workspace @pangeavpn/desktop electron-builder -- \
-  --projectDir . --linux AppImage --"$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')" \
-  --publish never --config.electronVersion="$(node -p "require('./node_modules/electron/package.json').version")"
-
-APPIMAGE=$(find "$REPO_ROOT/dist/installers" -name '*.AppImage' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
-if [ -z "$APPIMAGE" ]; then
-  fail "AppImage not found after build."
+if command -v dpkg-query &>/dev/null && dpkg-query -W -f='${Status}' pangeavpn 2>/dev/null | grep -q "install ok installed"; then
+  warn "The pangeavpn package is installed too. This replaces its app binary in $INSTALL_DIR with the one built here; a later upgrade of the package puts its own back."
 fi
 
 # --- Quit a running app so we can safely replace the binary ---
-# A running AppImage stays open for execution, so `cp` onto it fails EBUSY.
-APP_MATCH="$INSTALL_DIR/PangeaVPN.AppImage|mount_.*/pangeavpn"
+# Either the app this script installs or the Electron AppImage it used to,
+# which ran from a squashfs mount under /tmp.
+APP_MATCH="$APP_BIN|$OLD_APPIMAGE|mount_.*/pangeavpn"
 if pgrep -f "$APP_MATCH" >/dev/null 2>&1; then
   warn "PangeaVPN is currently running — closing it to install the update. If you're connected, the VPN will disconnect."
   pkill -TERM -f "$APP_MATCH" 2>/dev/null || true
@@ -137,9 +204,37 @@ fi
 
 # Install atomically: write alongside the target, then rename into place —
 # rename(2) succeeds even if a process reopens the old inode right after pkill.
-APPIMAGE_TMP="$INSTALL_DIR/.PangeaVPN.AppImage.new"
-sudo install -m 755 "$APPIMAGE" "$APPIMAGE_TMP"
-sudo mv -f "$APPIMAGE_TMP" "$INSTALL_DIR/PangeaVPN.AppImage"
+APP_BIN_TMP="$INSTALL_DIR/.pangeavpn.new"
+sudo install -m 755 "$APP_SRC" "$APP_BIN_TMP"
+sudo mv -f "$APP_BIN_TMP" "$APP_BIN"
+
+# The tray and notification icons, where the app looks for them: resources/build
+# beside its executable (RESOURCE_ICONS in scripts/package-linux.mjs).
+for icon in PangeaVPN_linux.png PangeaVPN_connected_linux.png PangeaVPN.png PangeaVPN_connected.png; do
+  sudo install -m 644 "$REPO_ROOT/apps/desktop/build/$icon" "$INSTALL_DIR/resources/build/$icon"
+done
+
+# --- Replace an Electron install made by an earlier version of this script ---
+if [ -e "$OLD_APPIMAGE" ] || [ -e "$INSTALL_DIR/.PangeaVPN.AppImage.new" ]; then
+  info "Removing the Electron AppImage this replaces..."
+  sudo rm -f "$OLD_APPIMAGE" "$INSTALL_DIR/.PangeaVPN.AppImage.new"
+fi
+
+# "Launch at login" is an XDG autostart entry the app writes with its own
+# path, which for the AppImage was the file just removed. The app rewrites
+# the entry each time it starts (mainproc's applyLoginItem), but a login
+# would not start it until then, so the installing user's entry is repointed
+# here. It is edited as that user, so it stays theirs.
+if [ -n "$RUNTIME_USER" ]; then
+  # shellcheck disable=SC2016
+  run_as_user sh -c '
+    entry="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/pangeavpn.desktop"
+    if [ -f "$entry" ] && grep -q "^Exec=\"\{0,1\}$1" "$entry"; then
+      sed -i "s|^Exec=\"\{0,1\}$1\"\{0,1\}|Exec=$2|" "$entry"
+      echo "    repointed $entry"
+    fi
+  ' sh "$OLD_APPIMAGE" "$APP_BIN" || warn "Could not update the launch-at-login entry; turn the setting off and on in PangeaVPN to rewrite it."
+fi
 
 # --- Install daemon ---
 info "Installing daemon..."
@@ -236,21 +331,24 @@ if [ -f "$ICON_SRC" ]; then
   sudo cp "$ICON_SRC" "$ICON_DIR/pangeavpn.png"
 fi
 
+# The entry the .deb installs (desktopEntry in scripts/package-linux.mjs).
+# StartupWMClass is the GTK app's WM_CLASS, its program name.
 sudo tee "$DESKTOP_FILE" > /dev/null <<EOF
 [Desktop Entry]
 Name=PangeaVPN
-Comment=Secure VPN client
-Exec=$INSTALL_DIR/PangeaVPN.AppImage --no-sandbox
-Icon=pangeavpn
+Exec=$APP_BIN %U
+Terminal=false
 Type=Application
+Icon=pangeavpn
+StartupWMClass=pangeavpn
+Comment=Secure VPN client
 Categories=Network;
-StartupWMClass=PangeaVPN
 EOF
 
 sudo chmod 644 "$DESKTOP_FILE"
 
 info "PangeaVPN installed successfully!"
-info "Launch from your application menu or run: $INSTALL_DIR/PangeaVPN.AppImage"
+info "Launch from your application menu or run: $APP_BIN"
 if [ "$GROUP_ADDED_NOW" -eq 1 ] || { [ "$(id -u)" -ne 0 ] && [ "$SESSION_HAS_GROUP" -eq 0 ]; }; then
   echo
   warn "=============================================================="
