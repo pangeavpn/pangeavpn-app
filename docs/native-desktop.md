@@ -143,24 +143,43 @@ Installers:
 
 - **Windows:** native NSIS that upgrades over the Electron install
   (`npm run package:windows`). The release workflow (build-desktop.yml)
-  builds it; it has not been run on a dev machine.
+  builds it. It has been installed by hand over the Electron install on a
+  dev machine (ARM64).
 - **macOS:** the pkg without electron-builder (`npm run package:macos`, see
   [Packaging](#packaging)). The release workflow builds it; CI installs an
   ad-hoc build over Electron 0.8.2 and launches it. The Developer ID and
   notarization path has not run yet.
 - **Linux:** `scripts/package-linux.mjs` (.deb and AppImage), built and
-  installed in CI. The release workflow has no Linux job, as before.
+  installed in CI. The release workflow's `build-linux` job builds both for
+  amd64 and arm64 with the release version and keeps them as workflow
+  artifacts; releases do not carry them, as before. That job has not run
+  yet (its arm64 leg uses a GitHub arm runner with the same container).
+  `scripts/install-linux.sh` builds and installs the GTK app in place of
+  the Electron AppImage; it has not been run on a Linux machine yet.
 
 Linux's logic is in GTK-free packages tested on any OS; the GTK code is only
 type-checked off Linux (`go run ./tools/cgocheck ./...`) and is built,
 smoke-run and compared by its workflow. `internal/flow` restates each
 class's layout and `internal/stylesheet/*.css` its look.
 
+### Electron: what is removed and what is left
+
+- Removed: everything that built or shipped the Electron app. That is
+  `scripts/build-bin/` and the `build-bin*` npm scripts, the desktop
+  package's `pack` script and electron-builder config, the
+  `electron-builder`, `electron-updater` and `app-builder-bin`
+  dependencies, `scripts/verify-windows-installer.mjs`, and the Electron
+  AppImage build in `scripts/install-linux.sh`.
+- Left: `apps/desktop` itself. It is still the reference the parity oracle
+  renders and the home of the tests `npm test` and `test:conformance` run.
+  `electron` stays a devDependency for its types and for `npm run dev`,
+  which runs the reference app. Icons, installer art and the macOS pkg
+  scripts in `apps/desktop/build` are read by the native packaging.
+  Nothing that ships is built from the TypeScript.
+
 ### Not started
 
-- Removing Electron from the repository. `apps/desktop` is still the
-  reference the parity oracle renders and the home of the tests
-  `test:conformance` runs; nothing that ships is built from it.
+- Removing `apps/desktop` from the repository (see Open decisions).
 
 ## Building
 
@@ -198,12 +217,15 @@ updater and an existing install see no difference.
   libadwaita 1.9 instead of Electron's libraries, and an AppImage that does
   not bundle GTK. CI builds both, installs and removes the .deb in its
   container. Neither installs the daemon's systemd service, which
-  scripts/install-linux.sh still sets up, as with Electron.
+  scripts/install-linux.sh still sets up, as with Electron. That script
+  builds the GTK app and installs it as a plain binary in the .deb's
+  layout (/opt/PangeaVPN/pangeavpn, resources/build), and needs GTK 4.22
+  and libadwaita 1.9, which it checks with pkg-config before building.
 
 ### macOS pkg
 
-`scripts/package-macos.mjs [--arch arm64|x64]` replaces `build-bin:mac`
-(scripts/build-bin/mac.mjs + electron-builder). Per arch:
+`scripts/package-macos.mjs [--arch arm64|x64]` replaced `build-bin:mac`
+(scripts/build-bin/mac.mjs + electron-builder, both removed). Per arch:
 
 | electron-builder / mac.mjs | package-macos.mjs |
 | --- | --- |
@@ -253,10 +275,12 @@ that the installed app runs `--host-selftest`.
   stays on the Electron app, and the updater offers the same release again.
   Either keep 12 (drop `@Observable` on the Mac), or have the hub stop
   offering native releases to macOS 12/13 before the first one ships.
-- Electron's removal: whether `apps/desktop` stays as the reference and
-  test suite (Node stays a build dependency: the oracle, conformance, the
-  i18n and vector exports, the packaging scripts), or the tests are moved
-  to Go and Node goes too.
+- What is left of Electron: its build and packaging path is gone, and
+  `apps/desktop` stays for now as the reference and test suite, with
+  `electron` as a devDependency (Node stays a build dependency: the
+  oracle, conformance, the i18n and vector exports, the packaging
+  scripts). Still open: whether the tests are moved to Go so that
+  `apps/desktop` and Node can go too.
 - macOS preview runs log font metrics, the text measuring card
   (`--ink-grid`) and where the settings views land (`parityFrame`). They
   cost nothing outside a preview; keep them until parity is signed off, or

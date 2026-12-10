@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" role="img" aria-labelledby="title desc">
 <title id="title">PangeaVPN architecture</title>
-<desc id="desc">On the device, a sandboxed renderer talks to the Electron main process over IPC. The main process talks to the Pangea hub through a sealed envelope and to the privileged Go daemon over Bearer-authenticated HTTP on 127.0.0.1:8787. The daemon runs WireGuard in-process and wraps it in an obfuscation transport that reaches a VPN node.</desc>
+<desc id="desc">On the device, the native app draws the interface and calls the Go core it links in-process. The core talks to the Pangea hub through a sealed envelope and to the privileged Go daemon over Bearer-authenticated HTTP on 127.0.0.1:8787. The daemon runs WireGuard in-process and wraps it in an obfuscation transport that reaches a VPN node.</desc>
 <style>
   .panel { fill: #161412; stroke: #2a2624; }
   .card { fill: #1f1c1a; stroke: #36312d; stroke-width: 1.2; }
@@ -40,8 +40,8 @@
 <rect class="region" x="24" y="24" width="640" height="512" rx="16"/>
 <text class="cap" x="44" y="52">YOUR DEVICE</text>
 <rect class="card" x="56" y="76" width="240" height="76" rx="14"/>
-<text class="t" x="176.0" y="107" text-anchor="middle">Renderer</text>
-<text class="s" x="176.0" y="128" text-anchor="middle">sandboxed, no Node access</text>
+<text class="t" x="176.0" y="107" text-anchor="middle">Native app</text>
+<text class="s" x="176.0" y="128" text-anchor="middle">WinUI 3, SwiftUI or GTK 4</text>
 <rect class="card" x="56" y="232" width="240" height="76" rx="14"/>
 <text class="t" x="176.0" y="263" text-anchor="middle">Your apps</text>
 <text class="s" x="176.0" y="284" text-anchor="middle">all OS traffic</text>
@@ -50,8 +50,8 @@
 <text class="ss" x="176.0" y="456" text-anchor="middle">in-process Go library</text>
 <text class="ss" x="176.0" y="474" text-anchor="middle">ML-KEM-768 pre-shared key</text>
 <rect class="card" x="392" y="76" width="240" height="76" rx="14"/>
-<text class="t" x="512.0" y="107" text-anchor="middle">Electron main</text>
-<text class="s" x="512.0" y="128" text-anchor="middle">hub client, credentials, tray</text>
+<text class="t" x="512.0" y="107" text-anchor="middle">Go core</text>
+<text class="s" x="512.0" y="128" text-anchor="middle">hub client, credentials, UI logic</text>
 <rect class="card" x="392" y="232" width="240" height="76" rx="14"/>
 <text class="t" x="512.0" y="263" text-anchor="middle">Go daemon</text>
 <text class="s" x="512.0" y="284" text-anchor="middle">privileged, owns the tunnel</text>
@@ -66,7 +66,7 @@
 <text class="t" x="828.0" y="445" text-anchor="middle">VPN node</text>
 <text class="s" x="828.0" y="466" text-anchor="middle">egress to the internet</text>
 <path class="line" d="M300,114 H388" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text class="lbl" x="344" y="104" text-anchor="middle" style="font-size:12.5px">IPC</text>
+<text class="lbl" x="344" y="104" text-anchor="middle" style="font-size:12.5px">in-process</text>
 <path class="line" d="M512,156 V228" marker-end="url(#arr)"/>
 <text class="lbl" x="524" y="187" style="font-size:12.5px">Bearer-auth HTTP</text>
 <text class="cap" x="524" y="205" style="letter-spacing:0.4px">127.0.0.1:8787</text>
