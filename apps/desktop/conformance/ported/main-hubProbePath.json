@@ -1,0 +1,11 @@
+{
+  "module": "src/main/hubProbePath.ts",
+  "adapter": "adapters/main/hubProbePath.ts",
+  "go": "daemon/desktopcore/api/path.go",
+  "goMethods": [
+    "describeHubProbePath"
+  ],
+  "tests": [
+    "src/main/hubProbePath.test.ts"
+  ]
+}

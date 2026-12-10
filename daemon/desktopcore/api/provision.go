@@ -263,7 +263,7 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 	}
 	wireguardEndpoint, hasWireguardEndpoint := profile.DirectWireGuardEndpoint(toPlain(get(reg, "serverEndpoint")), wgHop, nodeIP)
 
-	var anytls, tuic, cdn, cdnws any = clientkit.Undefined, clientkit.Undefined, clientkit.Undefined, clientkit.Undefined
+	var anytls, tuic, cdn, cdnws, wss any = clientkit.Undefined, clientkit.Undefined, clientkit.Undefined, clientkit.Undefined, clientkit.Undefined
 	if raw := get(server, "anytls"); truthy(raw) {
 		var info profile.AnyTLSServerInfo
 		decodeLoose(raw, &info)
@@ -281,6 +281,9 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 		if block, ok := profile.BuildCDNWSProfile(info); ok {
 			cdnws = toOrdered(block)
 		}
+	}
+	if block, ok := profile.BuildWSSProfile(opt(server, "wss")); ok {
+		wss = toOrdered(block)
 	}
 	// Never under a hop: the node relays only to its own WireGuard, so it
 	// would egress at the entry.
@@ -319,6 +322,8 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 		opt(shadowsocks, "remoteIp"),
 		opt(anytls, "remoteHost"),
 		opt(tuic, "remoteHost"),
+		// Unlike the CDN pair, wss dials the node itself.
+		opt(wss, "remoteHost"),
 	}
 	// Every address its lanes may use, or the lanes taking the ones left out
 	// would be blocked by the killswitch.
@@ -431,6 +436,9 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 	}
 	if truthy(tectonic) {
 		out.set("tectonic", tectonic)
+	}
+	if truthy(wss) {
+		out.set("wss", wss)
 	}
 	if truthy(cdn) {
 		out.set("cdn", cdn)

@@ -478,6 +478,32 @@ export const scenarios = [
     ]
   },
   {
+    // The direct WebSocket block: carried when the hub's block is usable, left out when it
+    // is not (a hostname to dial, an address for a name), and its dial address excluded.
+    ...base,
+    name: "provision: the direct WebSocket block, usable and not",
+    rules: [
+      probeOK("https", CACHED_IP),
+      { kind: "https", target: CACHED_IP, route: "/api/client/regions", reply: { status: 200, body: [
+        { ...plainServer, id: "ws-ok-1", wss: { remoteHost: " 198.51.100.20 ", remotePort: 8443, serverName: "ws.node.example", path: "/secret", uuid: "wu", userAgent: " Mozilla/5.0 ", altServerNames: ["alt.node.example"] } },
+        { ...plainServer, id: "ws-min-1", wss: { remoteHost: "2001:db8::20", serverName: "ws6.node.example", uuid: "wu6", userAgent: "   " } },
+        { ...plainServer, id: "ws-name-1", wss: { remoteHost: "ws.node.example", serverName: "ws.node.example", uuid: "wu" } },
+        { ...plainServer, id: "ws-ip-1", wss: { remoteHost: "198.51.100.21", serverName: "198.51.100.21", uuid: "wu" } },
+        { ...plainServer, id: "ws-nouuid-1", wss: { remoteHost: "198.51.100.22", serverName: "ws.node.example", uuid: "  " } }
+      ] } },
+      register()
+    ],
+    steps: [
+      ...signedIn,
+      ["getServers"],
+      ["provision", "ws-ok-1", null],
+      ["provision", "ws-min-1", null],
+      ["provision", "ws-name-1", null],
+      ["provision", "ws-ip-1", null],
+      ["provision", "ws-nouuid-1", null]
+    ]
+  },
+  {
     ...base,
     name: "provision: an unanswered register is asked again; a cancel unwinds",
     rules: [

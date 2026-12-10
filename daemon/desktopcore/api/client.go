@@ -112,8 +112,11 @@ type Options struct {
 	GenerateKeyPair func() (privateKey, publicKey string, err error)
 }
 
+// activeProxy is the daemon proxy carrying our traffic, the node it runs
+// through and how to stop it.
 type activeProxy struct {
 	method   hub.HubMethod
+	node     string
 	endpoint HubProxyEndpoint
 	stop     func(ctx context.Context) error
 }
