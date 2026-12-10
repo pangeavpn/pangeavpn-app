@@ -62,6 +62,7 @@ func IsCachedServer(value any) bool {
 		isOptionalBlock(field(s, "shadowsocks")) &&
 		isOptionalBlock(field(s, "anytls")) &&
 		isOptionalBlock(field(s, "tuic")) &&
+		isOptionalBlock(field(s, "wss")) &&
 		isOptionalBlock(field(s, "cdn")) &&
 		isOptionalBlock(field(s, "snowflake"))
 }
