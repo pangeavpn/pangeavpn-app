@@ -30,6 +30,7 @@ const HTML_ICONS = [
   "expiredMark",
   "postQuantum",
   "split",
+  "inspect",
   "regionMore",
   "multihop",
   "serverRotate",
