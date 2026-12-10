@@ -106,9 +106,9 @@ What is measured, against the renderer in headless Chrome at 640x440
 
 | | where it runs | boxes | pixels |
 | --- | --- | --- | --- |
-| Windows (WinUI 3) | a Windows machine with its display on: `scripts/parity/windows-parity.sh`, 21 previews | every mapped box within half a pixel, but for two text widths WinUI reports narrower (the sign-in subtitle, the expired kicker) | 0.7-8.5%, on a display at 150%: the screenshot is scaled to 96 DPI, which alone moves that many |
-| macOS (SwiftUI) | CI: build-desktop-macos-native.yml, 22 previews | none: the app has no box dump (in a preview, views tagged `parityFrame` log where they landed) | 0.8-3.1%; the logs panel 5.1% |
-| Linux (GTK 4) | CI: build-desktop-linux-native.yml, 21 previews | within 1px on screen; further down a scrolled pane the difference adds up (below) | 0.8-4.9% |
+| Windows (WinUI 3) | a Windows machine with its display on: `scripts/parity/windows-parity.sh`, 22 previews | every mapped box within half a pixel, but for two text widths WinUI reports narrower (the sign-in subtitle, the expired kicker) | 0.7-8.5%, on a display at 150%: the screenshot is scaled to 96 DPI, which alone moves that many |
+| macOS (SwiftUI) | CI: build-desktop-macos-native.yml, 23 previews | none: the app has no box dump (in a preview, views tagged `parityFrame` log where they landed) | 0.8-3.1%; the logs panel 5.1% |
+| Linux (GTK 4) | CI: build-desktop-linux-native.yml, 22 previews | within 1px on screen; further down a scrolled pane the difference adds up (below) | 0.8-4.9% |
 
 What the remaining difference is, where it is known:
 

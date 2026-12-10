@@ -70,6 +70,7 @@ jobs:
         auth=0
         theme=light
         state=CONNECTED&theme=light
+        state=CONNECTED&inspect=1
         state=CONNECTED&click=menuBtn
         state=CONNECTED&click=menuBtn,menuSettingsBtn
         state=CONNECTED&click=serverPickerBtn
