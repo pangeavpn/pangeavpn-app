@@ -1,9 +1,16 @@
 # Binaries and packaging
 
-PangeaVPN ships a TypeScript Electron app together with a native Go daemon. On
-Windows the installer also carries WireGuard runtime DLLs for the matching
-architecture. macOS and Linux embed the daemon with no separate tunnel
-executables.
+PangeaVPN ships a native app for each platform together with a native Go daemon.
+The app is a thin shell (WinUI 3 on Windows, SwiftUI/AppKit on macOS, GTK 4 on
+Linux) over one Go core. On Windows the installer also carries WireGuard runtime
+DLLs for the matching architecture. macOS and Linux embed the daemon with no
+separate tunnel executables.
+
+No Electron, Chromium or Node file is in any package. Node only runs the build
+and packaging scripts. Each installer keeps the names, identifiers, install
+locations and service steps of the Electron installer it replaced, so it
+upgrades an Electron install in place. [Native desktop apps](native-desktop.md)
+has that comparison in detail.
 
 > [!IMPORTANT]
 > Every platform build is host-native. Build Windows on Windows, macOS on macOS
@@ -21,81 +28,107 @@ executables.
 
 | Platform | Command | Architectures | Installers | Managed service |
 | --- | --- | --- | --- | --- |
-| Windows | `npm run build-bin:windows` | x64, arm64 | NSIS `.exe` | Installed automatically as `PangeaDaemon` |
-| macOS | `npm run build-bin:mac` | x64, arm64 | `.pkg` | Installed and started by the `.pkg` |
-| Linux | `npm run build-bin:linux` | x64, arm64 | AppImage and `.deb` | Neither package installs it; `install-linux.sh` creates the systemd service |
+| Windows | `npm run package:windows` | x64, arm64 | NSIS `.exe` | Installed automatically as `PangeaDaemon` |
+| macOS | `npm run package:macos` | arm64, x64 | `.pkg` | Installed and started by the `.pkg` |
+| Linux | `node scripts/package-linux.mjs` | the build machine's (amd64 or arm64) | `.deb` and AppImage | Neither package installs it; `install-linux.sh` creates the systemd service |
 
-By default the packaging scripts build both architectures, stage standalone
-daemon artifacts, and write a SHA-256 manifest to `dist/bin/<platform>/`.
+The Windows and macOS scripts build both architectures by default, stage
+standalone daemon artifacts, and write a SHA-256 manifest to
+`dist/bin/<platform>/`. The Linux script packages an app and a daemon that are
+already built.
 
 ## Prerequisites
 
 ### All platforms
 
-- Node.js 24, the version CI uses.
-- Go 1.25 or newer, as [`daemon/go.mod`](../daemon/go.mod) requires.
-- The npm workspace dependencies, installed from the repository root with
-  `npm ci`.
-- Network access for npm packages, Go modules, Electron downloads and, if you
-  want NaiveProxy, its native artifacts.
+- Node.js 24, the version CI uses. The packaging scripts use no npm packages,
+  so `npm ci` is only needed for the tests and the Electron reference app.
+- The Go version [`daemon/go.mod`](../daemon/go.mod) names.
+- Network access for Go modules, the pinned build tools the scripts download
+  (NSIS on Windows, appimagetool on Linux) and, if you want NaiveProxy, its
+  native artifacts.
 - The platform's standard compiler and packaging tools.
 
-You don't need a separate `npm run build` first. The platform scripts install
-the desktop workspace's dev dependencies and rebuild the shared types and the
-desktop app before they package anything.
+You don't need a separate `npm run build` first. Each packaging script builds
+the daemon and the app itself, except on Linux, where you pass it the two
+binaries.
 
 ### Windows
 
+- The .NET SDK that
+  [`PangeaVPN.csproj`](../apps/desktop-windows/PangeaVPN/PangeaVPN.csproj)
+  targets (.NET 10). The app is published self-contained, with the Windows App
+  SDK runtime inside.
+- A mingw C compiler for each target architecture, because the Go core is a cgo
+  DLL (`pangeacore.dll`). The script takes `CC_AMD64` / `CC_ARM64`, or finds
+  `x86_64-w64-mingw32-clang` / `aarch64-w64-mingw32-clang` (or `-gcc`) on
+  `PATH`. CI uses llvm-mingw, which has both.
 - `goversioninfo` 1.7.0:
 
   ```powershell
   go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0
   ```
 
-- `wireguard.dll` and `wintun.dll` for each target architecture.
+- `wireguard.dll` and `wintun.dll` for each target architecture. They are in the
+  repository.
+- 7-Zip, which the script uses to unpack NSIS and to read back the installer it
+  built.
 - LLVM `clang-cl` and the Visual Studio C++ tools, for a build with NaiveProxy.
-- 7-Zip, but only if you run the separate installer payload verifier.
+
+NSIS itself is not a prerequisite. The script downloads the pinned NSIS 3.04
+bundle and plugins electron-builder used, checks their SHA-256, and keeps them
+under `%LOCALAPPDATA%\pangeavpn-build`. `PANGEA_NSIS_DIR` and
+`PANGEA_NSIS_PLUGINS_DIR` point it at local copies instead.
 
 ### macOS
 
-- Xcode Command Line Tools, including `clang`, `codesign` and `iconutil`.
+- Xcode (`xcodebuild`, `codesign`, `pkgbuild`, `productbuild`, `notarytool`).
+- XcodeGen (`brew install xcodegen`): the Xcode project is generated from
+  [`project.yml`](../apps/desktop-macos/project.yml).
 - The NaiveProxy native archive for each architecture you build, if you need
   NaiveProxy.
 
 ### Linux
 
-- The usual electron-builder Linux toolchain.
-- `dpkg`/`fakeroot` or equivalent tools to build the `.deb`.
+- A C compiler, pkg-config and the development packages of **GTK 4.22 and
+  libadwaita 1.9 or newer**, plus GObject introspection's. The app's bindings
+  (gotk4) are generated from those versions and call their functions
+  unconditionally, so the app needs them at run time too. Ubuntu 26.04 and
+  Fedora 44 ship them. On Ubuntu:
+  `libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config gcc libc6-dev`.
+- `dpkg-deb` to build the `.deb`, and `dpkg-shlibdeps` (`dpkg-dev`) so its
+  `Depends` lists the libraries the binaries link.
 - Runtime networking tools. The `.deb` declares `iproute2`, `wireguard-tools`
-  and `policykit-1`, and the kill switch also expects nftables or the iptables
-  fallback.
+  and `polkitd | policykit-1`, and the kill switch also expects nftables or the
+  iptables fallback.
 
 ## Packaging pipeline
 
 ```mermaid
 flowchart LR
-    Types[Build shared types] --> Desktop[Compile Electron app]
-    Desktop --> Daemon[Build Go daemon<br/>for target architecture]
-    Daemon --> Stage[Stage daemon and<br/>platform resources]
-    Stage --> Builder[electron-builder]
-    Builder --> Installers[Installer artifacts]
-    Installers --> Collect[Collect standalone files]
-    Collect --> Manifest[Write SHA-256 manifest]
+    Daemon[Build Go daemon<br/>for target architecture] --> Core[Build Go core<br/>pangeacore.dll / libpangeacore.a]
+    Core --> App[Build native app]
+    App --> Stage[Stage app, daemon and<br/>platform resources]
+    Stage --> Pack[makensis / pkgbuild + productbuild /<br/>dpkg-deb + appimagetool]
+    Pack --> Verify[Verify the package]
+    Verify --> Manifest[Copy standalone files and<br/>write SHA-256 manifest]
 ```
+
+On Linux the app imports the core as a Go package, so there is no separate core
+build, and no manifest is written.
 
 | Entry point | What it does |
 | --- | --- |
 | [`scripts/build-daemon.mjs`](../scripts/build-daemon.mjs) | Builds one daemon for the requested `GOOS` and `GOARCH` |
-| [`scripts/build-bin/windows.mjs`](../scripts/build-bin/windows.mjs) | Builds and packages Windows x64 and arm64, one after the other |
-| [`scripts/build-bin/mac.mjs`](../scripts/build-bin/mac.mjs) | Builds and packages macOS arm64 and x64 one after the other, notarizing each `.pkg` when signing is configured |
-| [`scripts/build-bin/linux.mjs`](../scripts/build-bin/linux.mjs) | Builds the AppImage and `.deb` for x64 and arm64 |
-| [`apps/desktop/package.json`](../apps/desktop/package.json) | electron-builder resources, targets, names and installer options |
+| [`scripts/build-core.mjs`](../scripts/build-core.mjs) | Builds the Go core's C ABI: `pangeacore.dll` for Windows, a universal `libpangeacore.a` for macOS |
+| [`scripts/package-windows.mjs`](../scripts/package-windows.mjs) | Builds, stages, packs and verifies Windows x64 and arm64, one after the other |
+| [`scripts/package-macos.mjs`](../scripts/package-macos.mjs) | Builds, signs, packs and verifies macOS arm64 and x64 one after the other, notarizing each `.pkg` when signing is configured |
+| [`scripts/package-linux.mjs`](../scripts/package-linux.mjs) | Packs a built app and daemon as a `.deb` and an AppImage |
+| [`scripts/verify-windows-package.mjs`](../scripts/verify-windows-package.mjs), [`scripts/verify-macos-package.mjs`](../scripts/verify-macos-package.mjs) | The checks the packaging scripts run on what they built, which can also be run on their own |
 
-electron-builder bundles the Electron runtime named by `electronVersion`, not
-the installed `electron` package. The platform scripts and `install-linux.sh`
-read that version from the installed package. The package's own build config
-still has to name it, and `verify-pack-resources.mjs` fails the build when it
-drifts, so bump `build.electronVersion` along with the `electron` dependency.
+The version in every package comes from
+[`apps/desktop/package.json`](../apps/desktop/package.json), which has to match
+the root `package.json` (the Windows daemon build fails when they differ).
 
 ## Daemon build
 
@@ -130,21 +163,29 @@ without it naive would dial its server through the TUN it is establishing.
 
 ## Runtime resources
 
-In a packaged app, Electron finds the bundled daemon relative to
-`process.resourcesPath`:
+A packaged app finds its bundled daemon and its icons in a `resources`
+directory: beside the executable on Windows and Linux, and
+`PangeaVPN.app/Contents/Resources` on macOS. This is the layout the Electron
+app had, kept so that an upgraded install and the installers' service steps
+find the same paths:
 
 ```text
 resources/daemon/PangeaDaemon.exe   # Windows
 resources/daemon/daemon             # macOS and Linux
+resources/build/                    # tray and notification icons
 ```
 
 The lookup is in
-[`apps/desktop/src/main/resourcePaths.ts`](../apps/desktop/src/main/resourcePaths.ts).
+[`daemon/desktopcore/platform/resources.go`](../daemon/desktopcore/platform/resources.go).
 
 There's no separate `wg`, `wg-quick`, `wireguard-go`, Cloak or NaiveProxy
 executable in the bundle, since those engines all run in-process. The daemon
 still uses standard OS tools for service management, routes, DNS and the
 firewall.
+
+Icons, installer artwork and the macOS package scripts are still kept in
+[`apps/desktop/build`](../apps/desktop/build), where the Electron build had
+them. The native packaging scripts read them from there.
 
 ### Windows binary inputs
 
@@ -168,7 +209,7 @@ daemon/bin/wireguard.dll
 daemon/bin/wintun.dll
 ```
 
-electron-builder then puts that staged set under `resources/daemon/`.
+`package-windows.mjs` then puts that staged set under `resources/daemon/`.
 
 > [!NOTE]
 > The repository also carries `apps/desktop/resources/bin/win/wintun.dll`, which
@@ -180,23 +221,34 @@ electron-builder then puts that staged set under `resources/daemon/`.
 ### Build
 
 ```powershell
-npm run build-bin:windows          # x64 and arm64
-npm run build-bin:windows:x64      # x64 only
+npm run package:windows          # x64 and arm64
+npm run package:windows:x64      # x64 only
 ```
 
-To build one architecture directly, or to verify the installers:
+To build one architecture directly, to repack without rebuilding, or to verify
+installers again:
 
 ```powershell
-node scripts/build-bin/windows.mjs --arch arm64
-node scripts/verify-windows-installer.mjs
+node scripts/package-windows.mjs --arch arm64
+node scripts/package-windows.mjs --arch arm64 --skip-build
+node scripts/verify-windows-package.mjs
 ```
 
-The verifier unpacks each NSIS installer and checks that its embedded 7-Zip
-codec didn't silently drop any critical resources.
+For each architecture the script builds the daemon and `pangeacore.dll`,
+publishes the WinUI app self-contained with `dotnet publish`, stages the install
+layout under `dist/windows/<arch>/app`, and compiles
+[`pangeavpn.nsi`](../apps/desktop-windows/installer/pangeavpn.nsi) with plain
+`makensis`.
+
+The verifier runs on the staged layout and again on the finished installer,
+which it lists and partly unpacks with 7-Zip. It fails when something the
+installed app or the service steps need is missing, when a binary is built for
+the wrong architecture, or when any Electron, Chromium or Node file is present.
 
 ### Outputs
 
 ```text
+dist/installers/PangeaVPN-Setup-<version>-<arch>.exe
 dist/bin/windows/
 |-- installer/
 |   |-- x64/PangeaVPN-Setup-<version>-x64.exe
@@ -215,7 +267,7 @@ dist/bin/windows/
 
 The assisted, per-machine NSIS installer:
 
-1. installs the Electron app;
+1. installs the app, replacing an Electron install in the same directory;
 2. stages the daemon and DLLs in `%ProgramData%\PangeaVPN\`;
 3. creates `PangeaDaemon` as an automatic LocalSystem service;
 4. sets it to restart on failure;
@@ -223,14 +275,13 @@ The assisted, per-machine NSIS installer:
 6. starts the service;
 7. optionally adds a desktop shortcut for all users.
 
-The packaged app expects that service to exist. electron-builder's config does
-name a portable target, but the Windows target is NSIS only, and there's no
-packaged fallback that runs the daemon portably.
+The packaged app expects that service to exist. There's no packaged fallback
+that runs the daemon portably.
 
 Uninstalling removes the service binaries and shortcuts. It deliberately leaves
 runtime state (configuration, token and logs) in the support directory. The
-custom service hooks are in
-[`apps/desktop/build/installer.nsh`](../apps/desktop/build/installer.nsh).
+service steps are in
+[`include/pangea.nsh`](../apps/desktop-windows/installer/include/pangea.nsh).
 
 ### Icons and artwork
 
@@ -241,28 +292,36 @@ custom service hooks are in
 | `apps/desktop/build/installerHeader.bmp` | NSIS header artwork |
 | `apps/desktop/build/installerSidebar.bmp` | NSIS install and uninstall sidebar |
 
-The built primary icon is copied into the app resources as
-`build/PangeaVPN.ico` for runtime use.
+The primary icon is copied into the app resources as `build/PangeaVPN.ico` for
+runtime use. The two BMPs are committed; on Windows,
+`node apps/desktop/scripts/build-installer-art.mjs` regenerates them from
+`apps/desktop/build/art-src`.
 
 ## macOS package
 
 ### Build
 
 ```bash
-npm run build-bin:mac                     # arm64 and x64
-npm run build-bin:mac:arm64               # Apple Silicon only
-node scripts/build-bin/mac.mjs --arch x64 # Intel only
+npm run package:macos                       # arm64 and x64
+npm run package:macos:arm64                 # Apple Silicon only
+node scripts/package-macos.mjs --arch x64   # Intel only
 ```
+
+For each architecture the script builds the daemon, builds the app with
+`xcodebuild` against the universal `libpangeacore.a`, stages the daemon at
+`Contents/Resources/daemon/daemon`, signs inside-out, and builds the `.pkg` with
+`pkgbuild` and `productbuild`. [Native desktop apps](native-desktop.md#macos-pkg)
+lists each step beside the electron-builder step it reproduces.
 
 ### Outputs
 
 ```text
+dist/installers/PangeaVPN-<version>-arm64.pkg
+dist/installers/PangeaVPN-<version>.pkg        # x64
 dist/bin/mac/
 |-- installer/
-|   |-- arm64/
-|   |   `-- <installer>.pkg
-|   `-- x64/
-|       `-- <installer>-x64.pkg
+|   |-- arm64/PangeaVPN-<version>-arm64.pkg
+|   `-- x64/PangeaVPN-<version>-x64.pkg
 |-- daemon/
 |   |-- daemon-arm64
 |   `-- daemon-x64
@@ -319,28 +378,36 @@ the hub for newer candidates too.
 
 ### Build
 
+The Linux script does not build anything. Build the app and the daemon, then
+hand both to it:
+
 ```bash
-npm run build-bin:linux
+VERSION=$(node -p 'require("./apps/desktop/package.json").version')
+(cd apps/desktop-linux && go build -trimpath -ldflags "-X main.version=$VERSION" -o pangeavpn .)
+node scripts/build-daemon.mjs
+node scripts/package-linux.mjs --app apps/desktop-linux/pangeavpn --daemon daemon/bin/daemon \
+  --version "$VERSION" --arch amd64
 ```
 
-The Linux script always builds both x64 and arm64. Unlike the Windows and macOS
-scripts, it doesn't support `--arch` or `PANGEA_BUILD_ARCHES` yet.
+`--arch` is `amd64` or `arm64` and must match the binaries; the app is a cgo
+program, so build it on the architecture it is for. `--skip-deb` and
+`--skip-appimage` leave one package out. The script downloads pinned copies of
+appimagetool and the static AppImage runtime into `<out>/.tools` and checks
+their SHA-256.
 
 ### Outputs
 
 ```text
-dist/bin/linux/
-|-- appimage/
-|   |-- x64/<installer>.AppImage
-|   `-- arm64/<installer>.AppImage
-|-- deb/
-|   |-- x64/PangeaVPN_<version>_<arch>.deb
-|   `-- arm64/PangeaVPN_<version>_arm64.deb
-|-- daemon/
-|   |-- daemon-x64
-|   `-- daemon-arm64
-`-- manifest.json
+dist/linux/
+|-- PangeaVPN_<version>_<arch>.deb
+`-- PangeaVPN-<version>.AppImage        # PangeaVPN-<version>-arm64.AppImage on arm64
 ```
+
+The `.deb` keeps the Electron package's name (`pangeavpn`) and its
+`/opt/PangeaVPN` layout, so it upgrades that package in place. It depends on GTK
+4.22 and libadwaita 1.9 in place of Electron's libraries. The AppImage does not
+bundle GTK or libadwaita, so it needs a distribution that ships those versions
+as well.
 
 ### Service installation
 
@@ -351,14 +418,23 @@ creates a systemd unit. For a complete install from source, run:
 ./scripts/install-linux.sh
 ```
 
-That script installs the AppImage under `/opt/PangeaVPN/`, stages the daemon at
-`/usr/local/bin/pangea-daemon` and creates `/etc/pangeavpn/`. It then enables
-`pangea-daemon.service` along with `pangea-killswitch-boot.service`, a oneshot
-that re-applies a held kill switch before `network-pre.target`.
+That script checks for GTK 4.22 and libadwaita 1.9 with pkg-config, builds the
+app and the daemon, and installs the app as a plain binary at
+`/opt/PangeaVPN/pangeavpn` with its icons in `/opt/PangeaVPN/resources/build`,
+the same paths the `.deb` uses. It stages the daemon at
+`/usr/local/bin/pangea-daemon` and creates `/etc/pangeavpn/` and the `pangeavpn`
+group. It then enables `pangea-daemon.service` along with
+`pangea-killswitch-boot.service`, a oneshot that re-applies a held kill switch
+before `network-pre.target`.
 
-Without a managed service, the desktop app can still find or launch its bundled
-daemon, but creating a tunnel still needs root. Recovery may use systemd or
-PolicyKit where they're available.
+Earlier versions of the script installed an Electron AppImage at
+`/opt/PangeaVPN/PangeaVPN.AppImage`. Running the script again removes it,
+rewrites the desktop entry, and repoints the installing user's launch-at-login
+entry at the new binary.
+
+Without a managed service, the desktop app starts its bundled daemon itself, as
+the user it runs as. A working tunnel needs the root service the script
+installs.
 
 ## Architecture selection and environment
 
@@ -366,8 +442,8 @@ Windows and macOS take an architecture filter on the command line or through the
 environment:
 
 ```bash
-node scripts/build-bin/windows.mjs --arch x64
-node scripts/build-bin/mac.mjs --arch arm64
+node scripts/package-windows.mjs --arch x64
+node scripts/package-macos.mjs --arch arm64
 ```
 
 ```text
@@ -381,28 +457,21 @@ PANGEA_BUILD_ARCHES=x64,arm64
 | `PANGEA_NAIVEPROXY_SRC` | Use a different local NaiveProxy source directory |
 | `PANGEA_CLANG_CL` | Use a different path to `clang-cl.exe` on Windows |
 | `PANGEA_BUILD_ARCHES` | Choose the Windows/macOS output architectures |
+| `CC_AMD64`, `CC_ARM64` | The C compiler for the Windows Go core, per architecture |
+| `PANGEA_NSIS_DIR`, `PANGEA_NSIS_PLUGINS_DIR` | Use local copies of NSIS and its plugins on Windows |
+| `PANGEA_WINDOWS_WORK_DIR` | Move the Windows work directory from `dist/windows` |
+| `PANGEA_CORE_PREBUILT=1` | Reuse an existing `libpangeacore.a` on macOS |
+| `MAC_CODESIGN_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | macOS signing and notarization, below |
 | `PANGEA_APP_SUPPORT_DIR` | Move the daemon's runtime state directory |
-| `CSC_IDENTITY_AUTO_DISCOVERY=false` | Turn off macOS signing identity discovery, as release CI does |
 
 The build scripts normally set `GOOS`, `GOARCH`, the CGO variables and the
 NaiveProxy compiler wrapper variables themselves.
 
-## Aggregate command
-
-```bash
-npm run build-bin
-```
-
-This runs the Windows, macOS and Linux builders in turn, records each result in
-`dist/bin/manifest-all.json`, and exits non-zero if any of them fails. Each
-builder insists on its own host OS, though, so on a normal single-OS machine
-this is really a summary entry point. It can't finish all three targets.
-
 ## Manifests and integrity
 
-Each platform manifest records:
+The Windows and macOS manifests record:
 
-- when it was generated and which architectures were selected;
+- when they were generated and which architectures were selected;
 - each artifact's type and filename;
 - its source and output path;
 - its size in bytes;
@@ -416,11 +485,12 @@ Each platform manifest records:
 
 ### macOS signing and notarization
 
-`build-bin:mac` signs with Developer ID when `MAC_CODESIGN_IDENTITY` is set to
-the shared part of the certificate names, `Name (TEAMID)`. The app is signed
-with `Developer ID Application: Name (TEAMID)` under the hardened runtime, and
-the pkg with `Developer ID Installer: Name (TEAMID)`. Both certificates must be
-in a keychain on the search list. Without it, the build is ad-hoc signed.
+`package-macos.mjs` signs with Developer ID when `MAC_CODESIGN_IDENTITY` is set
+to the shared part of the certificate names, `Name (TEAMID)`. The app and the
+daemon inside it are signed with `Developer ID Application: Name (TEAMID)` under
+the hardened runtime, and the pkg with `Developer ID Installer: Name (TEAMID)`.
+Both certificates must be in a keychain on the search list. Without it, the
+build is ad-hoc signed, still with the hardened runtime.
 
 With `APPLE_API_KEY` (path to an App Store Connect `.p8` key), `APPLE_API_KEY_ID`
 and `APPLE_API_ISSUER` also set, each pkg is notarized, stapled and checked
@@ -447,31 +517,43 @@ after the copy.
 
 1. runs the desktop tests, `go vet` and the Go tests on Ubuntu, Windows and
    macOS;
-2. builds and verifies the Windows x64/arm64 NSIS installers;
-3. builds the macOS x64/arm64 `.pkg` installers, Developer ID signed and
+2. builds and verifies the Windows x64/arm64 NSIS installers, and starts the
+   x64 app once;
+3. builds the macOS arm64/x64 `.pkg` installers, Developer ID signed and
    notarized on every event except pull requests;
 4. requires native NaiveProxy support for the Windows and macOS artifacts;
-5. for tagged releases, publishes the Windows `.exe` files, the macOS `.pkg`
+5. builds the Linux `.deb` and AppImage for amd64 and arm64 in an Ubuntu 26.04
+   container, installs and removes the `.deb` there, and uploads both as
+   workflow artifacts;
+6. for tagged releases, publishes the Windows `.exe` files, the macOS `.pkg`
    files and `SHA256SUMS.txt`.
 
-Linux packaging works locally, but the release workflow doesn't build or publish
-it yet. The standalone daemons and the per-platform JSON manifests are also
-local build outputs, not GitHub release assets.
+The Linux packages are not attached to releases and are not in
+`SHA256SUMS.txt`: neither one installs the daemon service. The standalone
+daemons and the per-platform JSON manifests are also build outputs only, not
+GitHub release assets.
+
+Two more workflows build, test and screenshot the Linux and macOS apps when
+their sources change:
+[`build-desktop-linux-native.yml`](../.github/workflows/build-desktop-linux-native.yml)
+and
+[`build-desktop-macos-native.yml`](../.github/workflows/build-desktop-macos-native.yml).
 
 ## Source map
 
 | Concern | Source of truth |
 | --- | --- |
 | Root build commands | [`package.json`](../package.json) |
-| electron-builder configuration | [`apps/desktop/package.json`](../apps/desktop/package.json) |
+| Package version | [`apps/desktop/package.json`](../apps/desktop/package.json) |
 | Host daemon build | [`scripts/build-daemon.mjs`](../scripts/build-daemon.mjs) |
-| Windows artifacts | [`scripts/build-bin/windows.mjs`](../scripts/build-bin/windows.mjs) |
-| macOS artifacts | [`scripts/build-bin/mac.mjs`](../scripts/build-bin/mac.mjs) |
-| Linux artifacts | [`scripts/build-bin/linux.mjs`](../scripts/build-bin/linux.mjs) |
-| Aggregate manifest | [`scripts/build-bin/all.mjs`](../scripts/build-bin/all.mjs) |
+| Go core build | [`scripts/build-core.mjs`](../scripts/build-core.mjs) |
+| Windows artifacts | [`scripts/package-windows.mjs`](../scripts/package-windows.mjs), [`scripts/verify-windows-package.mjs`](../scripts/verify-windows-package.mjs) |
+| macOS artifacts | [`scripts/package-macos.mjs`](../scripts/package-macos.mjs), [`scripts/verify-macos-package.mjs`](../scripts/verify-macos-package.mjs) |
+| Linux artifacts | [`scripts/package-linux.mjs`](../scripts/package-linux.mjs) |
 | NaiveProxy native resolution | [`scripts/lib/naive-cgo.mjs`](../scripts/lib/naive-cgo.mjs) |
-| Windows service installer | [`apps/desktop/build/installer.nsh`](../apps/desktop/build/installer.nsh) |
+| Windows installer and service steps | [`apps/desktop-windows/installer`](../apps/desktop-windows/installer) |
 | macOS package scripts | [`apps/desktop/build/pkg-scripts/`](../apps/desktop/build/pkg-scripts) |
+| macOS entitlements | [`apps/desktop-macos/PangeaVPN.entitlements`](../apps/desktop-macos/PangeaVPN.entitlements) |
 | macOS online installer | [`scripts/install-mac-online.sh`](../scripts/install-mac-online.sh) |
 | Linux complete installer | [`scripts/install-linux.sh`](../scripts/install-linux.sh) |
 | CI and release assets | [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml) |

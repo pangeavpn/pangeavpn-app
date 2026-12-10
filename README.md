@@ -125,9 +125,9 @@ Download from [pangeavpn.org/download](https://pangeavpn.org/download) or the [R
 |---|---|---|
 | Windows 10/11 (x64, arm64) | `Setup.exe` (NSIS) | Installs `PangeaDaemon` as a Windows service, so you aren't prompted every time you connect |
 | macOS (Intel, Apple Silicon) | `.pkg` | Signed and notarized. Installs the app and registers the launchd daemon, so there are no password prompts at runtime |
-| Linux (x64, arm64) | build from source | `./scripts/install-linux.sh` installs the app and a systemd service |
+| Linux (x64, arm64) | build from source | `./scripts/install-linux.sh` builds and installs the app and a systemd service. Needs GTK 4.22 and libadwaita 1.9 or newer |
 
-Release builds cover Windows and macOS. On Linux, `npm run build-bin:linux` also produces an AppImage and a `.deb`, but neither of those sets up the daemon service by itself.
+Releases carry the Windows and macOS installers. The release workflow also builds a Linux `.deb` and an AppImage and keeps them as workflow artifacts, but neither of those sets up the daemon service by itself, so the script below is the supported way to install on Linux.
 
 ### Linux from source
 
@@ -136,6 +136,10 @@ git clone https://github.com/pangeavpn/pangeavpn-app.git
 cd pangeavpn-app
 ./scripts/install-linux.sh
 ```
+
+The Linux app is a GTK 4 and libadwaita program, and it needs **GTK 4.22 and libadwaita 1.9 or newer** both to build and to run. Ubuntu 26.04 and Fedora 44 ship them; older releases do not, and the script stops with a message saying so before it builds anything.
+
+You also need Go and Node.js on `PATH` (Node only runs the build scripts; nothing is installed from npm) and `sudo`. On apt, dnf and pacman systems the script installs the rest itself: a C compiler, pkg-config, the GTK 4, libadwaita and GObject introspection development packages, `iproute2` and `wireguard-tools`. It then builds the app and the daemon, installs the app to `/opt/PangeaVPN`, and sets up `pangea-daemon.service`, the `pangeavpn` group and the desktop entry. Run it again to update. If an earlier version of the script installed the Electron AppImage, this replaces it in place.
 
 ## Verify your download
 
@@ -182,14 +186,16 @@ On a normal connection all four steps finish in well under a second.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg" />
-  <img src="docs/assets/architecture-light.svg" alt="On the device, the sandboxed renderer talks to the Electron main process over IPC, which talks to the Pangea hub through a sealed envelope and to the privileged Go daemon over Bearer-authenticated HTTP on 127.0.0.1:8787. The daemon runs WireGuard in-process inside an obfuscation transport that reaches a VPN node." width="100%" />
+  <img src="docs/assets/architecture-light.svg" alt="On the device, the native app draws the interface and calls the Go core it links in-process. The core talks to the Pangea hub through a sealed envelope and to the privileged Go daemon over Bearer-authenticated HTTP on 127.0.0.1:8787. The daemon runs WireGuard in-process inside an obfuscation transport that reaches a VPN node." width="100%" />
 </picture>
 
-Three components live in one repo:
+The desktop app is a native program on each platform, with no browser engine in it. These are the parts, all in this repo:
 
-- **`apps/desktop`**: Electron and TypeScript, with vanilla HTML/CSS and no framework. The sandbox is on, context isolation is on, and the renderer has no Node access.
+- **`apps/desktop-windows`**, **`apps/desktop-macos`**, **`apps/desktop-linux`**: the three native shells, in WinUI 3 (C#), SwiftUI/AppKit and GTK 4/libadwaita (Go). A shell draws the screens and carries out OS calls (window, tray, notifications). It holds no logic of its own.
+- **`daemon/desktopcore`**: the Go core every shell links in-process. It holds the UI's logic, the hub client, the session and credentials, and drives the daemon. It runs as the user and never touches a network interface.
 - **`daemon`**: a Go HTTP daemon on `127.0.0.1:8787` with token auth, rate limiting, a 1 MB body cap and sanitised errors. It owns the state machine and the in-process WireGuard and transport managers.
-- **`packages/shared-types`**: the Zod schemas shared between Electron and the daemon-facing TypeScript.
+- **`apps/desktop`**: the Electron app the native apps replaced. It no longer ships. It stays as the reference the native screens are measured against, and its TypeScript tests run against the Go core.
+- **`packages/shared-types`**: the Zod schemas the TypeScript in `apps/desktop` uses for the daemon's API.
 
 [docs/architecture.md](docs/architecture.md) goes into the details.
 
@@ -224,15 +230,13 @@ The desktop app never falls back to `/v1/secure`: until the daemon can encapsula
 > [!IMPORTANT]
 > **About `rejectUnauthorized: false`.** Yes, the outer TLS layer skips CA validation, and yes, that's deliberate. On a network where a middlebox already terminates and re-signs TLS, validation either fails outright or passes against the middlebox's own certificate, and neither result tells you anything. The trust anchors are the pinned hub keys. Without the matching private keys an interceptor can't read or forge the inner payload, whatever it does to the outer TLS. Please read [docs/architecture.md](docs/architecture.md) before proposing a change here.
 
-### Electron hardening
+### App hardening
 
-- `sandbox: true` and `contextIsolation: true` on the renderer
-- Strict CSP: `default-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `frame-src 'none'`, `form-action 'none'`
-- The main process blocks navigation, `window.open` and webview tags
-- Permission requests are denied by default, TLS errors are fatal in production, and DevTools are off in packaged builds
-- Electron Fuses: `runAsNode` off, `enableNodeOptionsEnvironmentVariable` off, `enableNodeCliInspectArguments` off, cookie encryption on, `onlyLoadAppFromAsar` on
-- Credentials live in the OS keychain through `safeStorage`
-- The renderer builds its DOM with `createElement` and `textContent`, never `innerHTML` on user-controlled data
+- The apps contain no browser engine, JavaScript runtime or web view. The interface is native controls (WinUI 3, SwiftUI/AppKit, GTK 4), so there is no page to navigate, no content to inject script into, and no web permission to grant
+- The app runs as the ordinary user. Everything privileged is in the daemon, and the app only reaches it through the local API below
+- Links leave the app only through one check: an `http` or `https` URL on `github.com`, `pangeavpn.org` or `pangeavpn.it` (or a subdomain) is handed to the system browser, and anything else is dropped ([`externalurl.go`](daemon/desktopcore/app/externalurl.go))
+- The session, licence key and device identity are stored encrypted with AES-256-GCM, under a random key kept in a file beside them in the user's own data directory (written with mode `0600`). That keeps them from other accounts on the machine. It does not protect them from other programs running as the same user, and the OS keychain is not used ([`securestore.go`](daemon/desktopcore/store/securestore.go))
+- The macOS app and the daemon inside it are signed with the hardened runtime and no entitlements ([`PangeaVPN.entitlements`](apps/desktop-macos/PangeaVPN.entitlements) explains why none is needed)
 
 ### Daemon hardening
 
@@ -249,17 +253,21 @@ Please report security issues privately through [pangeavpn.org/contact](https://
 
 ### Prerequisites
 
-- **Node.js LTS** and npm
-- **Go 1.25+** on `PATH`, or a prebuilt daemon at `daemon/bin/PangeaDaemon.exe` / `daemon/bin/daemon`
-- The platform's installer toolchain: NSIS on Windows, Xcode Command Line Tools on macOS, `dpkg`/`fakeroot` for `.deb`
+- **Go** at the version `daemon/go.mod` names, on `PATH`
+- **Node.js** and npm. Node runs the build and packaging scripts and the TypeScript tests; nothing from npm ends up in the apps
+- The platform's own toolchain:
+  - Windows: the .NET SDK, a mingw C compiler for each target architecture (the Go core is a cgo DLL), `goversioninfo` and 7-Zip. The packaging script downloads NSIS itself
+  - macOS: Xcode and XcodeGen
+  - Linux: a C compiler, pkg-config and the development packages of GTK 4.22 and libadwaita 1.9 or newer, plus `dpkg-dev` to build the `.deb`
 - For NaiveProxy, cgo and a C toolchain. Without the `naive_cgo` build tag it compiles to a stub that reports itself unavailable
 
-### Run in dev
+### Build and run the app
 
-```bash
-npm install
-npm run dev
-```
+Each platform has its own app over the same Go core. [docs/native-desktop.md](docs/native-desktop.md#building) has the build command for each, and the preview option that runs an app on mock data with no daemon or hub.
+
+On Linux, `./scripts/install-linux.sh` builds and installs everything in one step (see [Install](#linux-from-source)).
+
+`npm run dev` still starts the old Electron app with a daemon. It is kept as the reference the native apps are compared with, and is not what ships.
 
 > [!TIP]
 > On Windows the dev script asks for UAC so the daemon can configure the WireGuard adapter.
@@ -268,14 +276,17 @@ npm run dev
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | UI and daemon, rebuilt on change and wired together |
-| `npm run preview` | The UI alone in a browser at `127.0.0.1:5199`, on a fake daemon and hub; query options like `?sub=expired&state=CONNECTED&lang=ru` pick the scenario |
-| `npm run build` | Compile `shared-types`, then the desktop app, then the daemon |
-| `npm test` | TypeScript and Go test suites |
-| `npm run build-bin:windows` | NSIS installer (x64 + arm64) |
-| `npm run build-bin:mac` | `.pkg` for Intel and Apple Silicon |
-| `npm run build-bin:linux` | AppImage and `.deb` (x64 + arm64) |
-| `npm run build-bin` | All three, in sequence |
+| `npm run build` | Compile `shared-types` and build the daemon into `daemon/bin` |
+| `node scripts/build-core.mjs` | Build the Go core for the Windows and macOS apps (`pangeacore.dll`, `libpangeacore.a`). The Linux app imports it as a Go package |
+| `npm run package:windows` | NSIS installers for x64 and arm64 (`package:windows:x64` for one). Run on Windows |
+| `npm run package:macos` | `.pkg` for Apple Silicon and Intel (`package:macos:arm64` for one). Run on a Mac |
+| `node scripts/package-linux.mjs --app <app> --daemon <daemon> --version <v>` | `.deb` and AppImage around a built app and daemon. Run on Linux |
+| `./scripts/install-linux.sh` | Build the Linux app and daemon and install them with the systemd service |
+| `cd daemon && go test ./...` | Go tests: the daemon and the core |
+| `npm test --workspace @pangeavpn/desktop` | The TypeScript tests of the reference app |
+| `npm run test:conformance --workspace @pangeavpn/desktop` | The same TypeScript tests, run against the Go core |
+| `npm run dev` | The Electron reference app and a daemon, rebuilt on change |
+| `npm run preview` | The reference UI alone in a browser at `127.0.0.1:5199`, on a fake daemon and hub; query options like `?sub=expired&state=CONNECTED&lang=ru` pick the scenario |
 
 [docs/binaries-and-packaging.md](docs/binaries-and-packaging.md) has the per-platform details.
 
@@ -283,12 +294,20 @@ npm run dev
 <summary><strong>Project layout</strong></summary>
 
 ```
-apps/desktop/           Electron app (TypeScript, vanilla HTML/CSS)
-  src/main/             Main process: IPC, daemon client, secure channel, auth, updater
-  src/renderer/         UI + i18n locales
+apps/desktop-windows/   Windows app (WinUI 3, C#) and its NSIS installer script
+apps/desktop-macos/     macOS app (SwiftUI/AppKit), an XcodeGen project
+apps/desktop-linux/     Linux app (GTK 4 + libadwaita, Go)
+apps/desktop/           The Electron app these replaced: reference and tests only
+  src/main/             Main process, ported to daemon/desktopcore
+  src/renderer/         UI + i18n locales, the look the native apps are measured against
   src/shared/           IPC channel constants and shared helpers
-daemon/                 Go daemon
+  build/                Icons, installer art and macOS pkg scripts the native installers use
+  conformance/          Runs the TypeScript tests against the Go core
+daemon/                 Go daemon and the apps' Go core
   cmd/daemon/           Entry point + Windows service host
+  cmd/pangeacore/       C ABI over the core, for the Windows and macOS apps
+  desktopcore/          The apps' core: UI logic, hub client, session, daemon client
+  internal/clientkit/   Pure helpers the core shares
   internal/api/         HTTP handlers (rate-limited, sanitised)
   internal/auth/        Token management and request auth
   internal/state/       State machine, config store, log store
@@ -298,7 +317,7 @@ daemon/                 Go daemon
   internal/pq/          ML-KEM-768 key exchange
   internal/wg/          In-process WireGuard manager (build-tagged per OS)
   internal/platform/    Paths, kill switch, routes, WFP
-packages/shared-types/  Zod schemas + TS types shared by both halves
+packages/shared-types/  Zod schemas + TS types apps/desktop uses for the daemon's API
 infra/edge-relay/       Cloudflare Worker that relays the hub envelope
 scripts/                Dev + packaging scripts (Node MJS)
 docs/                   Architecture and packaging deep-dives

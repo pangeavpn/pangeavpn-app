@@ -1,9 +1,18 @@
 # Architecture
 
-PangeaVPN is a desktop VPN client with a sandboxed Electron interface and a
-privileged Go daemon. The Electron app handles the user and the remote control
-plane. The daemon handles everything that touches the network: tunnel setup,
-transport selection, routing, DNS and leak prevention.
+PangeaVPN is a desktop VPN client made of a native app and a privileged Go
+daemon. The app is a thin native shell on each platform (WinUI 3 on Windows,
+SwiftUI/AppKit on macOS, GTK 4 on Linux) over one Go core that it links
+in-process. The app handles the user and the remote control plane. The daemon
+handles everything that touches the network: tunnel setup, transport selection,
+routing, DNS and leak prevention.
+
+The app used to be an Electron program. That program is still in
+[`apps/desktop`](../apps/desktop) as the reference the native screens are
+measured against and the home of the TypeScript tests that run against the Go
+core, but nothing that ships is built from it. Each Go package of the core is a
+port of the TypeScript module it names in its header.
+[Native desktop apps](native-desktop.md) describes the port.
 
 > [!NOTE]
 > This document covers the client repository. The Pangea hub and VPN nodes live
@@ -23,18 +32,25 @@ transport selection, routing, DNS and leak prevention.
 
 | Layer | Location | Responsibility |
 | --- | --- | --- |
-| Renderer | [`apps/desktop/src/renderer`](../apps/desktop/src/renderer) | UI, localization, user intent and connection presentation |
-| Preload bridge | [`apps/desktop/src/main/preload.ts`](../apps/desktop/src/main/preload.ts) | A narrow `contextBridge` API over asynchronous Electron IPC |
-| Electron main | [`apps/desktop/src/main`](../apps/desktop/src/main) | Hub access, credentials, provisioning, daemon client, tray, updater and recovery |
-| Shared TypeScript contracts | [`packages/shared-types`](../packages/shared-types) | Zod schemas and inferred compile-time types for the Electron app |
+| Native shell | [`apps/desktop-windows`](../apps/desktop-windows), [`apps/desktop-macos`](../apps/desktop-macos), [`apps/desktop-linux`](../apps/desktop-linux) | Draws the screens the core describes, sends back what the user did, and carries out OS calls: window, tray, notifications, dialogs |
+| UI presenter | [`daemon/desktopcore/ui`](../daemon/desktopcore/ui) | The UI's logic: localization, user intent and connection presentation |
+| Bridge | [`daemon/desktopcore/bridge`](../daemon/desktopcore/bridge) | The named channels between the presenter and the main-process port, with the names and payloads Electron IPC carried |
+| Core | [`daemon/desktopcore`](../daemon/desktopcore) | Hub access, credentials, provisioning, daemon client, updater and recovery |
 | Privileged daemon | [`daemon`](../daemon) | Local API, state machine, transports, WireGuard, routes, DNS and kill switch |
 | Remote services | Pangea infrastructure | Authentication, node discovery, peer provisioning and VPN egress |
 
-The TypeScript schemas aren't shared with Go at compile time, and the daemon
-client doesn't enforce them at runtime either. The Go request structures are in
+The Linux shell imports the core as a Go package. The Windows and macOS shells
+reach it through the C ABI in
+[`daemon/cmd/pangeacore`](../daemon/cmd/pangeacore) (`pangeacore.dll`,
+`libpangeacore.a`): a method name and JSON in, JSON out, and a queue of events
+to pull.
+
+The daemon's request structures are in
 [`daemon/internal/api/server.go`](../daemon/internal/api/server.go), and the
 profile and status structures are in
-[`daemon/internal/state/types.go`](../daemon/internal/state/types.go). If you
+[`daemon/internal/state/types.go`](../daemon/internal/state/types.go). The
+core's client for them is
+[`daemon/desktopcore/daemonclient`](../daemon/desktopcore/daemonclient). If you
 change the local API, update both sides.
 
 ## System overview
@@ -42,7 +58,7 @@ change the local API, update both sides.
 ```mermaid
 flowchart LR
     subgraph Device[User device]
-        Renderer[Sandboxed renderer] <-->|contextBridge + IPC| Main[Electron main process]
+        Shell[Native shell] <-->|in-process calls and events| Main[Go core]
         Main -->|Bearer-authenticated HTTP<br/>127.0.0.1:8787| Daemon[Privileged Go daemon]
         OS[Application traffic and OS networking] --> WG[In-process WireGuard]
         WG --> Transport[In-process transport<br/>REALITY / Cloak / Shadowsocks / Hysteria2 / TUIC / Naive / AnyTLS / CDN VMess / CDN VLESS / Tectonic]
@@ -59,30 +75,32 @@ There are two separate paths:
 
 | Path | Route |
 | --- | --- |
-| Control plane | Renderer → Electron main → the local daemon or the remote hub |
+| Control plane | Native shell → Go core → the local daemon or the remote hub |
 | Data plane | OS traffic → WireGuard → the selected transport → the VPN node |
 
 ## Trust and privilege boundaries
 
-### Renderer
+### Native shell
 
-The renderer runs with `sandbox: true`, `contextIsolation: true` and
-`nodeIntegration: false`, so it can't import Node.js APIs. The main process
-restricts navigation, new windows, webviews and permission requests, and a
-restrictive Content Security Policy covers the page itself.
+The shell is the only part written per platform. It draws native controls from
+the tree the UI presenter describes and reports clicks and text back. There is
+no web view in it, so there is no page to navigate and no script to inject.
 
-The preload script exposes only named operations (status, connect, disconnect,
-authentication, settings, updates and so on). Each call crosses into the main
-process through `ipcRenderer.invoke()`.
+It also carries out the OS calls the core asks for through
+[`host.Host`](../daemon/desktopcore/host/host.go): the window, the tray, menus,
+notifications, dialogs, global shortcuts and opening a URL in the browser. A URL
+only reaches that call after the core has checked it against a short list of
+hosts ([`externalurl.go`](../daemon/desktopcore/app/externalurl.go)).
 
-Relevant code: [`main.ts`](../apps/desktop/src/main/main.ts) ·
-[`preload.ts`](../apps/desktop/src/main/preload.ts) ·
-[`ipc.ts`](../apps/desktop/src/shared/ipc.ts) ·
-[`index.html`](../apps/desktop/src/renderer/index.html)
+The shell and the core are one process running as the user. The boundary
+between them is a code boundary, not a privilege boundary.
 
-### Electron main process
+### Go core
 
-The main process is the unprivileged coordinator. It:
+The core is the unprivileged coordinator. The presenter and the main-process
+port inside it talk over the named channels of
+[`bridge`](../daemon/desktopcore/bridge) (status, connect, disconnect,
+authentication, settings, updates and so on). The main-process port:
 
 - stores and restores hub authentication;
 - encrypts requests to the Pangea hub;
@@ -90,9 +108,13 @@ The main process is the unprivileged coordinator. It:
 - writes the generated profiles to the daemon;
 - handles server fallback and connect cancellation;
 - watches daemon health and attempts recovery in whatever way suits the platform;
-- owns the tray, login item, updater and network-change integrations.
+- decides what the tray, login item, updater and network-change integrations do.
 
 It never configures network interfaces or firewall rules itself.
+
+Relevant code: [`mainproc`](../daemon/desktopcore/mainproc) ·
+[`ui`](../daemon/desktopcore/ui) ·
+[`bridge/channels.go`](../daemon/desktopcore/bridge/channels.go)
 
 ### Go daemon
 
@@ -108,7 +130,7 @@ token on every endpoint except `/ping`.
 
 ## Local daemon API
 
-[`daemonClient.ts`](../apps/desktop/src/main/daemonClient.ts) is the Electron
+[`daemonclient`](../daemon/desktopcore/daemonclient/client.go) is the core's
 client for the HTTP API registered in
 [`daemon/internal/api/server.go`](../daemon/internal/api/server.go) and
 [`post_quantum.go`](../daemon/internal/api/post_quantum.go).
@@ -143,15 +165,15 @@ they cross the API boundary.
 
 ## Remote control plane
 
-The main process sends hub requests through
-[`pangeaApiClient.ts`](../apps/desktop/src/main/pangeaApiClient.ts). Its
+The core sends hub requests through
+[`desktopcore/api`](../daemon/desktopcore/api/client.go). Its
 operations include token login, bootstrap, regions, subscription, device
 registration, device management and peer registration.
 
 ### Secure request envelope
 
 Hub payloads travel in an encrypted envelope built by
-[`secureChannel.ts`](../apps/desktop/src/main/secureChannel.ts). Two versions
+[`securechannel.go`](../daemon/desktopcore/hub/securechannel.go). Two versions
 exist; the desktop app only ever sends v2.
 
 **v2 (`/v2/secure`)**, hybrid classical and post-quantum:
@@ -249,13 +271,13 @@ reach the hub unwinds to the connection the user already had.
 
 ## Connection lifecycle
 
-The Electron app and the daemon keep provisioning and tunnel setup apart on
+The app and the daemon keep provisioning and tunnel setup apart on
 purpose.
 
 ```mermaid
 sequenceDiagram
-    participant UI as Renderer
-    participant Main as Electron main
+    participant UI as Native shell
+    participant Main as Go core
     participant Hub as Pangea hub
     participant D as Go daemon
     participant Node as VPN node
@@ -276,7 +298,7 @@ sequenceDiagram
 
 ### Provisioning and server fallback
 
-For each server candidate, the main process:
+For each server candidate, the core:
 
 1. generates a fresh WireGuard key pair and asks the daemon for a post-quantum
    offer (`/pq/offer`);
@@ -286,11 +308,11 @@ For each server candidate, the main process:
 4. stores the profile through `/config`;
 5. calls `/connect`, or `/switch` when it's replacing an active connection.
 
-If every eligible transport fails in automatic mode, the main process can move
+If every eligible transport fails in automatic mode, the core can move
 on to the next server in its finite fallback plan. Cancellation and terminal
 failures restore the original daemon profile. See
-[`connectAttempt.ts`](../apps/desktop/src/main/connectAttempt.ts) and
-[`serverFallback.ts`](../apps/desktop/src/main/serverFallback.ts).
+[`connectattempt.go`](../daemon/desktopcore/app/connectattempt.go) and
+[`serverfallback.go`](../daemon/desktopcore/app/serverfallback.go).
 
 ### Multihop
 
@@ -303,7 +325,7 @@ hop.
 
 The user can pick the entry by hand. Otherwise the client takes the lightest
 entry-capable server outside the exit's region, breaking ties by hub order. See
-[`multihop.ts`](../apps/desktop/src/shared/multihop.ts).
+[`multihop.go`](../daemon/internal/clientkit/profile/multihop.go).
 
 ### Transport fallback
 
@@ -414,9 +436,10 @@ CDN is also the transport that survives a filter that decrypts HTTPS, as many
 schools and offices run. The filter re-signs the edge's certificate with its own
 CA, which the user's device trusts, but often only for the signed-in user. The
 daemon runs as root or LocalSystem and can't see that user's trust store. So
-before each `/connect` and `/switch`, the app posts every root its OS trusts
-beyond Node's bundled list to `/user-roots`
-([`userTrustedRoots.ts`](../apps/desktop/src/main/userTrustedRoots.ts)). The
+before each `/connect` and `/switch`, the app posts every root the signed-in
+user trusts beyond the machine-wide store to `/user-roots`
+([`usertrustedroots.go`](../daemon/desktopcore/store/usertrustedroots.go);
+Linux has no per-user store, so nothing is sent there). The
 daemon holds them in memory and adds them to the system store for the CDN dial
 only. The OS verifier still runs first. Over `cdn` the filter then sees the VLESS
 credential every client of that node shares, and WireGuard ciphertext it can't
@@ -704,7 +727,7 @@ redialed into a network that hasn't come back yet.
 | macOS install | The `.pkg` installs and starts a root `launchd` service |
 | Linux development | The daemon runs as root, since TUN and network changes need privilege |
 | Linux source install | `scripts/install-linux.sh` installs and enables `pangea-daemon.service` and `pangea-killswitch-boot.service`, which re-applies a held kill switch before `network-pre.target` |
-| Linux AppImage or `.deb` alone | The package contains a daemon but installs no systemd unit. Elevated recovery may use systemd or PolicyKit |
+| Linux AppImage or `.deb` alone | The package contains a daemon but installs no systemd unit. Without the unit the app starts the bundled daemon itself, as the user it runs as, and answers a request to restart the service by pointing at `scripts/install-linux.sh` |
 
 See [Binaries and packaging](binaries-and-packaging.md) for exactly what each
 installer contains and does.
@@ -732,26 +755,33 @@ Depending on the mode, the directory holds:
 | `logs/daemon.log` | Persistent daemon log |
 | `logs/daemon-crash.log` | Crash diagnostics |
 
-The Electron main process stores the hub session, license and device identity,
-normally protected with Electron `safeStorage`. When secure storage isn't
-available it falls back to restrictive file permissions. Auth data stays
-per-user even when daemon state is machine-scoped. `settings.json` follows the
-Electron app-support directory, which can be machine-scoped in managed Windows
-and macOS installs.
+The core stores the hub session, license and device identity in the user's
+state directory, encrypted with AES-256-GCM under a random key it keeps beside
+them in `storage-key.bin` (written with mode `0600`). The OS keychain is not
+used; it is only read, on Windows and Linux, to migrate files an older build
+wrote with Electron's `safeStorage`
+([`securestore.go`](../daemon/desktopcore/store/securestore.go)). File formats
+and locations are the ones the Electron app used, so an existing install's
+files keep working. Auth data stays per-user even when daemon state is
+machine-scoped. `settings.json` follows the app-support directory, which can be
+machine-scoped in managed Windows and macOS installs.
 
 ## Source map
 
 | Concern | Source of truth |
 | --- | --- |
-| Electron startup and IPC handlers | [`apps/desktop/src/main/main.ts`](../apps/desktop/src/main/main.ts) |
-| Preload API | [`apps/desktop/src/main/preload.ts`](../apps/desktop/src/main/preload.ts) |
-| Hub client and profile generation | [`apps/desktop/src/main/pangeaApiClient.ts`](../apps/desktop/src/main/pangeaApiClient.ts) |
-| Hub methods and their order | [`apps/desktop/src/shared/hubMethods.ts`](../apps/desktop/src/shared/hubMethods.ts) |
-| Secure envelope | [`apps/desktop/src/main/secureChannel.ts`](../apps/desktop/src/main/secureChannel.ts) |
-| Dead drop | [`apps/desktop/src/main/deadDrop.ts`](../apps/desktop/src/main/deadDrop.ts), [Dead-drop bootstrap](deaddrop-bootstrap-design.md) |
-| Multihop entry selection | [`apps/desktop/src/shared/multihop.ts`](../apps/desktop/src/shared/multihop.ts) |
-| Daemon process recovery | [`apps/desktop/src/main/daemonProcess.ts`](../apps/desktop/src/main/daemonProcess.ts) |
-| Runtime paths | [`platformPaths.ts`](../apps/desktop/src/main/platformPaths.ts), [`daemon/internal/platform/paths.go`](../daemon/internal/platform/paths.go) |
+| App startup and channel handlers | [`daemon/desktopcore/mainproc`](../daemon/desktopcore/mainproc) |
+| Channels between the UI and the core | [`daemon/desktopcore/bridge/channels.go`](../daemon/desktopcore/bridge/channels.go) |
+| UI logic | [`daemon/desktopcore/ui`](../daemon/desktopcore/ui) |
+| OS calls the shells carry out | [`daemon/desktopcore/host/host.go`](../daemon/desktopcore/host/host.go) |
+| Hub client and profile generation | [`daemon/desktopcore/api`](../daemon/desktopcore/api) |
+| Hub methods and their order | [`daemon/internal/clientkit/hub/methods.go`](../daemon/internal/clientkit/hub/methods.go) |
+| Secure envelope | [`daemon/desktopcore/hub/securechannel.go`](../daemon/desktopcore/hub/securechannel.go) |
+| Dead drop | [`daemon/desktopcore/deaddrop`](../daemon/desktopcore/deaddrop), [Dead-drop bootstrap](deaddrop-bootstrap-design.md) |
+| Multihop entry selection | [`daemon/internal/clientkit/profile/multihop.go`](../daemon/internal/clientkit/profile/multihop.go) |
+| Daemon process recovery | [`daemon/desktopcore/daemonproc`](../daemon/desktopcore/daemonproc) |
+| Runtime paths | [`daemon/desktopcore/platform/paths.go`](../daemon/desktopcore/platform/paths.go), [`daemon/internal/platform/paths.go`](../daemon/internal/platform/paths.go) |
+| The Electron reference and its tests | [`apps/desktop`](../apps/desktop), [Native desktop apps](native-desktop.md) |
 | Daemon HTTP routes | [`daemon/internal/api/server.go`](../daemon/internal/api/server.go) |
 | Connection state machine | [`daemon/internal/api/service.go`](../daemon/internal/api/service.go) |
 | State and profile structures | [`daemon/internal/state/types.go`](../daemon/internal/state/types.go) |
