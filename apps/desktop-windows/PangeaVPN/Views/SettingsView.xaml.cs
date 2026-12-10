@@ -163,7 +163,7 @@ public sealed partial class SettingsView : UserControl
         foreach (var row in Descendants(SettingsPaneContent).OfType<ToggleRow>())
         {
             rows[row.SwitchName] = row;
-            row.Switch.Click += (_, _) => OnToggle(row.SwitchName, row.Switch.IsChecked == true);
+            Watch(row.Switch);
         }
 
         BuildTransportOptions();
@@ -405,7 +405,7 @@ public sealed partial class SettingsView : UserControl
         row.ActualThemeChanged += (_, _) => Paint();
         toggle.Checked += (_, _) => Paint();
         toggle.Unchecked += (_, _) => Paint();
-        toggle.Click += (_, _) => OnToggle(toggle.Name, toggle.IsChecked == true);
+        Watch(toggle);
         // The title is a <label for> the switch.
         title.Tapped += (_, _) =>
         {
@@ -413,7 +413,6 @@ public sealed partial class SettingsView : UserControl
             {
                 toggle.IsChecked = toggle.IsChecked != true;
                 toggle.Focus(FocusState.Pointer);
-                OnToggle(toggle.Name, toggle.IsChecked == true);
             }
         };
         Paint();
@@ -602,6 +601,18 @@ public sealed partial class SettingsView : UserControl
         {
             button.Click += (_, _) => Clicked?.Invoke(button.Name);
         }
+    }
+
+    /// <summary>
+    /// A switch's change event, however it flipped: Click covers a click or
+    /// Space on the switch, but not one on its row or title (the
+    /// &lt;label&gt;, which sets IsChecked) nor UI Automation's toggle.
+    /// Render's own writes are left out by <see cref="rendering"/>.
+    /// </summary>
+    private void Watch(SwitchBox toggle)
+    {
+        toggle.Checked += (_, _) => OnToggle(toggle.Name, true);
+        toggle.Unchecked += (_, _) => OnToggle(toggle.Name, false);
     }
 
     private void OnToggle(string id, bool on)
