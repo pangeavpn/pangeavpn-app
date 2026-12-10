@@ -87,7 +87,10 @@ type Sources struct {
 	// firewall profiles: where a probe reply can vanish outside anything the
 	// daemon itself can log.
 	HostSnapshot func(ctx context.Context) (string, error)
-	Note         *string
+	// NetworkSurvey is the daemon's survey of how this network treats each
+	// name our routes dial.
+	NetworkSurvey func(ctx context.Context) (string, error)
+	Note          *string
 	// NowMs is the report's time in Unix milliseconds; nil means now.
 	NowMs *float64
 }
@@ -246,6 +249,18 @@ func hostSection(ctx context.Context, snapshot func(context.Context) (string, er
 		return newSection(name, fmt.Sprintf("<%s not collected on this platform>", name))
 	}
 	text, err := snapshot(ctx)
+	if err != nil {
+		return newSection(name, fmt.Sprintf("<%s unavailable: %s>", name, RedactDiagnostics(err.Error())))
+	}
+	return newSection(name, RedactDiagnostics(tailText(text, SectionMaxBytes)))
+}
+
+func surveySection(ctx context.Context, survey func(context.Context) (string, error)) Section {
+	name := "survey"
+	if survey == nil {
+		return newSection(name, fmt.Sprintf("<%s not run>", name))
+	}
+	text, err := survey(ctx)
 	if err != nil {
 		return newSection(name, fmt.Sprintf("<%s unavailable: %s>", name, RedactDiagnostics(err.Error())))
 	}
@@ -417,6 +432,7 @@ func CollectDiagnostics(ctx context.Context, sources Sources) (*Payload, error) 
 	sections := []Section{
 		daemonStatusSection(ctx, sources.DaemonStatus),
 		hostSection(ctx, sources.HostSnapshot),
+		surveySection(ctx, sources.NetworkSurvey),
 		daemonRingSection(ctx, sources.DaemonRing),
 		daemonLogSection(ctx, sources),
 		daemonCrashSection(ctx, sources),

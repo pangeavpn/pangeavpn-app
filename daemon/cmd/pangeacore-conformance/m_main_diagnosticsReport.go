@@ -100,6 +100,9 @@ func init() {
 		if a.Has["hostSnapshot"] {
 			src.HostSnapshot = text("hostSnapshot")
 		}
+		if a.Has["networkSurvey"] {
+			src.NetworkSurvey = text("networkSurvey")
+		}
 		if a.Has["daemonStatus"] {
 			src.DaemonStatus = func(ctx context.Context) (any, error) {
 				v, err := r.Call(ctx, "daemonStatus", nil)
