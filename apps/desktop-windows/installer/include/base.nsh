@@ -64,7 +64,7 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
   ${OrIf} ${IsWinME}
   ${OrIf} ${IsWinXP}
   ${OrIf} ${IsWinVista}
-    MessageBox MB_OK "$(win7Required)"
+    MessageBox MB_OK "$(win7Required)" /SD IDOK
     Quit
   ${EndIf}
 
@@ -79,7 +79,7 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
     ${If} ${RunningX64}
       SetRegView 64
     ${Else}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "$(x64WinRequired)"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(x64WinRequired)" /SD IDOK
       Quit
     ${EndIf}
   !endif

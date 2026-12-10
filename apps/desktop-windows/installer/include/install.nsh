@@ -91,7 +91,7 @@ Var rootKey_uninstallResult
   ${elseif} "${ROOT_KEY}" == "HKEY_LOCAL_MACHINE"
     ReadRegStr "${VAR}" HKEY_LOCAL_MACHINE "${SUB_KEY}" "${NAME}"
   ${else}
-    MessageBox MB_OK "Unsupported ${ROOT_KEY}"
+    MessageBox MB_OK "Unsupported ${ROOT_KEY}" /SD IDOK
   ${endif}
 !macroend
 
@@ -103,7 +103,9 @@ Function handleUninstallResult
   Return
 
   ${if} $R0 != 0
-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
+    # /SD: a silent install must fail with its exit code, not wait on a box
+    # nobody can see.
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0" /SD IDOK
     DetailPrint `Uninstall was not successful. Uninstaller error code: $R0.`
     SetErrorLevel 2
     Quit
