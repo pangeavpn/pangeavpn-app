@@ -60,6 +60,12 @@ jobs:
       - name: Test desktop
         run: npm test --workspace @pangeavpn/desktop
 
+      # The same test files again, with each module the native apps ported to
+      # Go swapped for the Go code (apps/desktop/conformance): the port has to
+      # pass the tests the TypeScript it replaces was written against.
+      - name: Test the Go port against the desktop tests
+        run: npm run test:conformance --workspace @pangeavpn/desktop
+
       - name: Vet daemon
         run: go vet ./...
         working-directory: daemon
