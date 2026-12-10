@@ -18,6 +18,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/loop"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/hub"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/profile"
 )
 
 // Everything main.ts reached outside itself comes in through Deps: Electron
@@ -47,6 +48,8 @@ type Daemon interface {
 	GetCrashLog(ctx context.Context, maxBytes *float64) (string, error)
 	GetConfig(ctx context.Context) (json.RawMessage, error)
 	SetConfig(ctx context.Context, profiles json.RawMessage) (daemonclient.OkResponse, error)
+	// Survey asks, from outside any tunnel, how the network treats each name.
+	Survey(ctx context.Context, targets []profile.SurveyTarget) ([]string, error)
 	PermitHosts(ctx context.Context, hosts []string) (daemonclient.OkResponse, error)
 	EngageKillSwitch(ctx context.Context, opts daemonclient.EngageKillSwitchOptions) (daemonclient.OkResponse, error)
 	ClearKillSwitch(ctx context.Context) (daemonclient.OkResponse, error)
@@ -263,6 +266,10 @@ const (
 	LevelLog   LogLevel = "log"
 	LevelWarn  LogLevel = "warn"
 	LevelError LogLevel = "error"
+	// LevelInfo is console.info, which the app's log file sink never
+	// wrapped (logFileSink.ts: log, warn and error): a line at this level
+	// reaches the process's output and nothing else.
+	LevelInfo LogLevel = "info"
 )
 
 // Deps is everything the main process takes from outside.

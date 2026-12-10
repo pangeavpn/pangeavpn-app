@@ -446,9 +446,9 @@ func findCached(servers []*clientkit.OrderedJSObject, id string) any {
 func (m *Main) fingerprintForServer(serverID, entryServerID string) string {
 	servers := m.api.GetCachedServers()
 	exit := findCached(servers, serverID)
-	var server any = withoutEch(exit)
+	var server any = store.FingerprintedServer(exit)
 	if entryServerID != "" {
-		server = obj("exit", withoutEch(exit), "entry", withoutEch(findCached(servers, entryServerID)))
+		server = obj("exit", store.FingerprintedServer(exit), "entry", store.FingerprintedServer(findCached(servers, entryServerID)))
 	}
 	return store.ProfileFingerprint(store.FingerprintInput{
 		WireguardMTU: float64(m.api.GetWireguardMtu()),
@@ -456,34 +456,6 @@ func (m *Main) fingerprintForServer(serverID, entryServerID string) string {
 		HubInTunnel:  m.api.GetHubInTunnel(),
 		Server:       server,
 	})
-}
-
-// The hub rotates ECH keys every few minutes and the edge hands back retry configs, so a rotation needs no new peer.
-func withoutEch(server any) any {
-	o, ok := server.(*clientkit.OrderedJSObject)
-	if !ok {
-		return server
-	}
-	cdn := get(o, "cdn")
-	if !clientkit.JSTruthy(cdn) {
-		return server
-	}
-	out := clientkit.NewOrderedJSObject()
-	for _, k := range o.Keys() {
-		v, _ := o.Get(k)
-		out.Set(k, v)
-	}
-	cdnCopy := clientkit.NewOrderedJSObject()
-	if c, ok := cdn.(*clientkit.OrderedJSObject); ok {
-		for _, k := range c.Keys() {
-			v, _ := c.Get(k)
-			cdnCopy.Set(k, v)
-		}
-	}
-	// {...server.cdn, ech: undefined}: the key stays, JSON.stringify drops it.
-	cdnCopy.Set("ech", clientkit.Undefined)
-	out.Set("cdn", cdnCopy)
-	return out
 }
 
 // The still-fresh peer the hub registered on an earlier run, if any — reusing
@@ -805,6 +777,11 @@ func (m *Main) provisionAcrossServers(serverIDs []string, mode string, entryServ
 			return connectResult{OK: false, Error: "cancelled"}, nil
 		}
 		if errors.Is(err, daemonclient.ErrTransportExhausted) {
+			var surveyed *string
+			if len(serverIDs) > 0 && serverIDs[0] != "" {
+				surveyed = strPtr(store.ProfileIDFor(serverIDs[0], entryServerID))
+			}
+			m.surveyAfterExhaustion(surveyed)
 			return connectResult{OK: false, Error: "all-servers-exhausted"}, nil
 		}
 		// The daemon is holding the session (kill switch armed) and connects

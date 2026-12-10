@@ -87,7 +87,7 @@ func isDockIconAccent(value any) bool {
 // The transports a user may pin; anything else is "auto".
 var pinnableTransports = map[string]bool{
 	"cloak": true, "naive": true, "reality": true, "hysteria2": true, "shadowsocks": true, "tectonic": true,
-	"anytls": true, "tuic": true, "cdn": true, "cdnws": true, "snowflake": true, "wireguard": true,
+	"anytls": true, "tuic": true, "wss": true, "cdn": true, "cdnws": true, "snowflake": true, "wireguard": true,
 }
 
 // browserSignInSession is BrowserSignInSession.
@@ -229,7 +229,11 @@ type Main struct {
 		sync.Mutex
 		mainWindow             bool
 		lastConnectedProfileID *string
+		// lastExhaustionSurvey: the survey taken when every transport last
+		// failed, kept for the next report.
+		lastExhaustionSurvey *string
 	}
+	lastExhaustionSurveyAtMs float64
 }
 
 // New builds the main process. Nothing runs until Boot.
@@ -406,6 +410,7 @@ func (m *Main) clearTimer(id int)                     { m.loop.ClearTimeout(id) 
 // ── console ────────────────────────────────────────────────────
 
 func (m *Main) consoleLog(parts ...any)   { m.log(LevelLog, consoleParts(parts)) }
+func (m *Main) consoleInfo(parts ...any)  { m.log(LevelInfo, consoleParts(parts)) }
 func (m *Main) consoleWarn(parts ...any)  { m.log(LevelWarn, consoleParts(parts)) }
 func (m *Main) consoleError(parts ...any) { m.log(LevelError, consoleParts(parts)) }
 

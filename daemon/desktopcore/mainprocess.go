@@ -121,6 +121,10 @@ func (s *consoleSink) write(level mainproc.LogLevel, parts []any) {
 		}
 	}
 	fmt.Fprintln(os.Stderr, strings.Join(texts, " "))
+	// console.info was never one of the methods the file sink wrapped.
+	if level == mainproc.LevelInfo {
+		return
+	}
 	s.mu.Lock()
 	file := s.file
 	s.mu.Unlock()

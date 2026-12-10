@@ -204,7 +204,7 @@ func sanitizePublicServer(candidate any) *clientkit.OrderedJSObject {
 		load = l
 	}
 	out := obj("id", id, "name", name, "region", region, "country", country, "load", load)
-	for _, k := range []string{"naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "cdn", "cdnws", "snowflake"} {
+	for _, k := range []string{"naive", "reality", "hysteria2", "shadowsocks", "anytls", "tuic", "wss", "cdn", "cdnws", "snowflake"} {
 		out.Set(k, clientkit.JSTruthy(get(s, k)))
 	}
 	return out
@@ -306,6 +306,7 @@ func redactConfigForRenderer(config any) (any, error) {
 			"anytls", redactIf("anytls", "password"),
 			"tuic", redactIf("tuic", "uuid", "password"),
 			"tectonic", redactIf("tectonic", "keyId", "deviceKey"),
+			"wss", redactIf("wss", "uuid", "path"),
 			"cdn", redactIf("cdn", "uuid", "path"),
 			"cdnws", redactIf("cdnws", "uuid", "path"),
 			"wireguard", spread(wireguard, "configText", redactWireGuardKeys(configText)),
