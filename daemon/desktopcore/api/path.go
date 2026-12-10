@@ -14,14 +14,51 @@ import (
 
 // probePath is one fully-specified way to reach the hub, holding no
 // instance state, so a probe can run against a path the client is not
-// currently using (TS: HubProbePath).
+// currently using (TS: HubProbePath, in hubProbePath.ts). A proxy path
+// carries the method and node it runs through, for the log line only.
 type probePath struct {
 	kind     string // "ip", "proxy", "fronted" or "domain"
 	ip       string
+	method   hub.HubMethod // proxy: "reality" or "shadowsocks"
+	node     string        // proxy: the node it runs through; "" when not known
 	port     int
 	username string
 	password string
 	host     string
+}
+
+// HubProbePath is probePath as hubProbePath.ts's tests build one.
+type HubProbePath struct {
+	Kind   string
+	IP     string
+	Method string
+	Node   string
+	Host   string
+}
+
+// DescribeHubProbePath is describeHubProbePath.
+func DescribeHubProbePath(p HubProbePath) string {
+	return describeHubProbePath(probePath{kind: p.Kind, ip: p.IP, method: hub.HubMethod(p.Method), node: p.Node, host: p.Host})
+}
+
+// describeHubProbePath names the rung a probe ran on and what it dialled, so
+// a failure line says which one timed out. Addresses go out as they are: the
+// diagnostics redactor blanks public ones. Never the proxy's port or
+// credentials.
+func describeHubProbePath(path probePath) string {
+	switch path.kind {
+	case "ip":
+		return "method=directIp host=" + path.ip
+	case "proxy":
+		if path.node != "" {
+			return "method=" + string(path.method) + " host=" + path.node
+		}
+		return "method=" + string(path.method)
+	case "fronted":
+		return "method=fronted host=" + path.host
+	default:
+		return "method=normal host=" + path.host
+	}
 }
 
 // sealedEnvelopeHeaders: every sealed envelope goes out as JSON.
@@ -47,7 +84,7 @@ func (c *Client) trySecureProbeCurrentPath(timeoutMs float64) (bool, error) {
 func (c *Client) currentProbePath() probePath {
 	if c.activeProxy != nil {
 		e := c.activeProxy.endpoint
-		return probePath{kind: "proxy", port: e.Port, username: e.ProxyUsername, password: e.ProxyPassword}
+		return probePath{kind: "proxy", method: c.activeProxy.method, node: c.activeProxy.node, port: e.Port, username: e.ProxyUsername, password: e.ProxyPassword}
 	}
 	if c.frontedHost != "" {
 		return probePath{kind: "fronted", host: c.frontedHost}
@@ -97,13 +134,20 @@ func (c *Client) probeSecurePath(path probePath, timeoutMs float64) (bool, error
 		}
 	})
 	if err == nil {
-		if !isOK(raw.Status) || startsWithMarkup(raw.Body) {
+		// An answer that is not the hub's (a filter's block page, say) fails
+		// as surely as a timeout, so it gets a line too.
+		if !isOK(raw.Status) {
+			c.logf("[HubURL] Secure probe failed: HTTP %d (%s)", raw.Status, describeHubProbePath(path))
+			return false, nil
+		}
+		if startsWithMarkup(raw.Body) {
+			c.logf("[HubURL] Secure probe failed: an HTML page, not the hub (%s)", describeHubProbePath(path))
 			return false, nil
 		}
 		_, err = openReply(sealed, raw.Body)
 	}
 	if err != nil {
-		c.logf("[HubURL] Secure probe failed: %s", sanitizeLog(err))
+		c.logf("[HubURL] Secure probe failed: %s (%s)", sanitizeLog(err), describeHubProbePath(path))
 		return false, nil
 	}
 	return true, nil
@@ -451,7 +495,7 @@ func (c *Client) emitDeadDropState(state DeadDropState) {
 // proxy. Returns false — never fails — so ensureHub can fall through to the
 // remaining methods.
 func (c *Client) tryShadowsocksHubPath() bool {
-	won, ok := tryProxyHubPath(c, hub.MethodShadowsocks, c.shadowsocksHubProxy, c.hubShadowsocks)
+	won, ok := tryProxyHubPath(c, hub.MethodShadowsocks, c.shadowsocksHubProxy, c.hubShadowsocks, func(cr hub.HubShadowsocksCreds) string { return cr.RemoteHost })
 	if !ok {
 		return false
 	}
@@ -461,7 +505,7 @@ func (c *Client) tryShadowsocksHubPath() bool {
 
 // tryRealityHubPath is the same through the daemon's REALITY proxy.
 func (c *Client) tryRealityHubPath() bool {
-	won, ok := tryProxyHubPath(c, hub.MethodReality, c.realityHubProxy, c.hubReality)
+	won, ok := tryProxyHubPath(c, hub.MethodReality, c.realityHubProxy, c.hubReality, func(cr hub.HubRealityCreds) string { return cr.RemoteHost })
 	if !ok {
 		return false
 	}
@@ -472,7 +516,7 @@ func (c *Client) tryRealityHubPath() bool {
 // tryProxyHubPath tries each cached node on one daemon proxy, leaving the
 // winner running as the active path. Returns the winning index, or ok
 // false — never fails.
-func tryProxyHubPath[C any](c *Client, method hub.HubMethod, proxy HubProxy[C], list []C) (int, bool) {
+func tryProxyHubPath[C any](c *Client, method hub.HubMethod, proxy HubProxy[C], list []C, remoteHost func(C) string) (int, bool) {
 	if proxy == nil || len(list) == 0 {
 		c.logf("[HubURL] %s hub path unavailable (no proxy or no cached credentials)", method)
 		return 0, false
@@ -487,7 +531,7 @@ func tryProxyHubPath[C any](c *Client, method hub.HubMethod, proxy HubProxy[C], 
 		if endpoint == nil {
 			return 0, false, nil
 		}
-		c.activeProxy = &activeProxy{method: method, endpoint: *endpoint, stop: proxy.Stop}
+		c.activeProxy = &activeProxy{method: method, node: remoteHost(creds), endpoint: *endpoint, stop: proxy.Stop}
 		probed, err := c.trySecureProbeCurrentPath(0)
 		if err != nil {
 			return 0, false, err
@@ -692,7 +736,7 @@ func testProxyPath[C any](c *Client, method hub.HubMethod, proxy HubProxy[C], li
 		if started == nil || err != nil {
 			continue
 		}
-		ok, err := c.probeSecurePath(probePath{kind: "proxy", port: started.Port, username: started.ProxyUsername, password: started.ProxyPassword}, 0)
+		ok, err := c.probeSecurePath(probePath{kind: "proxy", method: method, node: remoteHost(creds), port: started.Port, username: started.ProxyUsername, password: started.ProxyPassword}, 0)
 		if err != nil {
 			return hub.HubMethodTestResult{}, err
 		}

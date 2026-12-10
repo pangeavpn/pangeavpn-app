@@ -549,7 +549,7 @@
      "rejectUnauthorized": false
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ETIMEDOUT 203.0.113.10:443"
+     "log": "[HubURL] Secure probe failed: connect ETIMEDOUT 203.0.113.10:443 (method=directIp host=203.0.113.10)"
     },
     {
      "log": "[HubURL] Cached hub IP failed"
@@ -1015,7 +1015,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED relay-one.example.com"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED relay-one.example.com (method=fronted host=relay-one.example.com)"
     },
     {
      "hook": "deadDropState",
@@ -1077,7 +1077,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED relay-one.example.com"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED relay-one.example.com (method=fronted host=relay-one.example.com)"
     },
     {
      "log": "[HubURL] Dead drop rate limited, skipping"
@@ -1121,7 +1121,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED relay-one.example.com"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED relay-one.example.com (method=fronted host=relay-one.example.com)"
     },
     {
      "log": "[HubURL] Dead drop rate limited, skipping"
@@ -1379,7 +1379,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: net::ERR_CONNECTION_RESET"
+     "log": "[HubURL] Secure probe failed: net::ERR_CONNECTION_RESET (method=fronted host=relay-one.example.com)"
     },
     {
      "net": "net",
@@ -2022,6 +2022,9 @@
      "proxyPassword": null
     },
     {
+     "log": "[HubURL] Secure probe failed: an HTML page, not the hub (method=reality host=192.0.2.11)"
+    },
+    {
      "call": "realityStop",
      "args": "null"
     },
@@ -2039,7 +2042,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED api.pangeavpn.org"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED api.pangeavpn.org (method=normal host=api.pangeavpn.org)"
     },
     {
      "log": "[HubURL] Direct domain failed: api.pangeavpn.org"
@@ -2058,7 +2061,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED api.pangeavpn.it"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED api.pangeavpn.it (method=normal host=api.pangeavpn.it)"
     },
     {
      "log": "[HubURL] Direct domain failed: api.pangeavpn.it"
@@ -2247,6 +2250,9 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
+     "log": "[HubURL] Secure probe failed: HTTP 502 (method=normal host=api.pangeavpn.org)"
+    },
+    {
      "log": "[HubURL] Direct domain failed: api.pangeavpn.org"
     },
     {
@@ -2306,6 +2312,9 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
+     "log": "[HubURL] Secure probe failed: HTTP 502 (method=normal host=api.pangeavpn.org)"
+    },
+    {
      "net": "net",
      "target": "api.pangeavpn.it",
      "method": "POST",
@@ -2330,7 +2339,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED cdn.pangeavpn.it"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED cdn.pangeavpn.it (method=fronted host=cdn.pangeavpn.it)"
     },
     {
      "net": "net",
@@ -2343,7 +2352,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-org.purple-field-fb05.workers.dev"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-org.purple-field-fb05.workers.dev (method=fronted host=pangea-relay-org.purple-field-fb05.workers.dev)"
     },
     {
      "net": "net",
@@ -2356,7 +2365,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-alt.purple-field-fb05.workers.dev"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-alt.purple-field-fb05.workers.dev (method=fronted host=pangea-relay-alt.purple-field-fb05.workers.dev)"
     },
     {
      "step": 5,
@@ -5964,6 +5973,378 @@
     }
    },
    "network": "home",
+   "name": "provision: the direct WebSocket block, usable and not",
+   "rules": [
+    {
+     "kind": "https",
+     "target": "203.0.113.10",
+     "probe": true,
+     "reply": {
+      "status": 200,
+      "body": []
+     }
+    },
+    {
+     "kind": "https",
+     "target": "203.0.113.10",
+     "route": "/api/client/regions",
+     "reply": {
+      "status": 200,
+      "body": [
+       {
+        "id": "ws-ok-1",
+        "name": "Amsterdam",
+        "region": "eu-west",
+        "country": "NL",
+        "cloak": {
+         "remoteHost": "46.9.8.7",
+         "remotePort": 8443,
+         "uid": "uid-B",
+         "publicKey": "cloak-pub-B"
+        },
+        "wss": {
+         "remoteHost": " 198.51.100.20 ",
+         "remotePort": 8443,
+         "serverName": "ws.node.example",
+         "path": "/secret",
+         "uuid": "wu",
+         "userAgent": " Mozilla/5.0 ",
+         "altServerNames": [
+          "alt.node.example"
+         ]
+        }
+       },
+       {
+        "id": "ws-min-1",
+        "name": "Amsterdam",
+        "region": "eu-west",
+        "country": "NL",
+        "cloak": {
+         "remoteHost": "46.9.8.7",
+         "remotePort": 8443,
+         "uid": "uid-B",
+         "publicKey": "cloak-pub-B"
+        },
+        "wss": {
+         "remoteHost": "2001:db8::20",
+         "serverName": "ws6.node.example",
+         "uuid": "wu6",
+         "userAgent": "   "
+        }
+       },
+       {
+        "id": "ws-name-1",
+        "name": "Amsterdam",
+        "region": "eu-west",
+        "country": "NL",
+        "cloak": {
+         "remoteHost": "46.9.8.7",
+         "remotePort": 8443,
+         "uid": "uid-B",
+         "publicKey": "cloak-pub-B"
+        },
+        "wss": {
+         "remoteHost": "ws.node.example",
+         "serverName": "ws.node.example",
+         "uuid": "wu"
+        }
+       },
+       {
+        "id": "ws-ip-1",
+        "name": "Amsterdam",
+        "region": "eu-west",
+        "country": "NL",
+        "cloak": {
+         "remoteHost": "46.9.8.7",
+         "remotePort": 8443,
+         "uid": "uid-B",
+         "publicKey": "cloak-pub-B"
+        },
+        "wss": {
+         "remoteHost": "198.51.100.21",
+         "serverName": "198.51.100.21",
+         "uuid": "wu"
+        }
+       },
+       {
+        "id": "ws-nouuid-1",
+        "name": "Amsterdam",
+        "region": "eu-west",
+        "country": "NL",
+        "cloak": {
+         "remoteHost": "46.9.8.7",
+         "remotePort": 8443,
+         "uid": "uid-B",
+         "publicKey": "cloak-pub-B"
+        },
+        "wss": {
+         "remoteHost": "198.51.100.22",
+         "serverName": "ws.node.example",
+         "uuid": "  "
+        }
+       }
+      ]
+     }
+    },
+    {
+     "kind": "https",
+     "target": "203.0.113.10",
+     "route": "/api/register",
+     "reply": {
+      "status": 200,
+      "body": {
+       "serverPubkey": "srv-pub",
+       "serverEndpoint": "45.1.2.3:51820",
+       "assignedIP": "10.64.0.9",
+       "dns": "10.64.0.1, 10.64.0.2"
+      }
+     }
+    }
+   ],
+   "steps": [
+    [
+     "setLicenseKey",
+     "  PANGEA-ACCOUNT-1234  "
+    ],
+    [
+     "setCachedHubIp",
+     "203.0.113.10"
+    ],
+    [
+     "setHubMethods",
+     {
+      "directIp": true,
+      "reality": false,
+      "shadowsocks": false,
+      "fronted": false,
+      "normal": false
+     }
+    ],
+    [
+     "getServers"
+    ],
+    [
+     "provision",
+     "ws-ok-1",
+     null
+    ],
+    [
+     "provision",
+     "ws-min-1",
+     null
+    ],
+    [
+     "provision",
+     "ws-name-1",
+     null
+    ],
+    [
+     "provision",
+     "ws-ip-1",
+     null
+    ],
+    [
+     "provision",
+     "ws-nouuid-1",
+     null
+    ]
+   ],
+   "events": [
+    {
+     "step": 0,
+     "undefined": true
+    },
+    {
+     "step": 1,
+     "undefined": true
+    },
+    {
+     "step": 2,
+     "undefined": true
+    },
+    {
+     "log": "[HubURL] Finding working API connection..."
+    },
+    {
+     "log": "[HubURL] Trying cached hub IP 203.0.113.10"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "log": "[HubURL] Cached hub IP works"
+    },
+    {
+     "hook": "hubStatus",
+     "value": "{\"methods\":{\"directIp\":true,\"reality\":false,\"shadowsocks\":false,\"fronted\":false,\"normal\":false},\"active\":\"directIp\",\"detail\":\"203.0.113.10\"}"
+    },
+    {
+     "hook": "hubRoutes",
+     "value": "{\"430c4b2b770ad80e\":{\"method\":\"directIp\",\"at\":1700000000000}}"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{\"Content-Type\":\"application/json\",\"X-License-Key\":\"PANGEA-ACCOUNT-1234\",\"X-Pangea-App\":\"desktop/9.9.9\"}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "hook": "servers",
+     "value": "[{\"id\":\"ws-ok-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\" 198.51.100.20 \",\"remotePort\":8443,\"serverName\":\"ws.node.example\",\"path\":\"/secret\",\"uuid\":\"wu\",\"userAgent\":\" Mozilla/5.0 \",\"altServerNames\":[\"alt.node.example\"]}},{\"id\":\"ws-min-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"2001:db8::20\",\"serverName\":\"ws6.node.example\",\"uuid\":\"wu6\",\"userAgent\":\"   \"}},{\"id\":\"ws-name-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"ws.node.example\",\"serverName\":\"ws.node.example\",\"uuid\":\"wu\"}},{\"id\":\"ws-ip-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"198.51.100.21\",\"serverName\":\"198.51.100.21\",\"uuid\":\"wu\"}},{\"id\":\"ws-nouuid-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"198.51.100.22\",\"serverName\":\"ws.node.example\",\"uuid\":\"  \"}}]"
+    },
+    {
+     "step": 3,
+     "json": "[{\"id\":\"ws-ok-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\" 198.51.100.20 \",\"remotePort\":8443,\"serverName\":\"ws.node.example\",\"path\":\"/secret\",\"uuid\":\"wu\",\"userAgent\":\" Mozilla/5.0 \",\"altServerNames\":[\"alt.node.example\"]}},{\"id\":\"ws-min-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"2001:db8::20\",\"serverName\":\"ws6.node.example\",\"uuid\":\"wu6\",\"userAgent\":\"   \"}},{\"id\":\"ws-name-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"ws.node.example\",\"serverName\":\"ws.node.example\",\"uuid\":\"wu\"}},{\"id\":\"ws-ip-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"198.51.100.21\",\"serverName\":\"198.51.100.21\",\"uuid\":\"wu\"}},{\"id\":\"ws-nouuid-1\",\"name\":\"Amsterdam\",\"region\":\"eu-west\",\"country\":\"NL\",\"cloak\":{\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\"},\"wss\":{\"remoteHost\":\"198.51.100.22\",\"serverName\":\"ws.node.example\",\"uuid\":\"  \"}}]"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"POST\",\"route\":\"/api/register\",\"headers\":{\"Content-Type\":\"application/json\",\"X-License-Key\":\"PANGEA-ACCOUNT-1234\",\"X-Pangea-App\":\"desktop/9.9.9\"},\"body\":{\"licenseKey\":\"PANGEA-ACCOUNT-1234\",\"identityPubkey\":null,\"wgPubkey\":\"e06Qm75//kTEZaIgA31gjuNYl9Me+XLwf3SJLLD3PxM=\",\"region\":\"ws-ok-1\"}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "step": 4,
+     "json": "{\"id\":\"auto-ws-ok-1\",\"name\":\"Amsterdam (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\",\"encryptionMethod\":\"plain\",\"password\":\"\"},\"wss\":{\"localPort\":0,\"remoteHost\":\"198.51.100.20\",\"remotePort\":8443,\"uuid\":\"wu\",\"serverName\":\"ws.node.example\",\"path\":\"/secret\",\"userAgent\":\" Mozilla/5.0 \"},\"transportEndpointIPs\":[\"46.9.8.7\",\"45.1.2.3\",\"198.51.100.20\"],\"controlPlaneHosts\":[\"192.248.175.17\",\"64.176.205.92\",\"136.244.108.254\",\"136.244.66.46\",\"208.76.222.40\",\"95.179.239.1\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 10.64.0.1, 10.64.0.2\\nMTU = 1380\\n\\n[Peer]\\nPublicKey = srv-pub\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/2, 224.0.0.0/3, 208.0.0.0/4, 200.0.0.0/5, 192.0.0.0/6, 196.0.0.0/7, 199.0.0.0/8, 198.128.0.0/9, 198.64.0.0/10, 198.0.0.0/11, 198.32.0.0/12, 198.56.0.0/13, 198.52.0.0/14, 198.48.0.0/15, 198.50.0.0/16, 198.51.128.0/17, 198.51.0.0/18, 198.51.64.0/19, 198.51.112.0/20, 198.51.104.0/21, 198.51.96.0/22, 198.51.102.0/23, 198.51.101.0/24, 198.51.100.128/25, 198.51.100.64/26, 198.51.100.32/27, 198.51.100.0/28, 198.51.100.24/29, 198.51.100.16/30, 198.51.100.22/31, 198.51.100.21/32, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.8/29, 45.1.2.4/30, 45.1.2.0/31, 45.1.2.2/32, 47.0.0.0/8, 46.128.0.0/9, 46.64.0.0/10, 46.32.0.0/11, 46.16.0.0/12, 46.0.0.0/13, 46.12.0.0/14, 46.10.0.0/15, 46.8.0.0/16, 46.9.128.0/17, 46.9.64.0/18, 46.9.32.0/19, 46.9.16.0/20, 46.9.0.0/21, 46.9.12.0/22, 46.9.10.0/23, 46.9.9.0/24, 46.9.8.128/25, 46.9.8.64/26, 46.9.8.32/27, 46.9.8.16/28, 46.9.8.8/29, 46.9.8.0/30, 46.9.8.4/31, 46.9.8.6/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"10.64.0.1\",\"10.64.0.2\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"]}}"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"POST\",\"route\":\"/api/register\",\"headers\":{\"Content-Type\":\"application/json\",\"X-License-Key\":\"PANGEA-ACCOUNT-1234\",\"X-Pangea-App\":\"desktop/9.9.9\"},\"body\":{\"licenseKey\":\"PANGEA-ACCOUNT-1234\",\"identityPubkey\":null,\"wgPubkey\":\"e06Qm75//kTEZaIgA31gjuNYl9Me+XLwf3SJLLD3PxM=\",\"region\":\"ws-min-1\"}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "step": 5,
+     "json": "{\"id\":\"auto-ws-min-1\",\"name\":\"Amsterdam (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\",\"encryptionMethod\":\"plain\",\"password\":\"\"},\"wss\":{\"localPort\":0,\"remoteHost\":\"2001:db8::20\",\"remotePort\":443,\"uuid\":\"wu6\",\"serverName\":\"ws6.node.example\",\"path\":\"/\"},\"transportEndpointIPs\":[\"46.9.8.7\",\"45.1.2.3\"],\"controlPlaneHosts\":[\"192.248.175.17\",\"64.176.205.92\",\"136.244.108.254\",\"136.244.66.46\",\"208.76.222.40\",\"95.179.239.1\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 10.64.0.1, 10.64.0.2\\nMTU = 1380\\n\\n[Peer]\\nPublicKey = srv-pub\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.8/29, 45.1.2.4/30, 45.1.2.0/31, 45.1.2.2/32, 47.0.0.0/8, 46.128.0.0/9, 46.64.0.0/10, 46.32.0.0/11, 46.16.0.0/12, 46.0.0.0/13, 46.12.0.0/14, 46.10.0.0/15, 46.8.0.0/16, 46.9.128.0/17, 46.9.64.0/18, 46.9.32.0/19, 46.9.16.0/20, 46.9.0.0/21, 46.9.12.0/22, 46.9.10.0/23, 46.9.9.0/24, 46.9.8.128/25, 46.9.8.64/26, 46.9.8.32/27, 46.9.8.16/28, 46.9.8.8/29, 46.9.8.0/30, 46.9.8.4/31, 46.9.8.6/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"10.64.0.1\",\"10.64.0.2\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"]}}"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"POST\",\"route\":\"/api/register\",\"headers\":{\"Content-Type\":\"application/json\",\"X-License-Key\":\"PANGEA-ACCOUNT-1234\",\"X-Pangea-App\":\"desktop/9.9.9\"},\"body\":{\"licenseKey\":\"PANGEA-ACCOUNT-1234\",\"identityPubkey\":null,\"wgPubkey\":\"e06Qm75//kTEZaIgA31gjuNYl9Me+XLwf3SJLLD3PxM=\",\"region\":\"ws-name-1\"}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "step": 6,
+     "json": "{\"id\":\"auto-ws-name-1\",\"name\":\"Amsterdam (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\",\"encryptionMethod\":\"plain\",\"password\":\"\"},\"transportEndpointIPs\":[\"46.9.8.7\",\"45.1.2.3\"],\"controlPlaneHosts\":[\"192.248.175.17\",\"64.176.205.92\",\"136.244.108.254\",\"136.244.66.46\",\"208.76.222.40\",\"95.179.239.1\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 10.64.0.1, 10.64.0.2\\nMTU = 1380\\n\\n[Peer]\\nPublicKey = srv-pub\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.8/29, 45.1.2.4/30, 45.1.2.0/31, 45.1.2.2/32, 47.0.0.0/8, 46.128.0.0/9, 46.64.0.0/10, 46.32.0.0/11, 46.16.0.0/12, 46.0.0.0/13, 46.12.0.0/14, 46.10.0.0/15, 46.8.0.0/16, 46.9.128.0/17, 46.9.64.0/18, 46.9.32.0/19, 46.9.16.0/20, 46.9.0.0/21, 46.9.12.0/22, 46.9.10.0/23, 46.9.9.0/24, 46.9.8.128/25, 46.9.8.64/26, 46.9.8.32/27, 46.9.8.16/28, 46.9.8.8/29, 46.9.8.0/30, 46.9.8.4/31, 46.9.8.6/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"10.64.0.1\",\"10.64.0.2\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"]}}"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"POST\",\"route\":\"/api/register\",\"headers\":{\"Content-Type\":\"application/json\",\"X-License-Key\":\"PANGEA-ACCOUNT-1234\",\"X-Pangea-App\":\"desktop/9.9.9\"},\"body\":{\"licenseKey\":\"PANGEA-ACCOUNT-1234\",\"identityPubkey\":null,\"wgPubkey\":\"e06Qm75//kTEZaIgA31gjuNYl9Me+XLwf3SJLLD3PxM=\",\"region\":\"ws-ip-1\"}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "step": 7,
+     "json": "{\"id\":\"auto-ws-ip-1\",\"name\":\"Amsterdam (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\",\"encryptionMethod\":\"plain\",\"password\":\"\"},\"transportEndpointIPs\":[\"46.9.8.7\",\"45.1.2.3\"],\"controlPlaneHosts\":[\"192.248.175.17\",\"64.176.205.92\",\"136.244.108.254\",\"136.244.66.46\",\"208.76.222.40\",\"95.179.239.1\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 10.64.0.1, 10.64.0.2\\nMTU = 1380\\n\\n[Peer]\\nPublicKey = srv-pub\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.8/29, 45.1.2.4/30, 45.1.2.0/31, 45.1.2.2/32, 47.0.0.0/8, 46.128.0.0/9, 46.64.0.0/10, 46.32.0.0/11, 46.16.0.0/12, 46.0.0.0/13, 46.12.0.0/14, 46.10.0.0/15, 46.8.0.0/16, 46.9.128.0/17, 46.9.64.0/18, 46.9.32.0/19, 46.9.16.0/20, 46.9.0.0/21, 46.9.12.0/22, 46.9.10.0/23, 46.9.9.0/24, 46.9.8.128/25, 46.9.8.64/26, 46.9.8.32/27, 46.9.8.16/28, 46.9.8.8/29, 46.9.8.0/30, 46.9.8.4/31, 46.9.8.6/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"10.64.0.1\",\"10.64.0.2\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"]}}"
+    },
+    {
+     "net": "https",
+     "target": "203.0.113.10",
+     "method": "POST",
+     "path": "/v2/secure",
+     "headers": {
+      "Content-Type": "application/json",
+      "Host": "203.0.113.10"
+     },
+     "inner": "{\"method\":\"POST\",\"route\":\"/api/register\",\"headers\":{\"Content-Type\":\"application/json\",\"X-License-Key\":\"PANGEA-ACCOUNT-1234\",\"X-Pangea-App\":\"desktop/9.9.9\"},\"body\":{\"licenseKey\":\"PANGEA-ACCOUNT-1234\",\"identityPubkey\":null,\"wgPubkey\":\"e06Qm75//kTEZaIgA31gjuNYl9Me+XLwf3SJLLD3PxM=\",\"region\":\"ws-nouuid-1\"}}",
+     "port": 443,
+     "servername": "",
+     "rejectUnauthorized": false
+    },
+    {
+     "step": 8,
+     "json": "{\"id\":\"auto-ws-nouuid-1\",\"name\":\"Amsterdam (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"46.9.8.7\",\"remotePort\":8443,\"uid\":\"uid-B\",\"publicKey\":\"cloak-pub-B\",\"encryptionMethod\":\"plain\",\"password\":\"\"},\"transportEndpointIPs\":[\"46.9.8.7\",\"45.1.2.3\"],\"controlPlaneHosts\":[\"192.248.175.17\",\"64.176.205.92\",\"136.244.108.254\",\"136.244.66.46\",\"208.76.222.40\",\"95.179.239.1\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 10.64.0.1, 10.64.0.2\\nMTU = 1380\\n\\n[Peer]\\nPublicKey = srv-pub\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.8/29, 45.1.2.4/30, 45.1.2.0/31, 45.1.2.2/32, 47.0.0.0/8, 46.128.0.0/9, 46.64.0.0/10, 46.32.0.0/11, 46.16.0.0/12, 46.0.0.0/13, 46.12.0.0/14, 46.10.0.0/15, 46.8.0.0/16, 46.9.128.0/17, 46.9.64.0/18, 46.9.32.0/19, 46.9.16.0/20, 46.9.0.0/21, 46.9.12.0/22, 46.9.10.0/23, 46.9.9.0/24, 46.9.8.128/25, 46.9.8.64/26, 46.9.8.32/27, 46.9.8.16/28, 46.9.8.8/29, 46.9.8.0/30, 46.9.8.4/31, 46.9.8.6/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"10.64.0.1\",\"10.64.0.2\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"]}}"
+    }
+   ]
+  },
+  {
+   "networks": {
+    "home": {
+     "Wi-Fi": [
+      {
+       "address": "192.168.1.20",
+       "netmask": "255.255.255.0",
+       "family": "IPv4",
+       "mac": "aa:bb:cc:dd:ee:ff",
+       "internal": false,
+       "cidr": "192.168.1.20/24"
+      }
+     ],
+     "Loopback": [
+      {
+       "address": "127.0.0.1",
+       "netmask": "255.0.0.0",
+       "family": "IPv4",
+       "mac": "00:00:00:00:00:00",
+       "internal": true,
+       "cidr": "127.0.0.1/8"
+      }
+     ]
+    },
+    "cafe": {
+     "Wi-Fi": [
+      {
+       "address": "10.0.5.7",
+       "netmask": "255.255.0.0",
+       "family": "IPv4",
+       "mac": "aa:bb:cc:dd:ee:ff",
+       "internal": false,
+       "cidr": "10.0.5.7/16"
+      }
+     ]
+    }
+   },
+   "network": "home",
    "name": "provision: an unanswered register is asked again; a cancel unwinds",
    "rules": [
     {
@@ -6615,7 +6996,7 @@
      "rejectUnauthorized": false
     },
     {
-     "log": "[HubURL] Secure probe failed: unreachable"
+     "log": "[HubURL] Secure probe failed: unreachable (method=directIp host=203.0.113.10)"
     },
     {
      "log": "[HubURL] The network changed, finding the hub again"
@@ -6645,7 +7026,7 @@
      "rejectUnauthorized": false
     },
     {
-     "log": "[HubURL] Secure probe failed: unreachable"
+     "log": "[HubURL] Secure probe failed: unreachable (method=directIp host=203.0.113.10)"
     },
     {
      "log": "[HubURL] Cached hub IP failed"
@@ -6905,7 +7286,7 @@
      "rejectUnauthorized": false
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED 203.0.113.10"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED 203.0.113.10 (method=directIp host=203.0.113.10)"
     },
     {
      "log": "[HubURL] Cached hub IP failed"
@@ -7114,7 +7495,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED cdn.pangeavpn.it"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED cdn.pangeavpn.it (method=fronted host=cdn.pangeavpn.it)"
     },
     {
      "net": "net",
@@ -7127,7 +7508,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-org.purple-field-fb05.workers.dev"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-org.purple-field-fb05.workers.dev (method=fronted host=pangea-relay-org.purple-field-fb05.workers.dev)"
     },
     {
      "net": "net",
@@ -7140,7 +7521,7 @@
      "inner": "{\"method\":\"GET\",\"route\":\"/api/client/regions\",\"headers\":{}}"
     },
     {
-     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-alt.purple-field-fb05.workers.dev"
+     "log": "[HubURL] Secure probe failed: connect ECONNREFUSED pangea-relay-alt.purple-field-fb05.workers.dev (method=fronted host=pangea-relay-alt.purple-field-fb05.workers.dev)"
     },
     {
      "hook": "deadDropState",
