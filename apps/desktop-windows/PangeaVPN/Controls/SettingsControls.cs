@@ -386,7 +386,8 @@ public sealed class SelectBox : Button
 
 /// <summary>
 /// label.toggle-label: a title, its hint and a switch; clicking anywhere on
-/// the row flips the switch, as a &lt;label&gt; wrapping the input does.
+/// the row flips the switch, as a &lt;label&gt; wrapping the input does:
+/// the switch's Checked and Unchecked say so, not its Click.
 /// .is-disabled dims the whole row to 0.5.
 /// </summary>
 public sealed partial class ToggleRow : Grid
