@@ -55,6 +55,9 @@
             <SolidColorBrush x:Key="SpinnerActive" Color="#AEA299" />
             <!-- region flag hairline: 0 0 0 1px rgba(255,255,255,0.1) -->
             <SolidColorBrush x:Key="FlagRing" Color="#1AFFFFFF" />
+            <!-- `transparent` under a hover fill: see the note below the theme dictionaries. -->
+            <SolidColorBrush x:Key="BgElevatedClear" Color="#00272424" />
+            <SolidColorBrush x:Key="BtnGhostBgClear" Color="#00272424" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
@@ -94,8 +97,19 @@
             <SolidColorBrush x:Key="SpinnerActive" Color="#84847C" />
             <!-- 0 0 0 1px rgba(0,0,0,0.12) -->
             <SolidColorBrush x:Key="FlagRing" Color="#1F000000" />
+            <SolidColorBrush x:Key="BgElevatedClear" Color="#00FFFFFF" />
+            <SolidColorBrush x:Key="BtnGhostBgClear" Color="#00F0ECE4" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
+
+    <!--
+      BgElevatedClear and BtnGhostBgClear are CSS `transparent` for a
+      background that fades to that fill on hover: the fill itself at alpha
+      0. XAML's Transparent is white at alpha 0 and a BrushTransition blends
+      the four channels apart, so a fade from it to a dark fill went through
+      half-opaque grey (#1E1C1C to #585656 to #272424 on the settings rail).
+      CSS blends premultiplied, where transparent has no colour to show.
+    -->
 
     <!--
       The accent family, terra by default. ThemeManager recolours these
