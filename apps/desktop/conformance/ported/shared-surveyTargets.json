@@ -1,0 +1,16 @@
+{
+  "module": "src/shared/surveyTargets.ts",
+  "adapter": "adapters/shared/surveyTargets.ts",
+  "go": "daemon/internal/clientkit/profile/survey.go",
+  "goMethods": [
+    "SURVEY_MAX_TARGETS",
+    "CDN_CONTROL_NAME",
+    "serverSurveyTargets",
+    "dialledServerId",
+    "planSurvey",
+    "formatSurvey"
+  ],
+  "tests": [
+    "src/shared/surveyTargets.test.ts"
+  ]
+}
