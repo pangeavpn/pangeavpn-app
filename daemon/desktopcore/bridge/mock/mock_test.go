@@ -176,6 +176,29 @@ func TestConnectedStatus(t *testing.T) {
 	}
 }
 
+// ?inspect=1: a connected wss session whose certificate a filter signed.
+func TestInspectedStatus(t *testing.T) {
+	_, bus := newPreview(t, "state=CONNECTED&inspect=1")
+	got := invoke(t, bus, bridge.ChGetStatus)
+	for _, want := range []string{
+		`"activeTransport":"wss"`,
+		`"reality":{"running":false,"pid":null}`,
+		`"tuic":{"running":false,"pid":null},"wss":{"running":true,"pid":1,"interceptor":"Zscaler Intermediate Root CA"},"cdn":`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("status lacks %s:\n%s", want, got)
+		}
+	}
+
+	// Only a live session is inspected.
+	for _, q := range []string{"inspect=1", "state=CONNECTING&inspect=1", "state=CONNECTED", "state=CONNECTED&inspect=0"} {
+		_, bus := newPreview(t, q)
+		if got := invoke(t, bus, bridge.ChGetStatus); strings.Contains(got, "interceptor") || strings.Contains(got, `"activeTransport":"wss"`) {
+			t.Errorf("%s: %s", q, got)
+		}
+	}
+}
+
 func TestServers(t *testing.T) {
 	_, bus := newPreview(t, "")
 	want := `[{"id":"us-east-1","name":"New Jersey","region":"us-east","country":"US","load":20,"reality":true,"multihop":true},` +

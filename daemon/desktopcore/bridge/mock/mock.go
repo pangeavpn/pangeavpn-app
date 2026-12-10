@@ -429,6 +429,12 @@ type proc struct {
 	PID     *int `json:"pid"`
 }
 
+// inspectedProc is the wss block of ?inspect=1: { ...running, interceptor }.
+type inspectedProc struct {
+	proc
+	Interceptor string `json:"interceptor"`
+}
+
 type wireguard struct {
 	Running           bool   `json:"running"`
 	Detail            string `json:"detail"`
@@ -438,34 +444,40 @@ type wireguard struct {
 	PostQuantum       bool   `json:"postQuantum"`
 }
 
-// status is the daemon status, members in the JS object's order.
+// status is the daemon status, members in the JS object's order. The JS
+// always sends a wss block, idle unless ?inspect=1; the idle one is left out
+// here, which index.ts reads the same (status.wss?.interceptor ?? ""), as a
+// daemon from before wss sends none.
 type status struct {
-	State               string    `json:"state"`
-	Detail              string    `json:"detail"`
-	ActiveTransport     string    `json:"activeTransport"`
-	ConnectingTransport string    `json:"connectingTransport"`
-	Cloak               proc      `json:"cloak"`
-	Naive               proc      `json:"naive"`
-	Reality             proc      `json:"reality"`
-	Hysteria2           proc      `json:"hysteria2"`
-	Shadowsocks         proc      `json:"shadowsocks"`
-	Tectonic            proc      `json:"tectonic"`
-	Anytls              proc      `json:"anytls"`
-	Tuic                proc      `json:"tuic"`
-	CDN                 proc      `json:"cdn"`
-	CDNWS               proc      `json:"cdnws"`
-	Snowflake           proc      `json:"snowflake"`
-	Wireguard           wireguard `json:"wireguard"`
-	KillSwitchActive    bool      `json:"killSwitchActive"`
-	Reconnecting        bool      `json:"reconnecting"`
-	TransportsExhausted bool      `json:"transportsExhausted"`
-	Offline             bool      `json:"offline"`
-	ServerID            string    `json:"serverId,omitempty"`
+	State               string         `json:"state"`
+	Detail              string         `json:"detail"`
+	ActiveTransport     string         `json:"activeTransport"`
+	ConnectingTransport string         `json:"connectingTransport"`
+	Cloak               proc           `json:"cloak"`
+	Naive               proc           `json:"naive"`
+	Reality             proc           `json:"reality"`
+	Hysteria2           proc           `json:"hysteria2"`
+	Shadowsocks         proc           `json:"shadowsocks"`
+	Tectonic            proc           `json:"tectonic"`
+	Anytls              proc           `json:"anytls"`
+	Tuic                proc           `json:"tuic"`
+	WSS                 *inspectedProc `json:"wss,omitempty"`
+	CDN                 proc           `json:"cdn"`
+	CDNWS               proc           `json:"cdnws"`
+	Snowflake           proc           `json:"snowflake"`
+	Wireguard           wireguard      `json:"wireguard"`
+	KillSwitchActive    bool           `json:"killSwitchActive"`
+	Reconnecting        bool           `json:"reconnecting"`
+	TransportsExhausted bool           `json:"transportsExhausted"`
+	Offline             bool           `json:"offline"`
+	ServerID            string         `json:"serverId,omitempty"`
 }
 
 func (p *Preview) status() status {
 	state := or(p.Query.Get("state"), "DISCONNECTED")
 	live := state == "CONNECTED"
+	// ?inspect=1: a wss session carried through a TLS-inspecting filter the device trusts.
+	inspected := live && p.Query.Get("inspect") == "1"
 	now := time.Now
 	if p.Now != nil {
 		now = p.Now
@@ -499,6 +511,11 @@ func (p *Preview) status() status {
 		pid := 1
 		s.Reality.PID = &pid
 		s.ActiveTransport = "reality"
+		if inspected {
+			s.ActiveTransport = "wss"
+			s.Reality = idle
+			s.WSS = &inspectedProc{proc: proc{Running: true, PID: &pid}, Interceptor: "Zscaler Intermediate Root CA"}
+		}
 		s.Wireguard.BytesIn = 123456789
 		s.Wireguard.BytesOut = 23456789
 		s.ServerID = "us-east-1"
