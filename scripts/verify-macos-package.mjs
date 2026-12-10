@@ -123,8 +123,8 @@ export function pkgFileName(version, arch) {
   return `${PRODUCT_NAME}-${version}-${arch}.pkg`;
 }
 
-// The Electron app's extraResources (apps/desktop/package.json build.mac and
-// build), at the paths the core reads them from, with the file each must
+// The Electron app's extraResources (the build.mac and build blocks
+// apps/desktop/package.json had), at the paths the core reads them from, with the file each must
 // equal. logo-africa.png is the native login screen's brand mark.
 export function expectedResources() {
   const build = path.join(desktopDir, "build");
