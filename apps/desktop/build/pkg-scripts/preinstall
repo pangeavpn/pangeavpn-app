@@ -3,6 +3,25 @@ set -u
 
 # Runs before the payload lands, so nothing is replaced while it is running.
 
+# The app needs this macOS. The package says so too, and Installer refuses an
+# older system from that alone; this is the same refusal for an install
+# started any other way (an older release's in-app update runs installer(8)
+# itself), made before anything is stopped or replaced, so the app that is
+# installed keeps working. scripts/verify-macos-package.mjs holds the number
+# to the app's LSMinimumSystemVersion.
+MINIMUM_MACOS_MAJOR=14
+OS_VERSION="$(/usr/bin/sw_vers -productVersion 2>/dev/null)"
+OS_MAJOR="${OS_VERSION%%.*}"
+case "${OS_MAJOR}" in
+  ''|*[!0-9]*) ;;
+  *)
+    if [ "${OS_MAJOR}" -lt "${MINIMUM_MACOS_MAJOR}" ]; then
+      echo "PangeaVPN needs macOS ${MINIMUM_MACOS_MAJOR} or later; this Mac runs macOS ${OS_VERSION}. Nothing was changed." >&2
+      exit 1
+    fi
+    ;;
+esac
+
 SERVICE_NAME="system/com.pangea.pangeavpn.daemon"
 PF_SERVICE_NAME="system/com.pangea.pangeavpn.pf"
 APP_EXECUTABLES="/Applications/PangeaVPN.app/Contents/MacOS/"

@@ -538,7 +538,24 @@ function verifyScripts(scriptsDir) {
       problems.push(`the pkg's ${name} is not executable`);
     }
   }
+  problems.push(...verifyPreinstallMinimumOs(fs.readFileSync(path.join(PKG_SCRIPTS_DIR, "preinstall"), "utf8"), minimumSystemVersion()));
   return problems;
+}
+
+// preinstall refuses a macOS older than the app runs on, before it stops
+// anything. Its number must be the app's own minimum, or a raised deployment
+// target would let the package replace a working app with one that cannot
+// start.
+export function verifyPreinstallMinimumOs(preinstall, minimumOs) {
+  const declared = preinstall.match(/^MINIMUM_MACOS_MAJOR=([0-9]+)$/m)?.[1];
+  const wanted = String(minimumOs).split(".")[0];
+  if (declared === undefined) {
+    return ["preinstall does not set MINIMUM_MACOS_MAJOR"];
+  }
+  if (declared !== wanted) {
+    return [`preinstall refuses macOS below ${declared}, but the app needs ${minimumOs} (apps/desktop-macos/project.yml)`];
+  }
+  return [];
 }
 
 // Payload and Scripts unpacked: pkgutil --expand-full where it exists, else
