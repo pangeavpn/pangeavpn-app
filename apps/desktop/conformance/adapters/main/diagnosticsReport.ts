@@ -43,7 +43,8 @@ export async function collectDiagnostics(sources: DiagnosticsSources): Promise<D
     daemonFileLog: sources.daemonFileLog,
     daemonCrashLog: sources.daemonCrashLog,
     daemonStatus: sources.daemonStatus,
-    hostSnapshot: sources.hostSnapshot
+    hostSnapshot: sources.hostSnapshot,
+    networkSurvey: sources.networkSurvey
   };
   const has = Object.fromEntries(Object.entries(callbacks).map(([name, fn]) => [name, fn !== undefined]));
   return runWithCallbacks<DiagnosticsPayload>(
