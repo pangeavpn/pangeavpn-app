@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/api"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/app"
@@ -105,10 +106,29 @@ type consoleSink struct {
 
 func (s *consoleSink) install(dir string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.file == nil {
+	first := s.file == nil
+	if first {
 		s.file = store.NewLogWriter(dir, store.DefaultLogMaxBytes, func(part any) string { return diag.SanitizeLog(part) })
 	}
+	s.mu.Unlock()
+	if !first {
+		return
+	}
+	// From here a crash of the core leaves its trace beside the log.
+	lastCrash, err := installCrashOutput(dir)
+	if err != nil {
+		s.write(mainproc.LevelWarn, []any{"[main] a crash of the app's core would not be recorded:", err.Error()})
+	}
+	if !lastCrash.IsZero() {
+		s.write(mainproc.LevelWarn, []any{fmt.Sprintf("[main] the app's core stopped unexpectedly at %s; what it printed is in %s.1", lastCrash.UTC().Format(time.RFC3339), diag.CoreCrashLogName)})
+	}
+}
+
+// panicked records a panic a loop recovered from (one task of the main
+// process or of the page failed; the app carries on). Printed alone it would
+// go to an output a windowed app does not have.
+func (s *consoleSink) panicked(where string, v any, stack []byte) {
+	s.write(mainproc.LevelError, []any{fmt.Sprintf("[%s] uncaught panic: %v\n%s", where, v, stack)})
 }
 
 func (s *consoleSink) write(level mainproc.LogLevel, parts []any) {
@@ -161,6 +181,10 @@ func (c *Core) startMainProcess(a appReadyArgs) *mainProcess {
 		Warnf: warnf,
 	})
 	l := loop.New()
+	l.OnPanic = func(v any, stack []byte) { sink.panicked("main", v, stack) }
+	c.mu.Lock()
+	c.sink = sink
+	c.mu.Unlock()
 	catalog := appcatalog.CreateAppCatalog(nodePlatform, appcatalog.Deps{
 		ExecPath: h.ExecPath,
 		Home:     h.Home,

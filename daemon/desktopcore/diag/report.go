@@ -87,6 +87,10 @@ type Sources struct {
 	// firewall profiles: where a probe reply can vanish outside anything the
 	// daemon itself can log.
 	HostSnapshot func(ctx context.Context) (string, error)
+	// CoreCrashLogs adds what the Go runtime printed when the app's core
+	// last crashed (CoreCrashLogName in LogDir, and the run before it). The
+	// Electron app had no such file; its report had Crashpad's dumps.
+	CoreCrashLogs bool
 	// NetworkSurvey is the daemon's survey of how this network treats each
 	// name our routes dial.
 	NetworkSurvey func(ctx context.Context) (string, error)
@@ -313,6 +317,36 @@ func fileSection(name, filePath string) Section {
 	return newSection(name, RedactDiagnostics(text))
 }
 
+// CoreCrashLogName is where the Go runtime writes a crash of the app's core
+// (an unrecovered panic, a fatal error), beside the app's log.
+const CoreCrashLogName = "core-crash.log"
+
+// coreCrashSection is the trace of this run's crash, if it is being sent from
+// a run that somehow survived one, and of the last run that crashed, with
+// when. Addresses in a trace are redacted like any log's.
+func coreCrashSection(logDir string) Section {
+	name := "core-crash"
+	var parts []string
+	for _, file := range []string{CoreCrashLogName, CoreCrashLogName + ".1"} {
+		full := filepath.Join(logDir, file)
+		info, err := os.Stat(full)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			continue
+		}
+		text, err := readTail(full, SectionMaxBytes/2)
+		if err != nil {
+			parts = append(parts, fmt.Sprintf("<%s %s>", file, describeError(err)))
+			continue
+		}
+		when, _ := clientkit.JSDateISO(nodeStatMs(info.ModTime()))
+		parts = append(parts, fmt.Sprintf("%s, written %s:\n%s", file, when, RedactDiagnostics(text)))
+	}
+	if len(parts) == 0 {
+		return newSection(name, "<no core crash recorded>")
+	}
+	return newSection(name, strings.Join(parts, "\n\n"))
+}
+
 // crashSection lists names, sizes and times only. A minidump is an
 // unredactable memory image.
 func crashSection(dir string) Section {
@@ -440,6 +474,9 @@ func CollectDiagnostics(ctx context.Context, sources Sources) (*Payload, error) 
 		fileSection("app.log", filepath.Join(sources.LogDir, sources.LogFileName)),
 		fileSection("app.log.1", filepath.Join(sources.LogDir, sources.LogFileName+".1")),
 		crashSection(sources.CrashDumpsDir),
+	}
+	if sources.CoreCrashLogs {
+		sections = append(sections, coreCrashSection(sources.LogDir))
 	}
 
 	now := float64(time.Now().UnixMilli())

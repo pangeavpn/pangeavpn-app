@@ -409,6 +409,7 @@ func (m *Main) registerConnectionHandlers() {
 					return raw, nil
 				},
 				NetworkSurvey: m.networkSurveyForReport,
+				CoreCrashLogs: true,
 				Note:          note,
 			}
 			switch m.platform {
