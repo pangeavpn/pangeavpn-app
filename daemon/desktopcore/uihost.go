@@ -3,6 +3,8 @@ package desktopcore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge/mock"
@@ -140,6 +142,9 @@ func (c *Core) uiMethods() map[string]method {
 			if err != nil {
 				return nil, err
 			}
+			// Set before the loop runs: a panic in one of the page's tasks is
+			// logged with the app's own lines, and the page carries on.
+			p.Loop().OnPanic = c.pagePanicked
 			ctx, cancel := context.WithCancel(context.Background())
 			go p.Loop().Run(ctx)
 			p.Start()
@@ -193,6 +198,19 @@ func (c *Core) uiMethods() map[string]method {
 			return nil, nil
 		},
 	}
+}
+
+// pagePanicked records a panic the presenter's loop recovered from: in the
+// app's log once the main process runs, on stderr before that (a preview).
+func (c *Core) pagePanicked(v any, stack []byte) {
+	c.mu.Lock()
+	sink := c.sink
+	c.mu.Unlock()
+	if sink == nil {
+		fmt.Fprintf(os.Stderr, "[renderer] uncaught panic: %v\n%s\n", v, stack)
+		return
+	}
+	sink.panicked("renderer", v, stack)
 }
 
 func (c *Core) presenter() (*ui.Presenter, error) {

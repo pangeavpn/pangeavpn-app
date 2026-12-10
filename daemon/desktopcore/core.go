@@ -85,6 +85,9 @@ type Core struct {
 	// main is the main-process port once app.ready ran (see mainprocess.go).
 	main          *mainProcess
 	noMainProcess bool
+	// sink is the main process's console once it started: where a panic the
+	// page's loop recovered from is written.
+	sink *consoleSink
 	// mainHost and mainDeps let a test point the main process at a temporary
 	// profile and fakes before it starts.
 	mainHost func(platform.Host) platform.Host
