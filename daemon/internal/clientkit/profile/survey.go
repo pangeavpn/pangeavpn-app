@@ -178,12 +178,14 @@ func DialledServerID(profileID string) (string, bool) {
 func PlanSurvey(servers []any, lastProfileID string) []SurveyGroup {
 	chosen := []any{}
 	last := -1
-	if lastID, ok := DialledServerID(lastProfileID); ok {
-		for i, server := range servers {
-			if id, isString := jsGet(server, "id").(string); isString && id == lastID {
-				last = i
-				break
-			}
+	// servers.find((server) => server.id === lastId): with no dialled server
+	// lastId is null, which a server whose id is null equals.
+	lastID, dialled := DialledServerID(lastProfileID)
+	for i, server := range servers {
+		id := jsGet(server, "id")
+		if text, isString := id.(string); (dialled && isString && text == lastID) || (!dialled && id == nil) {
+			last = i
+			break
 		}
 	}
 	lastHasWSS := false
