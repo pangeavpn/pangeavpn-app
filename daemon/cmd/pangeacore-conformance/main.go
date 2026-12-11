@@ -33,9 +33,11 @@ func main() {
 				log.Printf("bad request line: %v", jsonErr)
 			} else {
 				wg.Add(1)
+				// Admitted here, in the order read: see Session.Admit.
+				run := session.Admit(req)
 				go func() {
 					defer wg.Done()
-					reply := session.Handle(req)
+					reply := run()
 					writeMu.Lock()
 					defer writeMu.Unlock()
 					if err := out.Encode(reply); err != nil {
