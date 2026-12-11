@@ -1,5 +1,10 @@
 name: Build Desktop Installers
 
+# A tag, a push to master and a manual run build everything. A pull request
+# runs the tests and the Windows x64 build with its checks, and only for a
+# change they could show: the macOS and Linux shells have workflows of
+# their own (build-desktop-macos-native.yml, build-desktop-linux-native.yml)
+# that build, package and install on a pull request.
 on:
   push:
     tags:
@@ -9,6 +14,23 @@ on:
   pull_request:
     branches:
       - master
+    paths:
+      - 'daemon/**'
+      - 'apps/desktop/**'
+      - 'apps/desktop-windows/**'
+      - 'packages/**'
+      - 'scripts/**'
+      # Another platform's alone.
+      - '!scripts/a11y/macos-ax-survey.swift'
+      - '!scripts/a11y/linux-atspi-survey.py'
+      - '!scripts/gen-android-strings.mjs'
+      - '!scripts/fetch-naive-android.mjs'
+      - '!scripts/gen-ios-strings*'
+      - '!scripts/ios-*'
+      - '!scripts/ios-strings/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build-desktop.yml'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -142,10 +164,14 @@ jobs:
       # Builds the daemon and pangeacore.dll per arch, publishes the WinUI app
       # self-contained, and compiles the NSIS installer with electron-builder's
       # pinned NSIS 3.04 bundle. Each installer is verified as it is built.
+      # A pull request builds x64 only: every check below is of the x64
+      # app, and the arm64 installer is for the Windows on Arm job, which a
+      # pull request does not run.
       - name: Build Windows installers
         run: node scripts/package-windows.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PANGEA_BUILD_ARCHES: ${{ github.event_name == 'pull_request' && 'x64' || '' }}
           # Fail the build rather than quietly shipping the naive stub.
           PANGEA_REQUIRE_NAIVE: '1'
 
@@ -230,8 +256,11 @@ jobs:
   # makes it, and the x64 one, which Windows also runs there under emulation.
   # The x64 app once died while loading the core on such a machine
   # (NativeMethods.Start), which no x64 runner can show.
+  # Half an hour and more on that runner, so not on a pull request: a push
+  # to master, a tag and a manual run make it.
   windows-arm:
     name: Windows on Arm (arm64, and x64 emulated)
+    if: github.event_name != 'pull_request'
     runs-on: windows-11-arm
     needs: build-windows
     timeout-minutes: 120
@@ -266,6 +295,9 @@ jobs:
 
   build-mac:
     name: macOS (arm64 + x64)
+    # Not on a pull request: build-desktop-macos-native.yml packages and
+    # installs there.
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     needs: test
     # Notarization waits up to an hour per pkg, and Apple can be that slow.
@@ -380,6 +412,9 @@ jobs:
   # service (scripts/install-linux.sh does).
   build-linux:
     name: Linux (${{ matrix.arch }})
+    # Not on a pull request: build-desktop-linux-native.yml packages and
+    # installs there.
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     needs: test
     timeout-minutes: 60
