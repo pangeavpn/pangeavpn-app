@@ -950,12 +950,81 @@ function Test-InstalledApp {
   Stop-ProcessesUnder $script:InstallDir
 }
 
-# The native app, left running as a user's is: a preview window, which needs
-# no daemon and no account and stays up until it is closed. One process,
-# where the Electron app was several.
+# What is on the app's window, read as a screen reader reads it: the
+# AutomationIds of the sign-in field and of the recovery screen's button.
+function Get-AppScreen([System.Diagnostics.Process]$Process) {
+  try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $Process.Refresh()
+    if ($Process.MainWindowHandle -eq [IntPtr]::Zero) { return 'no window' }
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+    $ids = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+      ForEach-Object { try { $_.Current.AutomationId } catch { '' } })
+    if ($ids -contains 'LoginTokenInput') { return 'sign-in' }
+    if ($ids -contains 'DaemonRecoveryBtn') { return 'recovery' }
+    if ($ids -contains 'ServerConnectBtn' -or $ids -contains 'ServerDisconnectBtn') { return 'main' }
+    return "other ($($ids.Count) elements)"
+  } catch {
+    return "unread ($($_.Exception.Message))"
+  }
+}
+
+# The installed app as a user starts it: no preview and no mock, the real
+# main process against the service this installer has just set up. Every
+# other start in this test is a preview, which needs neither. It must start
+# its main process, open its window, find the daemon (the sign-in screen;
+# the recovery screen is what it shows when it cannot) and, started again,
+# hand over to the one that is running. It is left running for the second
+# install to close.
+function Test-RealStart {
+  if ($NoRunningApp) { return }
+  $dir = $script:InstallDir
+  $exe = Join-Path $dir 'PangeaVPN.exe'
+  Write-Step 'Start the installed app as a user does (no preview)'
+  $logged = @(Get-UiLogLines).Count
+  $process = Start-Detached $exe @()
+  $new = { @(Get-UiLogLines) | Select-Object -Skip $logged }
+  $ready = Wait-Until { @(& $new) -match 'app: window created|did not start|launch failed' } $Timeout.AppStart
+  $lines = @(& $new)
+  $lines | ForEach-Object { Write-Host "  ui.log: $_" }
+  Assert-That $ready "the app opens its window within $($Timeout.AppStart) s"
+  Assert-That ([bool]($lines -match 'app: app\.ready .*"started":\s*true')) 'its main process started (app.ready)' 'no such line in ui.log'
+  Assert-That (-not ($lines -match 'unhandled|launch failed|did not start|app\.ready failed')) 'ui.log has no failure in it'
+  $process.Refresh()
+  Assert-That (-not $process.HasExited) 'it is still running' "exit code $(if ($process.HasExited) { $process.ExitCode })"
+
+  # The daemon answers within a few polls and the loading screen gives way
+  # to sign-in; the recovery screen takes some 50 s of failed ones.
+  $screen = ''
+  $null = Wait-Until { $script:screenNow = Get-AppScreen $process; $script:screenNow -in 'sign-in', 'main', 'recovery' } 90 2000
+  $screen = $script:screenNow
+  Write-Host "the window shows: $screen"
+  if ($screen -like 'unread*' -or $screen -like 'other*' -or $screen -eq 'no window') {
+    Write-Warn "could not tell which screen the app shows ($screen)"
+  } else {
+    Assert-That ($screen -ne 'recovery') 'the app reaches the PangeaDaemon service (it shows sign-in, not service recovery)' $screen
+  }
+
+  # A second start hands over to the first and exits.
+  $logged = @(Get-UiLogLines).Count
+  $second = Start-Detached $exe @()
+  $exited = $second.WaitForExit(30000)
+  if (-not $exited) { try { $second.Kill($true) } catch { } }
+  @(& $new) | ForEach-Object { Write-Host "  ui.log: $_" }
+  Assert-That $exited 'a second start exits within 30 s'
+  Assert-That ([bool](@(& $new) -match 'another instance is running; handed off')) 'it handed over to the running app'
+  $running = @(Get-ProcessesUnder $dir)
+  Assert-That ($running.Count -eq 1) 'one process runs from the install directory' (Format-Processes $running)
+  Complete-Phase 'Starting the installed app for real'
+}
+
+# The native app, left running as a user's is: the real app when the service
+# is there for it (Test-RealStart may have left it running already, in which
+# case this start hands over to it), which is one process where the
+# Electron app was several.
 function Start-NativeApp([string]$For) {
   $dir = $script:InstallDir
-  $null = Start-Detached (Join-Path $dir 'PangeaVPN.exe') @('--preview=state=connected')
+  $null = Start-Detached (Join-Path $dir 'PangeaVPN.exe') @()
   $null = Wait-Until { @(Get-ProcessesUnder $dir).Count -gt 0 } 30
   Start-Sleep -Seconds 5
   $running = @(Get-ProcessesUnder $dir)
@@ -1045,6 +1114,7 @@ try {
   Start-ElectronApp
   Install-Native
   Test-InstalledApp
+  Test-RealStart
   Update-RunningApp
   Uninstall-Native
   Write-Host ''
