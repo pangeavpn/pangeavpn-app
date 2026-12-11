@@ -26,6 +26,11 @@ window.pangea label.toast.toast-success {
   box-shadow: 0 4px 24px rgba(22, 163, 74, 0.28);
 }
 
+window.pangea label.toast.toast-notice {
+  background-color: rgba(180, 83, 9, 0.9);
+  box-shadow: 0 4px 24px rgba(180, 83, 9, 0.28);
+}
+
 window.pangea label.toast.toast-out {
   opacity: 0;
 }

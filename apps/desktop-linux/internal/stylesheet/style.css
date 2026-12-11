@@ -234,6 +234,13 @@ window.pangea.rtl .hero-card {
   border: 1px solid alpha(@accent, 0.38);
 }
 
+/* A filter the user trusts decrypts the route: the split chip in the warning colour. */
+.hero-inspect {
+  color: @warning;
+  background-color: alpha(@warning, 0.14);
+  border-color: alpha(@warning, 0.38);
+}
+
 .hero-split-label {
   font-size: 9.92px;
   font-weight: 700;
