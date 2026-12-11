@@ -5094,10 +5094,17 @@ function rememberRegion(key: string): void {
   }
 }
 
-/** The node a region would connect to: the user's pin, else the lightest. */
+/**
+ * The node a region's row stands for: the user's pin, else the node already
+ * selected there, else the lightest. Loads move, so the lightest alone would
+ * name a node the tunnel is not on.
+ */
 function nodeForRegion(region: Region): ServerInfo {
-  const pinned = pinnedNodeId && region.nodes.find((n) => n.id === pinnedNodeId);
-  return pinned || pickNode(region);
+  for (const id of [pinnedNodeId, serverSelect.value]) {
+    const node = id && region.nodes.find((n) => n.id === id);
+    if (node) return node;
+  }
+  return pickNode(region);
 }
 
 function selectedRegion(): Region | undefined {
@@ -5166,9 +5173,12 @@ function buildRegionRow(region: Region, forPicker: boolean): HTMLElement {
   const sub = document.createElement("span");
   sub.className = "region-sub";
   if (isCurrent) {
+    // No longer the lightest: only the node it is on, without the claim.
     sub.textContent = pinnedNodeId
       ? t("region.pinned", { node: node.id })
-      : count > 1 ? t("region.bestOf", { node: node.id, count: String(count) }) : node.id;
+      : count > 1 && node.id === pickNode(region).id
+        ? t("region.bestOf", { node: node.id, count: String(count) })
+        : node.id;
   } else {
     sub.textContent = count > 1 ? t("region.autoOf", { count: String(count) }) : node.id;
   }
