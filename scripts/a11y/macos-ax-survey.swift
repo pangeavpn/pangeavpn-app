@@ -8,6 +8,7 @@
 //   ./ax-survey <pid> [--label name] [--all] [--enhanced] [--strict] [--min-interactive N]
 //
 // --all       every element, indented, not only the interactive ones
+// --attributes  with --all, the names of each element's attributes
 // --enhanced  set AXEnhancedUserInterface on the app first, as VoiceOver does
 // --strict    exit 1 when an interactive element has no name, or there are
 //             fewer than --min-interactive of them
@@ -23,6 +24,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 var label = "app"
 var showAll = false
+var showAttributes = false
 var enhanced = false
 var strict = false
 var minInteractive = 0
@@ -34,6 +36,8 @@ while position < arguments.count {
     let argument = arguments[position]
     if argument == "--all" {
         showAll = true
+    } else if argument == "--attributes" {
+        showAttributes = true
     } else if argument == "--enhanced" {
         enhanced = true
     } else if argument == "--strict" {
@@ -155,6 +159,16 @@ func walk(_ element: AXUIElement, _ depth: Int) {
         }
         if showAll {
             line += "  [\(axFrame(element))]"
+            let hidden = axText(element, "AXHidden")
+            if !hidden.isEmpty {
+                line += "  hidden=\(hidden)"
+            }
+            if showAttributes {
+                var names: CFArray?
+                if AXUIElementCopyAttributeNames(element, &names) == .success, let list = names as? [String] {
+                    line += "  {\(list.joined(separator: " "))}"
+                }
+            }
         }
         if isInteractive {
             interactiveCount += 1
