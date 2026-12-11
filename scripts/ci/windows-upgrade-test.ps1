@@ -1021,6 +1021,42 @@ function Test-RealStart {
   Complete-Phase 'Starting the installed app for real'
 }
 
+# The start a login makes: with --hidden the app is up in the tray and its
+# window stays out of sight, and starting it again, as its shortcut does,
+# brings the window up. A window the main process creates and does not show
+# is not a main window to Windows, which is what is read here.
+function Test-HiddenStart {
+  if ($NoRunningApp) { return }
+  $dir = $script:InstallDir
+  $exe = Join-Path $dir 'PangeaVPN.exe'
+  Write-Step 'Start the app as a login starts it (--hidden), then from its shortcut'
+  Stop-ProcessesUnder $dir
+  $null = Wait-Until { @(Get-ProcessesUnder $dir).Count -eq 0 } 30
+  $logged = @(Get-UiLogLines).Count
+  $new = { @(Get-UiLogLines) | Select-Object -Skip $logged }
+  $process = Start-Detached $exe @('--hidden')
+  $ready = Wait-Until { @(& $new) -match 'app: window created|did not start|launch failed' } $Timeout.AppStart
+  Assert-That $ready "the app is up within $($Timeout.AppStart) s"
+  # Long enough for a window that was going to show to have shown.
+  Start-Sleep -Seconds 6
+  $process.Refresh()
+  Assert-That (-not $process.HasExited) 'it is running' "exit code $(if ($process.HasExited) { $process.ExitCode })"
+  Assert-That ($process.MainWindowHandle -eq [IntPtr]::Zero) 'it shows no window' "window $($process.MainWindowHandle) '$($process.MainWindowTitle)'"
+
+  $second = Start-Detached $exe @()
+  $exited = $second.WaitForExit(30000)
+  if (-not $exited) { try { $second.Kill($true) } catch { } }
+  Assert-That $exited 'a start from the shortcut exits within 30 s (it hands over)'
+  $shown = Wait-Until { $process.Refresh(); $process.MainWindowHandle -ne [IntPtr]::Zero } 30
+  Assert-That $shown 'and the window of the app that was running comes up within 30 s'
+  $lines = @(& $new)
+  $lines | ForEach-Object { Write-Host "  ui.log: $_" }
+  Assert-That (-not ($lines -match 'unhandled|launch failed|did not start|app\.ready failed')) 'ui.log has no failure in it'
+  $running = @(Get-ProcessesUnder $dir)
+  Assert-That ($running.Count -eq 1) 'one process runs from the install directory' (Format-Processes $running)
+  Complete-Phase 'Starting the app hidden'
+}
+
 # A service that is not running when the app starts (stopped by hand, or
 # left down by something that went wrong) is started by the app, with no
 # prompt: the installer lets a user start it. The app must then come up on
@@ -1149,6 +1185,7 @@ try {
   Install-Native
   Test-InstalledApp
   Test-RealStart
+  Test-HiddenStart
   Test-StoppedService
   Update-RunningApp
   Uninstall-Native
