@@ -27,10 +27,15 @@ internal static class HostSelfTest
         timer.IsRepeating = false;
         timer.Tick += async (_, _) =>
         {
-            var host = new HostService(core, window);
             var results = new List<object>();
+            HostService? host = null;
+            // Whatever goes wrong, the file is written and the app exits: a
+            // caller waits on both.
+            try
+            {
+            host = new HostService(core, window);
             var icon = Path.Combine(AppContext.BaseDirectory, "build", "PangeaVPN.ico");
-            var lnk = Directory.EnumerateFiles(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "*.lnk", SearchOption.AllDirectories).FirstOrDefault() ?? "";
+            var lnk = FirstStartMenuLink();
             var steps = new (string Method, string Args)[]
             {
                 ("createWindow", """[{"width":640,"height":440,"center":true,"frame":true,"useContentSize":true,"resizable":false}]"""),
@@ -73,10 +78,47 @@ internal static class HostSelfTest
                     results.Add(new { method, ok = false, error = ex.Message });
                 }
             }
-            host.Dispose();
-            File.WriteAllText(file, JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
-            Application.Current.Exit();
+            }
+            catch (Exception ex)
+            {
+                results.Add(new { method = "selftest", ok = false, error = ex.Message });
+            }
+            finally
+            {
+                try
+                {
+                    host?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    results.Add(new { method = "dispose", ok = false, error = ex.Message });
+                }
+                try
+                {
+                    File.WriteAllText(file, JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
+                }
+                catch (Exception ex)
+                {
+                    UiLog.Write($"host-selftest: could not write {file}: {ex.Message}");
+                }
+                Application.Current.Exit();
+            }
         };
         timer.Start();
+    }
+
+    /// <summary>Any shortcut from the all-users Start Menu, "" when there is
+    /// none or a folder under it cannot be read.</summary>
+    private static string FirstStartMenuLink()
+    {
+        try
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+            return Directory.EnumerateFiles(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "*.lnk", options).FirstOrDefault() ?? "";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
     }
 }
