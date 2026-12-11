@@ -34,7 +34,8 @@
                 <BitmapIcon x:Name="BrandLogo" Width="28" Height="28" ShowAsMonochrome="True"
                             UriSource="ms-appx:///Assets/logo-africa.png" Foreground="{StaticResource Accent}"
                             VerticalAlignment="Center" />
-                <TextBlock x:Name="AppVersion" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"
+                <!-- index.ts listens on it (five clicks: verbose errors) and gives it cursor: pointer. -->
+                <TextBlock x:Name="AppVersion" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center" c:CursorRoot.Cursor="Pointer"
                            FontFamily="{StaticResource BodyFont}" FontSize="10.4" Foreground="{ThemeResource TextMuted}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <!-- applyTheme() replaces the SVG with a text glyph: sun in dark, moon in light. -->
