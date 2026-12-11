@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The behaviour is specified by src/shared/wireguardEndpoint.test.ts, run
-// against this package by apps/desktop/conformance; these cover the Go API.
+// src/shared/wireguardEndpoint.test.ts, which specified the behaviour, is
+// gone; these cover the Go API.
 func TestParseNodeWireGuardEndpoint(t *testing.T) {
 	for in, want := range map[string]string{
 		" 198.51.100.20:51820 ": "198.51.100.20:51820",

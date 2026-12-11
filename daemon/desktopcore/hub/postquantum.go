@@ -3,8 +3,8 @@
 // daemon (shared/postQuantum.ts), the CONNECT-proxy transport
 // (hubTransport.ts), the per-network route memory (hubRouteMemory.ts) and the
 // TLS SNI probe (sniProbe.ts). Each is a line-by-line port of the Electron
-// main process's TypeScript; the old TS tests run against it unchanged
-// through apps/desktop/conformance.
+// main process's TypeScript, held to the old TS tests before they were
+// removed.
 package hub
 
 import (

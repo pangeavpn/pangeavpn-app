@@ -110,8 +110,7 @@ func (s *SealedRequest) OpenInner(encrypted EncryptedResponse) (InnerResponse, e
 }
 
 // ReplyKey is what Open needs: the s2c key and the associated data. Only for
-// carrying a sealed request across a process boundary (the conformance
-// bridge, whose synchronous calls each run in a fresh process); see OpenReply.
+// carrying a sealed request across a process boundary; see OpenReply.
 func (s *SealedRequest) ReplyKey() (s2c, aad []byte) {
 	return s.s2c, s.aad
 }

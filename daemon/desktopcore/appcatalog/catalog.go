@@ -1,8 +1,8 @@
 // Package appcatalog is a port of apps/desktop/src/main/appCatalogParse.ts:
 // the pure half of the split-tunnel installed-app list. It turns Start-menu
 // shortcuts, Steam and Epic manifests, macOS bundles and Linux .desktop
-// entries into rules the daemon accepts. Behaviour must stay identical: the
-// old appCatalogParse.test.ts runs against this through apps/desktop/conformance.
+// entries into rules the daemon accepts. It was held to that module's tests
+// before they were removed.
 //
 // Platform arguments use Node's names: "win32", "darwin", "linux".
 package appcatalog

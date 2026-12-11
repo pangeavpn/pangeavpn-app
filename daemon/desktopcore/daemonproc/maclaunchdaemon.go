@@ -5,8 +5,8 @@ import (
 )
 
 // A port of apps/desktop/src/main/macLaunchDaemon.ts: the shell for the
-// elevated restart of the installed macOS LaunchDaemon. The old TS test runs
-// against it through apps/desktop/conformance.
+// elevated restart of the installed macOS LaunchDaemon. It was held to that
+// module's test before the test was removed.
 
 // MacLaunchDaemonRestartCommand is macLaunchDaemonRestartCommand.
 //

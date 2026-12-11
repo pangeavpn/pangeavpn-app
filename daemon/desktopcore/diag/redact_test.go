@@ -2,8 +2,8 @@ package diag
 
 import "testing"
 
-// The full behaviour is pinned by src/main/diagnosticsRedact.test.ts through
-// the conformance run; these are spot checks with the TS module's output.
+// src/main/diagnosticsRedact.test.ts pinned the full behaviour and is gone;
+// these are spot checks with the TS module's output.
 func TestRedactDiagnostics(t *testing.T) {
 	for _, c := range []struct{ line, home, want string }{
 		{"route 10.8.0.2/32 via 8.8.8.8", "", "route 10.8.0.2/32 via [redacted:ipv4]"},

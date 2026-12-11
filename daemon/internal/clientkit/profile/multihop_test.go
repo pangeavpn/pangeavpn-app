@@ -10,8 +10,8 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 )
 
-// The behaviour is specified by src/shared/multihop.test.ts, run against
-// this package by apps/desktop/conformance; these cover the Go API.
+// src/shared/multihop.test.ts, which specified the behaviour, is gone; these
+// cover the Go API.
 
 func load(f float64) *float64 { return &f }
 

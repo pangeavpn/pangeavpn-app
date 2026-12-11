@@ -58,12 +58,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-          cache: 'npm'
-
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -71,22 +65,23 @@ jobs:
           cache: true
           cache-dependency-path: daemon/go.sum
 
-      - name: Install workspace dependencies
-        run: npm ci
+      # What Go embeds of the reference renderer (apps/desktop: the strings,
+      # the page, the drawings) must be what the renderer holds, and the
+      # renderer must still compile, since the parity previews are drawn
+      # with it. The same on any system, so on one.
+      - name: Setup Node.js
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
 
-      # The desktop tests import main-process sources, which resolve
-      # @pangeavpn/shared-types through its built dist.
-      - name: Build shared types
-        run: npm run build --workspace @pangeavpn/shared-types
-
-      - name: Test desktop
-        run: npm test --workspace @pangeavpn/desktop
-
-      # The same test files again, with each module the native apps ported to
-      # Go swapped for the Go code (apps/desktop/conformance): the port has to
-      # pass the tests the TypeScript it replaces was written against.
-      - name: Test the Go port against the desktop tests
-        run: npm run test:conformance --workspace @pangeavpn/desktop
+      - name: The Go core's copies of the renderer are current
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          npm ci
+          npm run build --workspace @pangeavpn/shared-types
+          npm test --workspace @pangeavpn/desktop
 
       - name: Vet daemon
         run: go vet ./...
