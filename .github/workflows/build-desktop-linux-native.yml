@@ -254,10 +254,10 @@ jobs:
           SH
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" \
             bash /tmp/a11y-run.sh "$PWD/apps/desktop-linux/pangeavpn" \
-              'connected=state=CONNECTED' \
-              'signin=auth=0' \
-              'settings=state=CONNECTED&click=menuBtn,menuSettingsBtn' \
-              'picker=state=CONNECTED&click=serverPickerBtn'
+              'connected=state=CONNECTED&platform=linux' \
+              'signin=auth=0&platform=linux' \
+              'settings=state=CONNECTED&platform=linux&click=menuBtn,menuSettingsBtn' \
+              'picker=state=CONNECTED&platform=linux&click=serverPickerBtn'
 
       - name: Upload parity images
         if: always()

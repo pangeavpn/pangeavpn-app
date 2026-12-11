@@ -230,7 +230,11 @@ func (v *loginView) update(d *uitree.Document) {
 	if l.Link != "" {
 		link = ` <a href="` + html.EscapeString(l.LinkHref) + `">` + html.EscapeString(l.Link) + `</a>`
 	}
-	setMarkup(v.subtitle, html.EscapeString(l.Subtitle)+link)
+	if markup := html.EscapeString(l.Subtitle) + link; v.subtitle.Label() != markup || !v.subtitle.UseMarkup() {
+		v.subtitle.SetMarkup(markup)
+		// The label makes its links anew from the markup.
+		nameLink(v.subtitle, l.Link)
+	}
 	v.token.apply(l.Token)
 	applyButton(v.cached, l.CachedToken)
 	setText(v.cachedLbl, l.CachedToken.Label)

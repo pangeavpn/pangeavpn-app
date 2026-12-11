@@ -18,7 +18,7 @@ import time
 import pyatspi
 
 INTERACTIVE = {
-    "push button", "toggle button", "check box", "radio button", "switch",
+    "button", "push button", "toggle button", "check box", "radio button", "switch",
     "entry", "text", "password text", "combo box", "link", "menu item",
     "check menu item", "radio menu item", "list item", "page tab", "slider",
     "spin button",
