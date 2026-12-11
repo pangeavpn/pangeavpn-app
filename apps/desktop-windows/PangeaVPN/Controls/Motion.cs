@@ -145,8 +145,8 @@ internal static class Motion
     // So endless motion is stepped from one timer instead, 10 times a
     // second: each step is a frame, and a frame of this window costs a few
     // milliseconds of processor whatever changed in it. The two motions
-    // stepped this way cover about a pixel a second, so a tenth of a second
-    // is a step nobody can see. They step only while their element can be
+    // stepped this way move less than a pixel in a tenth of a second, so
+    // the steps cannot be seen. They step only while their element can be
     // seen in a window that is showing. Fast motion (a spinner) keeps its
     // storyboard, begun and stopped by the same timer.
 

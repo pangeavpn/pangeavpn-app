@@ -120,11 +120,14 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	}
 
 	// The orbit turns and the plates drift: redraw the map layers on the
-	// frame clock, at most ~30 times a second outside a transition.
+	// frame clock, every frame during a transition and ten times a second
+	// outside one. Idle motion is under a pixel in a tenth of a second, and
+	// each redraw paints the whole map: at 30 a second an idle window took
+	// a quarter of a core.
 	s.root.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
 		now := time.Now()
 		busy := s.painter != nil && s.painter.Transitioning(now)
-		if busy || now.Sub(s.lastFrame) >= 33*time.Millisecond {
+		if busy || now.Sub(s.lastFrame) >= 100*time.Millisecond {
 			s.lastFrame = now
 			if s.main.root.Visible() {
 				s.bg.QueueDraw()
