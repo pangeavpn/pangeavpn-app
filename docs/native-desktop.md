@@ -228,27 +228,40 @@ the user's language, and none is written in a shell.
   modifiers, with announcements for live regions.
   `scripts/a11y/macos-ax-survey.swift` reads the running app's tree
   through the API VoiceOver reads with (AXUIElement), and the native
-  workflow runs it on six previews and on the installed app at sign-in:
-  every interactive element must have a name (6 at sign-in, 9 on the main
+  workflow runs it on eleven previews and on the installed app at sign-in:
+  every interactive element must have a name (6 at sign-in, 8 on the main
   screen, 38 in the settings, 5 in the picker), no text, image or unknown
   element may be silent, and no control's frame may run past its window.
   A button with `aria-pressed` is a toggle with a state, as a checkbox is;
-  the chosen one of a set says it is selected. What the first reading
-  found, and the rules that came of it (`DomAccessibility.swift`):
+  the chosen one of a set says it is selected; a button with
+  `aria-expanded` says collapsed or expanded. The survey can also press an
+  element as VoiceOver does and click on one with the pointer, which is
+  how CI clicks the version until verbose errors come on. What the first
+  reading found, and the rules that came of it (`DomAccessibility.swift`):
   - `accessibilityHidden(false)` does not leave a view alone: it shows
     everything inside it, whatever a view further in says. One on the
     window's outer layer had the closed menu's items, the map, the
     click-catchers and the whole main screen under the settings in the
-    tree. Every flag goes through `domAway`, which hides or says nothing
-    (`accessibilityHidden(true, isEnabled:)`, macOS 15). macOS 14 has no
-    such call and keeps the old one; no runner has macOS 14, so what its
-    tree holds is not known.
+    tree. A view that holds others is hidden with `domLayerAway`, which
+    hides or says nothing (`accessibilityHidden(true, isEnabled:)`,
+    macOS 15).
+  - macOS 14 has no such call. There a layer says nothing of itself and
+    tells the views inside it through the environment, and each element
+    (a text, a control, a field, a named image) hides itself: a false on
+    an element shows nothing it should not. No runner has macOS 14, so
+    `PANGEAVPN_AX_LEGACY_HIDING=1` takes that way on any macOS and CI
+    reads every preview a second time with it: the same elements, but for
+    a group, a grid or a scroll area in a hidden layer (the settings'
+    own under a card), which holds other views and so stays, with no
+    name and nothing in it. What macOS 14 itself does with all this has
+    not been read.
   - A representation that chooses its stand-in inside itself takes the
     room its parent offered for its frame on macOS 26. The choice is made
     outside it.
-  - Not carried: `aria-expanded`. SwiftUI has no way to say collapsed or
-    expanded of a button, so the menu button and the settings' pickers do
-    not; on Windows and Linux they do.
+  - SwiftUI has no way to say collapsed or expanded of a button. The
+    stand-in of a button with `aria-expanded` is an AppKit element
+    (`DomDisclosingElement`) that answers `AXExpanded`, a pop-up button
+    where the page says `aria-haspopup`, as the renderer had it.
 
 Nobody has yet used any of the three with Narrator, Orca or VoiceOver: the
 above is what the accessibility APIs report, not how it sounds.
