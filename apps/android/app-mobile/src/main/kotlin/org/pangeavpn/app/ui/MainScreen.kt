@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.pangeavpn.app.BuildConfig
 import org.pangeavpn.core.groupRegions
 import org.pangeavpn.core.model.ConnState
@@ -71,7 +72,10 @@ fun MainScreen(
     onConnectRequested: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val status by connectionViewModel.status.collectAsState()
+    // Collected only while the screen is on show: this is what keeps the core polled.
+    val status by connectionViewModel.liveStatus.collectAsStateWithLifecycle(
+        initialValue = connectionViewModel.status.value,
+    )
     val uiState by connectionViewModel.uiState.collectAsState()
 
     var showServerSheet by remember { mutableStateOf(false) }

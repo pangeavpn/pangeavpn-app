@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.pangeavpn.core.Region
 import org.pangeavpn.core.groupRegions
 import org.pangeavpn.core.model.ConnState
@@ -64,7 +65,10 @@ import org.pangeavpn.ui.theme.LocalThemeToggle
  */
 @Composable
 fun MainScreen(connectionViewModel: ConnectionViewModel, settingsViewModel: SettingsViewModel) {
-    val status by connectionViewModel.status.collectAsState()
+    // Collected only while the screen is on show: this is what keeps the core polled.
+    val status by connectionViewModel.liveStatus.collectAsStateWithLifecycle(
+        initialValue = connectionViewModel.status.value,
+    )
     val uiState by connectionViewModel.uiState.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
 
