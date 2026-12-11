@@ -209,6 +209,41 @@ jobs:
             exit 1
           fi
 
+      # Each screen as VoiceOver is given it, read through the API it reads
+      # with (AXUIElement): the tree is there, and every interactive element
+      # in it has a name. The same screens the Linux and Windows surveys
+      # read, one of them in Spanish.
+      - name: Accessibility tree
+        run: |
+          APP="$APP_DIR/build/Release/PangeaVPN.app"
+          swiftc -O scripts/a11y/macos-ax-survey.swift -o "$OUT/ax-survey"
+          failed=0
+          for q in \
+            "auth=0" \
+            "state=CONNECTED" \
+            "state=CONNECTED&click=menuBtn" \
+            "state=CONNECTED&click=menuBtn,menuSettingsBtn" \
+            "state=CONNECTED&click=serverPickerBtn" \
+            "state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn"; do
+            name=$(echo "$q" | tr '=&,' '-__')
+            "$APP/Contents/MacOS/PangeaVPN" --ui-preview="$q" --quit-after=60 > "$OUT/ax-$name.log" 2>&1 &
+            pid=$!
+            # Clicks go out 0.7s apart after load.
+            sleep $((5 + $(echo "$q" | grep -o ',' | wc -l | tr -d ' ') + 1))
+            set +e
+            "$OUT/ax-survey" "$pid" --label "$q" --strict --min-interactive 2 > "$OUT/ax-$name.txt" 2>&1
+            status=$?
+            set -e
+            cat "$OUT/ax-$name.txt"
+            if [ "$status" != 0 ]; then
+              echo "::error::$q: an interactive element has no name, or the tree was not read"
+              failed=1
+            fi
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
+          done
+          [ "$failed" = 0 ]
+
       - name: Start the renderer preview
         run: |
           # The renderer imports @pangeavpn/shared-types through its built dist.
@@ -602,22 +637,11 @@ jobs:
             *) echo "::error::the app reached neither sign-in nor service recovery in 120 s"; fail=1 ;;
           esac
 
-          # What VoiceOver would be given, read through the API it reads
-          # with. For the record, and nothing here fails the step: the
-          # runner may not let this process read another app's window. The
-          # Finder is read the same way, to tell an app that shows nothing
-          # from an API that answers nothing.
-          if swiftc -O scripts/a11y/macos-ax-survey.swift -o "$OUT/ax-survey" > "$OUT/ax-survey-build.log" 2>&1; then
-            "$OUT/ax-survey" "$pid" --label sign-in > "$OUT/ax.txt" 2>&1 || true
-            cat "$OUT/ax.txt"
-            if grep -q "^== sign-in: .* 0 interactive" "$OUT/ax.txt"; then
-              echo "-- again, as VoiceOver announces itself to an app"
-              "$OUT/ax-survey" "$pid" --label sign-in-enhanced --all 2>&1 | head -80 || true
-              echo "-- the Finder, read the same way"
-              "$OUT/ax-survey" "$(pgrep -x Finder | head -1)" --label Finder 2>&1 | grep -E "^(trusted|==)" || true
-            fi
-          else
-            echo "-- the survey did not compile"; head -30 "$OUT/ax-survey-build.log"
+          # What VoiceOver is given on that screen, read through the API it
+          # reads with: the sign-in controls, each with a name.
+          swiftc -O scripts/a11y/macos-ax-survey.swift -o "$OUT/ax-survey"
+          if ! "$OUT/ax-survey" "$pid" --label sign-in --strict --min-interactive 2; then
+            echo "::error::the installed app's sign-in screen has a control without a name, or could not be read"; fail=1
           fi
 
           # A second start hands over to the first and exits.
