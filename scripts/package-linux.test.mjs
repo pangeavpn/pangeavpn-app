@@ -10,7 +10,9 @@ import {
   RESOURCE_ICONS,
   appImageFileName,
   appRun,
+  bootLockUnit,
   controlFile,
+  daemonUnit,
   debFileName,
   debVersion,
   desktopEntry,
@@ -18,6 +20,7 @@ import {
   parseShlibs,
   postinst,
   postrm,
+  prerm,
   validVersion
 } from "./package-linux.mjs";
 
@@ -80,8 +83,48 @@ test("postinst links /usr/bin/pangeavpn through the alternative Electron registe
   assert.match(s, /APP='\/opt\/PangeaVPN\/pangeavpn'/);
   assert.match(s, /LINK='\/usr\/bin\/pangeavpn'/);
   assert.ok(!s.includes("chrome-sandbox"), "no Electron sandbox step");
-  assert.ok(!/systemctl/.test(s), "the daemon's service stays install-linux.sh's");
   assert.match(s, /^\s+configure\)$/m);
+});
+
+// The package was once the app alone, as Electron's was, with the service
+// left to install-linux.sh. Since releases carry it, installing it is the
+// whole install.
+test("postinst sets the daemon's service up, and only where there is a systemd to ask", () => {
+  const s = postinst();
+  assert.match(s, /groupadd --system 'pangeavpn'/);
+  assert.match(s, /usermod -aG 'pangeavpn' "\$member"/);
+  assert.match(s, /installer="\$\{SUDO_USER:-\}"/);
+  assert.match(s, /mkdir -p '\/etc\/pangeavpn'/);
+  assert.match(s, /systemctl enable 'pangea-killswitch-boot\.service' 'pangea-daemon\.service'/);
+  // Every call that needs a running systemd is behind the check for one.
+  for (const call of ["daemon-reload", "restart 'pangea-daemon.service'"]) {
+    const at = s.indexOf(`systemctl ${call}`);
+    assert.ok(at > 0, call);
+    const guard = s.lastIndexOf("if [ -d /run/systemd/system ]; then", at);
+    assert.ok(guard > 0 && !s.slice(guard, at).includes("\n      fi"), `${call} is guarded`);
+  }
+  // An install the script made gives way: its units would be read first.
+  assert.match(s, /grep -qs '\^ExecStart=\/usr\/local\/bin\/pangea-daemon' '\/etc\/systemd\/system\/pangea-daemon\.service'/);
+});
+
+test("the units start the daemon the package installs, with its state in /etc/pangeavpn", () => {
+  for (const unit of [daemonUnit(), bootLockUnit()]) {
+    assert.match(unit, /^ExecStart=\/opt\/PangeaVPN\/resources\/daemon\/daemon/m);
+    assert.match(unit, /^Environment=PANGEA_APP_SUPPORT_DIR=\/etc\/pangeavpn$/m);
+    assert.match(unit, /^WantedBy=multi-user\.target$/m);
+  }
+  assert.match(bootLockUnit(), /--arm-boot-lock$/m);
+  assert.match(bootLockUnit(), /^Before=network-pre\.target/m);
+  assert.match(daemonUnit(), /^After=network-online\.target pangea-killswitch-boot\.service$/m);
+});
+
+test("prerm stops the daemon and lifts the kill switch on a remove, never on an upgrade", () => {
+  const s = prerm();
+  assert.match(s, /^#!\/bin\/sh\nset -e\n/);
+  assert.match(s, /^\s+remove\|deconfigure\)$/m);
+  assert.match(s, /systemctl stop 'pangea-daemon\.service'/);
+  assert.match(s, /'\/opt\/PangeaVPN\/resources\/daemon\/daemon' --clear-killswitch/);
+  assert.ok(!/upgrade/.test(s));
 });
 
 test("postrm only unlinks on remove or purge, never on upgrade", () => {
@@ -90,6 +133,8 @@ test("postrm only unlinks on remove or purge, never on upgrade", () => {
   assert.match(s, /^\s+remove\|purge\)$/m);
   assert.match(s, /update-alternatives --remove 'pangeavpn' '\/opt\/PangeaVPN\/pangeavpn'/);
   assert.ok(!/upgrade/.test(s.replace(/^#.*$/gm, "")));
+  // The daemon's state goes with a purge, not with a remove.
+  assert.match(s, /if \[ "\$1" = purge \]; then\n\s+rm -rf '\/etc\/pangeavpn'/);
 });
 
 test("AppRun starts the binary beside it, where resources/ sits", () => {

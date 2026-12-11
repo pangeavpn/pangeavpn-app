@@ -24,10 +24,12 @@
 // (chrome-sandbox, locales, app.asar, ...) itself, since the old package owns
 // them and the new one does not ship them.
 //
-// Like the Electron .deb, it does not install the daemon's systemd units:
-// scripts/install-linux.sh still sets up pangea-daemon.service (with the
-// daemon at /usr/local/bin/pangea-daemon, the pangeavpn group and
-// /etc/pangeavpn), and the maintainer scripts leave that service alone.
+// Unlike the Electron .deb, it sets up the daemon as scripts/install-linux.sh
+// does, so that installing the package is the whole install: the two units
+// in /usr/lib/systemd/system (the daemon stays where the package puts it),
+// the pangeavpn group with whoever ran the install in it, /etc/pangeavpn,
+// and the services enabled and started. It takes over from an install the
+// script made, and gives the kill switch back when it is removed.
 //
 // The AppImage does not bundle GTK or libadwaita. gotk4 calls GTK 4.22 and
 // libadwaita 1.9 symbols unconditionally, so the app needs a distribution
@@ -53,6 +55,16 @@ export const INSTALL_DIR = "/opt/PangeaVPN";
 export const EXECUTABLE = "pangeavpn";
 export const APP_PATH = `${INSTALL_DIR}/${EXECUTABLE}`;
 export const MAINTAINER = "Pangea <support@pangeavpn.org>";
+export const DAEMON_PATH = `${INSTALL_DIR}/resources/daemon/daemon`;
+export const DAEMON_GROUP = "pangeavpn";
+export const DAEMON_STATE_DIR = "/etc/pangeavpn";
+export const UNIT_DIR = "/usr/lib/systemd/system";
+export const DAEMON_UNIT = "pangea-daemon.service";
+export const BOOT_LOCK_UNIT = "pangea-killswitch-boot.service";
+// What scripts/install-linux.sh leaves: units in /etc, which systemd reads
+// before the package's, and a daemon of its own.
+export const SCRIPT_UNIT_DIR = "/etc/systemd/system";
+export const SCRIPT_DAEMON = "/usr/local/bin/pangea-daemon";
 export const HOMEPAGE = "https://pangeavpn.org";
 
 // electron-builder's linux.extraResources plus the top-level ones, which the
@@ -160,10 +172,55 @@ export function controlFile({ version, arch, installedSizeKiB, depends }) {
 // leave behind: directories that held files the old package did not own.
 export const ELECTRON_LEFTOVERS = ["locales", "resources/app.asar.unpacked", "swiftshader"];
 
+// The units scripts/install-linux.sh writes, with the daemon at the
+// package's path. A lock the last session left must be back before any
+// interface is configured; the daemon itself starts too late for that, so a
+// oneshot re-applies it first.
+export function bootLockUnit() {
+  return `[Unit]
+Description=PangeaVPN kill switch (boot re-arm)
+DefaultDependencies=no
+After=local-fs.target
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=${DAEMON_PATH} --arm-boot-lock
+Environment=HOME=/root
+Environment=PANGEA_APP_SUPPORT_DIR=${DAEMON_STATE_DIR}
+
+[Install]
+WantedBy=multi-user.target
+`;
+}
+
+export function daemonUnit() {
+  return `[Unit]
+Description=PangeaVPN Daemon
+After=network-online.target ${BOOT_LOCK_UNIT}
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${DAEMON_PATH}
+Environment=HOME=/root
+Environment=PANGEA_APP_SUPPORT_DIR=${DAEMON_STATE_DIR}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+`;
+}
+
 // postinst: what electron-builder's after-install did, less the
 // chrome-sandbox setuid bit: /usr/bin/pangeavpn through alternatives (the
 // same name, link and priority, so an upgrade from Electron finds its own
-// entry already there), then the desktop and icon caches.
+// entry already there), then the desktop and icon caches, then the daemon's
+// service. Every systemd step is skipped where there is no systemd (a
+// container, a chroot): the package still installs there.
 export function postinst() {
   return `#!/bin/sh
 set -e
@@ -195,6 +252,78 @@ case "$1" in
     if command -v gtk-update-icon-cache > /dev/null 2>&1; then
       gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
     fi
+
+    # The root daemon writes its token file readable by this group, so the
+    # app, running as the ordinary user, can read it without world access.
+    if ! getent group '${DAEMON_GROUP}' > /dev/null 2>&1; then
+      groupadd --system '${DAEMON_GROUP}' || true
+    fi
+    # Whoever ran the install is in it. Where nobody can be named (a
+    # software centre), every account a person signs in to is: otherwise
+    # the app could not reach the daemon and could not say how to fix it.
+    # A new member's session has the group from the next sign-in on.
+    installer="\${SUDO_USER:-}"
+    if [ -z "$installer" ] && [ -n "\${PKEXEC_UID:-}" ]; then
+      installer="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"
+    fi
+    if [ "$installer" = root ]; then
+      installer=""
+    fi
+    if [ -n "$installer" ]; then
+      members="$installer"
+    else
+      members="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1 }')"
+    fi
+    for member in $members; do
+      usermod -aG '${DAEMON_GROUP}' "$member" || true
+    done
+    mkdir -p '${DAEMON_STATE_DIR}'
+
+    # An install scripts/install-linux.sh made has units in /etc, which
+    # systemd reads in place of the package's, and a daemon of its own that
+    # no package would ever update. The package takes over from it.
+    if grep -qs '^ExecStart=${SCRIPT_DAEMON}' '${SCRIPT_UNIT_DIR}/${DAEMON_UNIT}'; then
+      if command -v systemctl > /dev/null 2>&1; then
+        systemctl disable '${DAEMON_UNIT}' '${BOOT_LOCK_UNIT}' > /dev/null 2>&1 || true
+      fi
+      rm -f '${SCRIPT_UNIT_DIR}/${DAEMON_UNIT}' '${SCRIPT_UNIT_DIR}/${BOOT_LOCK_UNIT}' '${SCRIPT_DAEMON}'
+    fi
+
+    if command -v systemctl > /dev/null 2>&1; then
+      if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+      fi
+      systemctl enable '${BOOT_LOCK_UNIT}' '${DAEMON_UNIT}' > /dev/null 2>&1 || true
+      if [ -d /run/systemd/system ]; then
+        systemctl restart '${DAEMON_UNIT}' || true
+      fi
+    fi
+    ;;
+esac
+
+exit 0
+`;
+}
+
+// prerm: on a real remove the daemon stops and gives back what it holds of
+// the network, while its binary is still there to do it: a kill switch left
+// armed with no app to lift it would leave the machine offline. An upgrade
+// stops nothing; postinst restarts the daemon on the new binary.
+export function prerm() {
+  return `#!/bin/sh
+set -e
+
+case "$1" in
+  remove|deconfigure)
+    if command -v systemctl > /dev/null 2>&1; then
+      if [ -d /run/systemd/system ]; then
+        systemctl stop '${DAEMON_UNIT}' || true
+      fi
+      systemctl disable '${DAEMON_UNIT}' '${BOOT_LOCK_UNIT}' > /dev/null 2>&1 || true
+    fi
+    if [ -x '${DAEMON_PATH}' ]; then
+      HOME=/root PANGEA_APP_SUPPORT_DIR='${DAEMON_STATE_DIR}' '${DAEMON_PATH}' --clear-killswitch > /dev/null 2>&1 || true
+    fi
     ;;
 esac
 
@@ -204,7 +333,8 @@ exit 0
 
 // postrm: electron-builder's after-remove dropped /usr/bin/pangeavpn on
 // every call, upgrades included. This one waits for a real remove, so an
-// upgrade keeps the link, and names the alternative's path correctly.
+// upgrade keeps the link, and names the alternative's path correctly. A
+// purge also drops the daemon's state (its token, the session it kept).
 export function postrm() {
   return `#!/bin/sh
 set -e
@@ -219,6 +349,12 @@ case "$1" in
     fi
     if command -v update-desktop-database > /dev/null 2>&1; then
       update-desktop-database -q /usr/share/applications || true
+    fi
+    if [ -d /run/systemd/system ] && command -v systemctl > /dev/null 2>&1; then
+      systemctl daemon-reload || true
+    fi
+    if [ "$1" = purge ]; then
+      rm -rf '${DAEMON_STATE_DIR}'
     fi
     ;;
 esac
@@ -348,10 +484,13 @@ export function buildDeb({ app, daemon, version, arch, out }) {
       path.join(stage, "usr", "share", "icons", "hicolor", APP_ICON_SIZE, "apps", `${PACKAGE_NAME}.png`),
       0o644
     );
+    write(path.join(stage, UNIT_DIR.slice(1), BOOT_LOCK_UNIT), bootLockUnit(), 0o644);
+    write(path.join(stage, UNIT_DIR.slice(1), DAEMON_UNIT), daemonUnit(), 0o644);
     const installedSizeKiB = sizeKiB(stage);
     const depends = mergeDepends(BASE_DEPENDS, shlibDepends([app, daemon]), dpkgGreater);
     write(path.join(stage, "DEBIAN", "control"), controlFile({ version: debVersion(version), arch, installedSizeKiB, depends }), 0o644);
     write(path.join(stage, "DEBIAN", "postinst"), postinst(), 0o755);
+    write(path.join(stage, "DEBIAN", "prerm"), prerm(), 0o755);
     write(path.join(stage, "DEBIAN", "postrm"), postrm(), 0o755);
     // Directories 0755 whatever the umask was.
     for (const e of fs.readdirSync(stage, { withFileTypes: true, recursive: true })) {
