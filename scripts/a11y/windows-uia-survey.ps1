@@ -4,8 +4,9 @@
   interactive control in the window's UI Automation tree with its control
   type, its name, its state (on/off, pressed, selected, expanded, disabled),
   its value and its description, the unnamed ones first. Exits 1 when an
-  interactive control has no name or a preview shows no window, so it can
-  gate a change.
+  interactive control has no name, a text or an image in the control view
+  says nothing (an empty status line the cursor would still stop on) or a
+  preview shows no window, so it can gate a change.
 
 .EXAMPLE
   ./scripts/a11y/windows-uia-survey.ps1 -Exe apps\desktop-windows\PangeaVPN\bin\ARM64\Debug\net10.0-windows10.0.19041.0\win-arm64\PangeaVPN.exe `
@@ -82,7 +83,12 @@ foreach ($q in $Queries) {
     "== $q : $($interactive.Count) interactive, $($unnamed.Count) unnamed"
     if ($interactive.Count -lt $MinInteractive) { "     FEWER than $MinInteractive interactive controls: the tree was not read"; $failed++ }
     foreach ($r in $unnamed) { "     UNNAMED {0,-11} id={1} name='{2}' [{3}]" -f $r.Type, $r.Id, $r.Name, $r.State }
-    $named = if ($All) { @($rows | Where-Object { $_ -notin $unnamed }) } else { @($interactive | Where-Object { $_ -notin $unnamed }) }
+    # A text or an image is there to say something. The raw view holds
+    # what is kept from a screen reader, so nothing is asked of it.
+    $silent = if ($Raw) { @() } else { @($rows | Where-Object { $_.Type -in 'Text','Image' -and $_.Name.Trim().Length -eq 0 }) }
+    $failed += $silent.Count
+    foreach ($r in $silent) { "     SILENT  {0,-11} id={1}" -f $r.Type, $r.Id }
+    $named = if ($All) { @($rows | Where-Object { $_ -notin $unnamed -and $_ -notin $silent }) } else { @($interactive | Where-Object { $_ -notin $unnamed }) }
     foreach ($r in $named) {
       $name = $r.Name.Substring(0, [Math]::Min(70, $r.Name.Length))
       $value = if ($r.Value) { " value='{0}'" -f $r.Value.Substring(0, [Math]::Min(40, $r.Value.Length)) } else { '' }
@@ -91,7 +97,7 @@ foreach ($q in $Queries) {
     }
   } finally { if (-not $p.HasExited) { $p.Kill() } }
 }
-if ($failed -gt 0) { "FAILED: $failed interactive controls without a name, or previews without a window or its controls"; exit 1 }
+if ($failed -gt 0) { "FAILED: $failed interactive controls without a name, texts or images that say nothing, or previews without a window or its controls"; exit 1 }
 # Said outright: a caller that reads $LASTEXITCODE finds nothing there
 # otherwise, and nothing is not 0.
 exit 0
