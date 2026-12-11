@@ -25,7 +25,7 @@ public sealed class CoreClient : IDisposable
 
     public CoreClient(string version)
     {
-        NativeMethods.PangeaCoreInit(version);
+        NativeMethods.Start(version);
     }
 
     public Task<JsonElement> CallAsync(string method, object? args = null) =>
