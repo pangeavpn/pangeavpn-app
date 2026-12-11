@@ -328,6 +328,20 @@ func (b *accBinder) apply(d *uitree.Document) {
 	}
 }
 
+// focus moves the keyboard focus to the hand-built widget that draws the
+// element nid, when one does and it takes the focus (element.focus()).
+func (b *accBinder) focus(d *uitree.Document, nid int64) bool {
+	for _, x := range b.binds {
+		if !x.w.Focusable() {
+			continue
+		}
+		if n := a11y.Find(d, x.sel); n != nil && n.NID == nid {
+			return x.w.GrabFocus()
+		}
+	}
+	return false
+}
+
 // The hand-built views name the element each widget draws. An icon is the
 // <svg> (or its wrapper) that index.html hides from assistive technology.
 

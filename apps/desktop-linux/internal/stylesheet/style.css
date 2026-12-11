@@ -36,6 +36,29 @@ window.pangea * {
   outline-style: none;
 }
 
+/* styles.css's ":focus-visible" rule (a 2px accent outline, 2px off the
+   box): the keyboard's focus indicator. GTK holds
+   :focus-visible as Chromium does: off until a key moves the focus, so a
+   click draws no ring. Every control but the entries is a button here; an
+   entry has its own rule where the page gives it one, and none otherwise
+   (input:focus { outline: none }). */
+window.pangea button:focus-visible {
+  outline: 2px solid @accent;
+  outline-offset: 2px;
+}
+
+window.pangea button.settings-action:focus-visible {
+  outline-offset: -3px;
+}
+
+window.pangea button.settings-nav-item:focus-visible {
+  outline-offset: -2px;
+}
+
+window.pangea button.collapse-toggle:focus-visible {
+  outline-offset: 4px;
+}
+
 /* Reset libadwaita's buttons and entries: the renderer draws its own. */
 window.pangea button {
   background: none;

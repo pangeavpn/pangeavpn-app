@@ -688,8 +688,14 @@ func (f *flowView) wireEntry(w *flowWidget) {
 // focusNID focuses an element's entry (a presenter focus/select request).
 func (f *flowView) focusNID(nid int64, selectAll bool) bool {
 	w := f.nodes[nid]
-	if w == nil || w.entry == nil {
+	if w == nil {
 		return false
+	}
+	if w.entry == nil {
+		// element.focus() on a button: an overlay that has just opened
+		// takes the focus to its first control, so the keyboard and a
+		// screen reader are in it and not on what it covers.
+		return w.btn != nil && !selectAll && w.btn.GrabFocus()
 	}
 	w.entry.GrabFocus()
 	if selectAll {

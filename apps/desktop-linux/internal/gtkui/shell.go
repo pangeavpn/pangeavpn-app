@@ -273,8 +273,10 @@ func (s *Shell) request(r dom.Request) {
 	case "focus":
 		if f != nil {
 			f.e.GrabFocus()
-		} else {
-			s.flow.focusNID(r.NID, false)
+		} else if !s.flow.focusNID(r.NID, false) {
+			// One of the hand-built views' controls: where the focus
+			// returns when an overlay closes.
+			s.acc.focus(s.sess.Document(), r.NID)
 		}
 	case "select":
 		if f != nil {
