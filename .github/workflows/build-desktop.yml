@@ -401,11 +401,12 @@ jobs:
   # 1.9, which the runner images lack, so the job runs in the Ubuntu 26.04
   # container build-desktop-linux-native.yml uses, and follows its steps.
   #
-  # A release carries the two .deb packages, which set the daemon's service
-  # up as they install (build-desktop-linux-native.yml installs one on a
-  # machine with systemd on every pull request). The AppImage stays a
-  # workflow artifact: it cannot install a service, and without one the app
-  # can sign in but not connect.
+  # A release carries the .deb and .rpm packages, and the Arch package the
+  # release job builds from the .deb. Each sets the daemon's service up as
+  # it installs (build-desktop-linux-native.yml installs each on its
+  # distribution, with systemd, on every pull request that touches them).
+  # The AppImage stays a workflow artifact: it cannot install a service, and
+  # without one the app can sign in but not connect.
   build-linux:
     name: Linux (${{ matrix.arch }})
     # Not on a pull request: build-desktop-linux-native.yml packages and
@@ -444,7 +445,7 @@ jobs:
             ca-certificates curl git tar xz-utils gcc libc6-dev \
             libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config \
             xvfb xauth dbus dbus-x11 fonts-dejavu-core fontconfig \
-            dpkg-dev file desktop-file-utils
+            dpkg-dev rpm file desktop-file-utils
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -531,6 +532,16 @@ jobs:
           test ! -e /usr/bin/pangeavpn
           dpkg --purge pangeavpn
 
+      - name: Check the rpm
+        run: |
+          rpm=$(ls dist/linux/*.rpm)
+          rpm -qip "$rpm"
+          rpm -qp --requires "$rpm"
+          rpm -qlp "$rpm"
+          # A release candidate's Version sorts before its release, as the
+          # deb's does.
+          test "$(rpm -qp --queryformat '%{VERSION}' "$rpm")" = "$(dpkg-deb -f dist/linux/*.deb Version)"
+
       - name: Check the AppImage
         run: |
           img=$(ls "$PWD"/dist/linux/*.AppImage)
@@ -540,12 +551,13 @@ jobs:
           ls -la squashfs-root squashfs-root/resources/daemon squashfs-root/resources/build
           test -x squashfs-root/AppRun && test -x squashfs-root/pangeavpn
 
-      - name: Upload the deb and AppImage
+      - name: Upload the deb, rpm and AppImage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pangeavpn-linux-packages-${{ matrix.arch }}
           path: |
             dist/linux/*.deb
+            dist/linux/*.rpm
             dist/linux/*.AppImage
           if-no-files-found: error
           retention-days: 14
@@ -573,6 +585,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For the scripts that make the Arch package.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Download Windows installers
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -604,12 +620,23 @@ jobs:
           mkdir -p release artifacts/android
           find artifacts/windows -type f -name '*.exe' -exec cp {} release/ \;
           find artifacts/mac -type f -name '*.pkg' -exec cp {} release/ \;
-          find artifacts/linux -type f -name '*.deb' -exec cp {} release/ \;
+          find artifacts/linux -type f \( -name '*.deb' -o -name '*.rpm' \) -exec cp {} release/ \;
           find artifacts/android -type f -name '*.apk' -exec cp {} release/ \;
+
+          # The Arch package: the PKGBUILD and install script for this
+          # release's .deb files, and what makepkg builds from them for
+          # x86_64. The two text files are an artifact below, for the AUR.
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          debs=()
+          for deb in release/*.deb; do debs+=(--deb "$deb"); done
+          node scripts/package-linux.mjs --pkgbuild aur --version "$version" "${debs[@]}"
+          cat aur/PKGBUILD
+          scripts/ci/arch-package.sh aur "release/PangeaVPN_${version}_amd64.deb" release
+
           ls -la release/
           # Windows, macOS and Linux are every release's; Android's only
           # with its keystore.
-          for kind in exe pkg deb; do
+          for kind in exe pkg deb rpm pkg.tar.zst; do
             ls release/*."$kind" > /dev/null || { echo "::error::no .$kind in the release"; exit 1; }
           done
           ls release/*.apk > /dev/null 2>&1 || echo "::warning::no Android apps in this release: the repository has no release keystore"
@@ -622,7 +649,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          artifacts=(*.exe *.pkg *.deb *.apk)
+          artifacts=(*.exe *.pkg *.deb *.rpm *.pkg.tar.zst *.apk)
           if [ ${#artifacts[@]} -eq 0 ]; then
             echo "::error::No release artifacts found to checksum"
             exit 1
@@ -631,6 +658,16 @@ jobs:
           # list itself, regardless of shell expansion order.
           sha256sum "${artifacts[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      # What the AUR is given for this release: pangeavpn-bin's PKGBUILD,
+      # naming the release's .deb files and their hashes, and its install
+      # script. Pushing them there takes the maintainer's own AUR account.
+      - name: Upload the AUR files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pangeavpn-aur
+          path: aur
+          if-no-files-found: error
 
       # Immutable releases reject asset uploads once published, so upload to a
       # draft first and flip it live in the next step.
