@@ -207,10 +207,23 @@ func TestArgumentsAndAnswersSurviveTheWire(t *testing.T) {
 	if loc := r.Locale(); loc != "en-GB" {
 		t.Fatalf("locale %q", loc)
 	}
-	// Fire-and-forget calls have no answer to wait for: let them land.
+	// Fire-and-forget calls have no answer to wait for: let them land, all
+	// four. Each is handled on a goroutine of its own here, so the last one
+	// sent may land first.
+	landed := func() bool {
+		for _, name := range []string{"CreateWindow", "SetWindowPosition", "SetTrayMenu", "Relaunch"} {
+			if f.arg(name) == nil {
+				return false
+			}
+		}
+		return true
+	}
 	deadline := time.Now().Add(5 * time.Second)
-	for f.arg("Relaunch") == nil && time.Now().Before(deadline) {
+	for !landed() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
+	}
+	if !landed() {
+		t.Fatal("the fire-and-forget calls did not all land")
 	}
 	if o := f.arg("CreateWindow")[0].(host.WindowOptions); o.Width != 640 || o.X == nil || *o.X != 40 || !o.UseContentSize {
 		t.Fatalf("window options %+v", o)
