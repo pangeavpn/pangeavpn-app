@@ -49,7 +49,8 @@ func peerKeys(uapi string) []string {
 
 // buildUAPI renders the fixed single-peer config in UAPI's hex keys. The
 // pre-shared key is a peer attribute, so it must follow that peer's public_key.
-func buildUAPI(privRaw, pubRaw, pskRaw []byte, endpointPort int) string {
+// keepalive is the persistent keepalive in seconds; see keepaliveSeconds.
+func buildUAPI(privRaw, pubRaw, pskRaw []byte, endpointPort, keepalive int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "private_key=%s\n", hex.EncodeToString(privRaw))
 	fmt.Fprintf(&b, "public_key=%s\n", hex.EncodeToString(pubRaw))
@@ -57,7 +58,7 @@ func buildUAPI(privRaw, pubRaw, pskRaw []byte, endpointPort int) string {
 		fmt.Fprintf(&b, "preshared_key=%s\n", hex.EncodeToString(pskRaw))
 	}
 	fmt.Fprintf(&b, "endpoint=127.0.0.1:%d\n", endpointPort)
-	fmt.Fprintf(&b, "persistent_keepalive_interval=25\n")
+	fmt.Fprintf(&b, "persistent_keepalive_interval=%d\n", keepalive)
 	fmt.Fprintf(&b, "allowed_ip=0.0.0.0/0\n")
 	return b.String()
 }

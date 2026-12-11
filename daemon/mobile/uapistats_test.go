@@ -31,7 +31,7 @@ func TestParseTunnelStatsSumsPeersAndKeepsTheNewestHandshake(t *testing.T) {
 
 func TestBuildUAPIAddsThePresharedKeyAfterThePeer(t *testing.T) {
 	psk := bytes.Repeat([]byte{0xab}, 32)
-	lines := strings.Split(buildUAPI([]byte{1}, []byte{2}, psk, 4242), "\n")
+	lines := strings.Split(buildUAPI([]byte{1}, []byte{2}, psk, 4242, datagramKeepalive), "\n")
 
 	peer, keyed := -1, -1
 	for i, line := range lines {
@@ -53,7 +53,7 @@ func TestBuildUAPIAddsThePresharedKeyAfterThePeer(t *testing.T) {
 func TestBuildUAPIOmitsThePresharedKeyWhenUnkeyed(t *testing.T) {
 	for name, psk := range map[string][]byte{"nil": nil, "wrong size": {1, 2, 3}} {
 		t.Run(name, func(t *testing.T) {
-			if uapi := buildUAPI([]byte{1}, []byte{2}, psk, 4242); strings.Contains(uapi, "preshared_key") {
+			if uapi := buildUAPI([]byte{1}, []byte{2}, psk, 4242, datagramKeepalive); strings.Contains(uapi, "preshared_key") {
 				t.Fatalf("unkeyed config carries a pre-shared key:\n%s", uapi)
 			}
 		})
