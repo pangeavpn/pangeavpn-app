@@ -149,6 +149,7 @@ func walk(_ element: AXUIElement, _ depth: Int) {
     if name.isEmpty {
         name = titleElementText(element)
     }
+    let (rawValue, _) = axValue(element, "AXValue")
     let value = axText(element, "AXValue")
     let isInteractive = interactiveRoles.contains(role)
     if isInteractive || showAll {
@@ -159,7 +160,9 @@ func walk(_ element: AXUIElement, _ depth: Int) {
         }
         line += "  '\(oneLine(name))'"
         if !value.isEmpty {
-            line += "  value '\(oneLine(value))'"
+            // A number is a state (a switch's 1 or 0), which VoiceOver
+            // speaks as on or off; text is read out as it is.
+            line += rawValue is NSNumber ? "  value \(value)" : "  value '\(oneLine(value))'"
         }
         if showAll {
             line += "  [\(axFrame(element))]"
