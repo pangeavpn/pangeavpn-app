@@ -15,13 +15,8 @@ With --strict an unnamed interactive widget is an error and the status 1;
 so is a text or an image that is showing and says nothing, and a tree with
 fewer interactive widgets than --min-interactive, where nothing was read
 and so nothing was unnamed either. --tree prints the whole tree first.
-
---center-of REGEX prints only "X Y", the middle of the first showing
-accessible whose whole name matches, in its window's coordinates, for a
-pointer to be sent there (status 3 when there is none).
 """
 import argparse
-import re
 import sys
 import time
 
@@ -64,35 +59,6 @@ def find_app(name):
     return None, seen
 
 
-def center_of(acc, pattern, depth=0):
-    """The middle of the first showing accessible named as pattern, or None."""
-    if depth > 60:
-        return None
-    try:
-        name = acc.name or ""
-        showing = acc.getState().contains(pyatspi.STATE_SHOWING)
-        count = acc.childCount
-    except Exception:
-        return None
-    if showing and pattern.fullmatch(name):
-        try:
-            box = acc.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-            if box.width > 0 and box.height > 0:
-                return box.x + box.width // 2, box.y + box.height // 2
-        except Exception:
-            pass
-    for i in range(count):
-        try:
-            child = acc.getChildAtIndex(i)
-        except Exception:
-            continue
-        if child is not None:
-            found = center_of(child, pattern, depth + 1)
-            if found:
-                return found
-    return None
-
-
 def walk(acc, depth, out):
     try:
         role = acc.getRoleName()
@@ -123,7 +89,6 @@ def main():
     parser.add_argument("--strict", action="store_true",
                         help="fail on an unnamed interactive widget, and on a text or an image that says nothing")
     parser.add_argument("--min-interactive", type=int, default=0)
-    parser.add_argument("--center-of", default="", metavar="REGEX")
     args = parser.parse_args()
 
     deadline = time.time() + args.wait
@@ -135,13 +100,6 @@ def main():
     if app is None:
         print(f"== {title}: no application named {args.app!r} on the accessibility bus (there: {seen})")
         return 2
-
-    if args.center_of:
-        found = center_of(app, re.compile(args.center_of))
-        if not found:
-            return 3
-        print(f"{found[0]} {found[1]}")
-        return 0
 
     nodes = []
     walk(app, 0, nodes)

@@ -261,23 +261,31 @@ jobs:
           # under the stage, on or off), and a text is no button, so nothing
           # sends its clicks unless the shell says so. A preview's click=
           # goes straight to the presenter and would pass without it.
-          "$app" "--ui-preview=state=CONNECTED&platform=linux" > /tmp/a11y-taps.log 2>&1 &
+          "$app" "--ui-preview=state=CONNECTED&platform=linux" --dump-layout=/tmp/a11y-taps.json > /tmp/a11y-taps.log 2>&1 &
           pid=$!
+          wid=$(timeout 30 xdotool search --sync --onlyvisible --name '^PangeaVPN$' | head -n1 || true)
           sleep 6
-          at=$(python3 scripts/a11y/linux-atspi-survey.py --center-of 'v[0-9].*' || true)
-          wid=$(xdotool search --onlyvisible --name '^PangeaVPN$' | head -1 || true)
+          # Where the app itself says the version is, in its window.
+          at=$(python3 -c 'import json, sys
+          for b in json.load(open(sys.argv[1])):
+              if b["name"] == "AppVersion":
+                  print(round(b["x"] + b["w"] / 2), round(b["y"] + b["h"] / 2))
+                  break' /tmp/a11y-taps.json 2>/dev/null || true)
           if [ -z "$at" ] || [ -z "$wid" ]; then
-            echo "::error::the version is not in the tree, or the window is not on screen (at '$at', window '$wid')"; status=1
+            echo "::error::the version is not in the layout, or the window is not on screen (at '$at', window '$wid')"; status=1
           else
-            xdotool mousemove --window "$wid" $at
-            for _ in 1 2 3 4 5; do xdotool click 1; sleep 0.2; done
+            for _ in 1 2 3 4 5; do
+              xdotool mousemove --window "$wid" $at click 1
+              sleep 0.2
+            done
             sleep 1
             python3 scripts/a11y/linux-atspi-survey.py --label taps --tree > /tmp/a11y-taps.txt 2>&1 || true
             if grep -q "Verbose errors enabled" /tmp/a11y-taps.txt; then
               echo "   five clicks on the version (at $at) turned verbose errors on"
             else
               echo "::error::five clicks on the version (at $at in window $wid) did not turn verbose errors on"; status=1
-              head -80 /tmp/a11y-taps.txt
+              xwininfo -id "$wid" | grep -E 'Absolute|Width|Height' || true
+              cat /tmp/a11y-taps.txt
             fi
           fi
           kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
