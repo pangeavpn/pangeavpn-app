@@ -258,6 +258,7 @@ public sealed partial class MainWindow : Window
             }
         }
         HeroDetail.Text = s.Detail;
+        AriaView.Written(HeroDetail);
 
         for (var i = 0; i < factKeys.Length && i < s.FactKeys.Count; i++)
         {

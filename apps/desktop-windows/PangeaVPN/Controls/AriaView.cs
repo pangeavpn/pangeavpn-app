@@ -23,6 +23,7 @@ internal static class AriaView
     {
         public AriaProps Props = AriaProps.None;
         public bool Away;
+        public bool Raw;
     }
 
     private static readonly ConditionalWeakTable<DependencyObject, Held> Elements = new();
@@ -65,22 +66,14 @@ internal static class AriaView
         }
         var held = Elements.GetOrCreateValue(el);
         var was = held.Props;
+        // Asked on every pass: a text block's text is no part of what the
+        // page says the element is.
+        View(el, held, props.Hidden);
         if (was == props)
         {
             return;
         }
         held.Props = props;
-        if (props.Hidden != was.Hidden)
-        {
-            if (props.Hidden)
-            {
-                AutomationProperties.SetAccessibilityView(el, AccessibilityView.Raw);
-            }
-            else
-            {
-                el.ClearValue(AutomationProperties.AccessibilityViewProperty);
-            }
-        }
         // A text block's name is its text already.
         if (el is not TextBlock)
         {
@@ -100,6 +93,39 @@ internal static class AriaView
             AutomationProperties.SetLandmarkType(el, props.Role == "navigation" ? AutomationLandmarkType.Navigation : AutomationLandmarkType.None);
         }
         Announce(el, was, props);
+    }
+
+    /// <summary>
+    /// A text block the page says nothing of has had its text written: see
+    /// <see cref="View"/>.
+    /// </summary>
+    public static void Written(TextBlock block)
+    {
+        var held = Elements.GetOrCreateValue(block);
+        View(block, held, held.Props.Hidden);
+    }
+
+    // What the page hides is out of the control view, and so is a text
+    // block with nothing written in it (a status line before its first
+    // message): room on the page and nothing to stop on. A screen reader's
+    // cursor found a text with no name under the sign-in button and
+    // another under the headline.
+    private static void View(FrameworkElement el, Held held, bool hidden)
+    {
+        var raw = hidden || (el is TextBlock block && string.IsNullOrWhiteSpace(block.Text));
+        if (raw == held.Raw)
+        {
+            return;
+        }
+        held.Raw = raw;
+        if (raw)
+        {
+            AutomationProperties.SetAccessibilityView(el, AccessibilityView.Raw);
+        }
+        else
+        {
+            el.ClearValue(AutomationProperties.AccessibilityViewProperty);
+        }
     }
 
     // Set when the page has one; cleared only where this set it before, so
