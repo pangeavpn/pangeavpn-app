@@ -59,7 +59,13 @@ public sealed class UiSession : IDisposable
     /// as the locale index.ts activates once the bridge answers. Patches that
     /// land meanwhile are applied without raising <see cref="Changed"/>.
     /// </param>
-    public void Start(string? preview, Func<UiDocument, bool>? until = null, int timeoutMs = 2000, string? osLocale = null)
+    /// <param name="meanwhile">
+    /// Run on this thread each time <paramref name="wake"/> is set while
+    /// Start waits: work the tree itself is waiting on (the host's answers
+    /// to main.ts), which this thread would otherwise hold up by waiting.
+    /// </param>
+    public void Start(string? preview, Func<UiDocument, bool>? until = null, int timeoutMs = 2000, string? osLocale = null,
+        WaitHandle? wake = null, Action? meanwhile = null)
     {
         lock (gate)
         {
@@ -77,8 +83,10 @@ public sealed class UiSession : IDisposable
             return;
         }
         var deadline = Environment.TickCount64 + timeoutMs;
+        WaitHandle[] either = wake is null ? [patched] : [patched, wake];
         while (true)
         {
+            meanwhile?.Invoke();
             lock (gate)
             {
                 var left = deadline - Environment.TickCount64;
@@ -88,7 +96,7 @@ public sealed class UiSession : IDisposable
                     return;
                 }
             }
-            patched.WaitOne((int)Math.Max(1, deadline - Environment.TickCount64));
+            WaitHandle.WaitAny(either, (int)Math.Max(1, deadline - Environment.TickCount64));
         }
     }
 

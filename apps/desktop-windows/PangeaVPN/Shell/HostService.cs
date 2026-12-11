@@ -241,7 +241,7 @@ public sealed class HostService : IDisposable
             Reply(id, System.Globalization.CultureInfo.CurrentUICulture.Name, null);
             return;
         }
-        ui.TryEnqueue(() =>
+        calls.Enqueue(() =>
         {
             if (!attached && WindowCalls.Contains(method))
             {
@@ -250,6 +250,38 @@ public sealed class HostService : IDisposable
             }
             _ = Answer(id, method, args);
         });
+        CallWaiting.Set();
+        ui.TryEnqueue(RunWaitingCalls);
+    }
+
+    // The core's calls, in the order they came, until the UI thread takes them.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> calls = new();
+
+    /// <summary>Set when a call from the core is waiting for the UI thread.</summary>
+    public AutoResetEvent CallWaiting { get; } = new(false);
+
+    /// <summary>
+    /// Answers the calls that are waiting. On the UI thread, which does this
+    /// from its queue, and also while it waits for the presenter's first
+    /// tree (<see cref="UiSession.Start"/>): main.ts asks the host several
+    /// things right after createWindow and waits for each answer, and until
+    /// it has them it cannot answer the page, whose answer is what the first
+    /// tree waits for. Left unanswered, every start stood still for the
+    /// whole two seconds that wait allows.
+    /// </summary>
+    public void RunWaitingCalls()
+    {
+        while (calls.TryDequeue(out var call))
+        {
+            try
+            {
+                call();
+            }
+            catch (Exception ex)
+            {
+                UiLog.Write($"host: a call failed: {ex}");
+            }
+        }
     }
 
     // Where the window will be, in DIPs, while it is not there yet.
