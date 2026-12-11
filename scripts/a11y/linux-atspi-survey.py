@@ -6,10 +6,14 @@ bus with the accessibility bus up) and prints every interactive widget with
 its role, name, description and states, the unnamed ones first.
 
   linux-atspi-survey.py [--app pangeavpn] [--wait 20] [--label settings]
+                         [--strict] [--min-interactive N]
 
 Exit status: 0 when the app was found (unnamed widgets are listed and
 counted, and reported as GitHub warnings), 2 when no such app is on the
 accessibility bus, which means the shell's accessibility never started.
+With --strict an unnamed interactive widget is an error and the status 1;
+so is a tree with fewer interactive widgets than --min-interactive, where
+nothing was read and so nothing was unnamed either.
 """
 import argparse
 import sys
@@ -77,6 +81,8 @@ def main():
     parser.add_argument("--wait", type=float, default=20)
     parser.add_argument("--label", default="")
     parser.add_argument("--tree", action="store_true", help="print the whole tree too")
+    parser.add_argument("--strict", action="store_true", help="fail on an unnamed interactive widget")
+    parser.add_argument("--min-interactive", type=int, default=0)
     args = parser.parse_args()
 
     deadline = time.time() + args.wait
@@ -109,9 +115,17 @@ def main():
             flags = (" [" + ",".join(states) + "]") if states else ""
             more = f"  ({description[:60]})" if description else ""
             print(f"     {role:<14} {name[:70]!r}{flags}{more}")
+    status = 0
     if unnamed:
-        print(f"::warning::linux accessibility ({title}): {len(unnamed)} interactive widget(s) without a name")
-    return 0
+        level = "error" if args.strict else "warning"
+        print(f"::{level}::linux accessibility ({title}): {len(unnamed)} interactive widget(s) without a name")
+        if args.strict:
+            status = 1
+    if len(interactive) < args.min_interactive:
+        print(f"::error::linux accessibility ({title}): {len(interactive)} interactive widget(s) in the tree, "
+              f"fewer than {args.min_interactive}: it was not read")
+        status = 1
+    return status
 
 
 if __name__ == "__main__":

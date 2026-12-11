@@ -194,13 +194,17 @@ the user's language, and none is written in a shell.
   regions arrive as UI Automation notifications, polite or interrupting;
   a client listening on the window received the connection state and the
   sign-in error. With the settings, the picker, sign-in or the recovery
-  screen up, what is behind is out of the tree.
+  screen up, what is behind is out of the tree. The release workflow runs
+  the survey on the x64 app it built.
 - **Linux:** the native workflow runs four previews on a session bus with
   the accessibility bus up, and `scripts/a11y/linux-atspi-survey.py` walks
   the AT-SPI tree: the app must stay up, GTK must not have refused a role
-  or a property, and every interactive widget is listed with its name and
-  states, an unnamed one as a warning. A layer the page makes inert or
-  hides carries GTK's hidden state, which takes it out of the tree.
+  or a property, and every interactive widget must have a name (all do:
+  8 on the main screen, 6 at sign-in, 43 in the settings, 5 in the
+  picker). A layer the page makes inert or hides carries GTK's hidden
+  state, which takes it out of the tree: with the settings open the main
+  screen's buttons are not in it. The keyboard has the page's focus ring,
+  and the focus goes into an overlay as it opens.
 - **macOS:** the same reading, applied through SwiftUI's accessibility
   modifiers, with announcements for live regions. It is compiled and run
   in CI; nothing reads its tree there.

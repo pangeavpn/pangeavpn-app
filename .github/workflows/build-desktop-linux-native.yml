@@ -221,8 +221,8 @@ jobs:
       # accessible roles are set but nothing reads them. Here the app runs
       # on a session bus with the accessibility bus up, and a script reads
       # its AT-SPI tree as a screen reader would: that the tree is there,
-      # which widgets have no name, and that GTK did not refuse what the
-      # shell set (gtkui/a11y.go).
+      # that no interactive widget is without a name, and that GTK did not
+      # refuse what the shell set (gtkui/a11y.go).
       - name: Accessibility tree
         shell: bash
         env:
@@ -242,7 +242,7 @@ jobs:
             if ! kill -0 "$pid" 2>/dev/null; then
               echo "::error::the app did not stay up with accessibility on ($name)"; status=1
             fi
-            python3 scripts/a11y/linux-atspi-survey.py --label "$name" || status=1
+            python3 scripts/a11y/linux-atspi-survey.py --label "$name" --strict --min-interactive 2 || status=1
             kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
             # What GTK says when a role or a property is refused.
             if grep -E "accessible-role|already has an accessible role|Gtk-CRITICAL|GLib-GObject-CRITICAL" "/tmp/a11y-$name.log"; then
