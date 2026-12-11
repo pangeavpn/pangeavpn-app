@@ -1,9 +1,9 @@
 name: Measure the apps' footprint
 
 # What the desktop app costs a machine, measured rather than estimated: the
-# last Electron release (0.8.2) and the native app that replaces it, each
-# installed on the same runner, started as a user starts it and read while it
-# sits at sign-in. Memory, processes, idle CPU, time to a window, size on
+# last Electron build (0.8.3-rc.5) and the native app that replaces it, the
+# same version with the same screens, each installed on the same runner,
+# started as a user starts it and read while it sits at sign-in. Memory, processes, idle CPU, time to a window, size on
 # disk, size of the download.
 #
 # It builds nothing of the native apps: it takes the installers of the latest
@@ -25,6 +25,7 @@ concurrency:
 env:
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   GH_REPO: ${{ github.repository }}
+  ELECTRON: '0.8.3-rc.5'
 
 jobs:
   windows:
@@ -45,14 +46,14 @@ jobs:
           done
           ls -laR native
 
-      # The upgrade test installs Electron 0.8.2, starts it, installs the
+      # The upgrade test installs the Electron build, starts it, installs the
       # native build over it and starts that; with -MeasureDir it reads each
       # while it runs.
       - name: Install, start and measure both
         shell: pwsh
         run: |
           $installer = (Get-ChildItem -Recurse native -Filter 'PangeaVPN-Setup-*-x64.exe' | Select-Object -First 1).FullName
-          ./scripts/ci/windows-upgrade-test.ps1 -Installer $installer -MeasureDir "$PWD\footprint"
+          ./scripts/ci/windows-upgrade-test.ps1 -Installer $installer -MeasureDir "$PWD\footprint" -BaselineVersion $env:ELECTRON
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -80,10 +81,10 @@ jobs:
           echo "NATIVE_PKG=$(find "$PWD/native" -name 'PangeaVPN-*-arm64.pkg' | head -n 1)" >> "$GITHUB_ENV"
           swiftc -O scripts/ci/macos-window-wait.swift -o "$RUNNER_TEMP/window-wait"
 
-      - name: Electron 0.8.2, installed and measured
+      - name: The Electron app, installed and measured
         run: |
-          base="https://github.com/pangeavpn/pangeavpn-app/releases/download/v0.8.2"
-          name="PangeaVPN-0.8.2-arm64.pkg"
+          base="https://github.com/pangeavpn/pangeavpn-app/releases/download/v$ELECTRON"
+          name="PangeaVPN-$ELECTRON-arm64.pkg"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name" "$base/$name"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
           (cd "$RUNNER_TEMP" && grep " $name\$" SHA256SUMS.txt | shasum -a 256 -c -)
@@ -109,8 +110,10 @@ jobs:
 
   # Linux never had an Electron release: its users built the app with
   # scripts/install-linux.sh, which packed an AppImage. So the Electron side
-  # here is that AppImage, built from the v0.8.2 tag the way that script
-  # built it, and the native side is the .deb.
+  # here is that AppImage, built from the release's tag the way that script
+  # built it, and the native side is the .deb. There is no GPU here, so both
+  # draw in software: the native app is read twice, with GTK's own choice of
+  # renderer (OpenGL on llvmpipe) and with its plain one (cairo).
   linux:
     name: Linux (amd64)
     runs-on: ubuntu-26.04
@@ -144,17 +147,22 @@ jobs:
           systemctl is-active pangea-daemon || true
           id
 
+      # The pull request's .deb carries a build number for a version, so it
+      # opens its update notice; the click closes it (the X of a 640x440
+      # window that Xvfb centres on its 1280x800 screen).
       - name: The native app, measured
+        env:
+          PANGEA_MEASURE_CLICK: '1105,498'
         run: |
-          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs native footprint /opt/PangeaVPN '$NATIVE_DEB' -- /opt/PangeaVPN/pangeavpn" \
-            || dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs native footprint /opt/PangeaVPN "$NATIVE_DEB" -- /opt/PangeaVPN/pangeavpn
+          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs native footprint /opt/PangeaVPN '$NATIVE_DEB' -- /opt/PangeaVPN/pangeavpn"
+          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' env GSK_RENDERER=cairo node scripts/ci/measure-footprint-linux.mjs native-cairo footprint /opt/PangeaVPN '$NATIVE_DEB' -- /opt/PangeaVPN/pangeavpn"
 
-      - name: The Electron app of v0.8.2, built as install-linux.sh built it
+      - name: The Electron app, built as install-linux.sh built it
         id: electron
         continue-on-error: true
         run: |
-          git fetch --depth 1 origin tag v0.8.2
-          git worktree add "$RUNNER_TEMP/electron" v0.8.2
+          git fetch --depth 1 origin tag "v$ELECTRON"
+          git worktree add "$RUNNER_TEMP/electron" "v$ELECTRON"
           cd "$RUNNER_TEMP/electron"
           npm install --no-audit --no-fund
           npm run build
@@ -176,8 +184,7 @@ jobs:
         run: |
           exe="$(find "$ELECTRON_DIR" -maxdepth 1 -type f -perm -u+x \( -name pangeavpn -o -name PangeaVPN -o -name desktop \) | head -n 1)"
           echo "executable: $exe"
-          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs electron footprint '$ELECTRON_DIR' '$ELECTRON_IMAGE' -- '$exe' --no-sandbox" \
-            || dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs electron footprint "$ELECTRON_DIR" "$ELECTRON_IMAGE" -- "$exe" --no-sandbox
+          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs electron footprint '$ELECTRON_DIR' '$ELECTRON_IMAGE' -- '$exe' --no-sandbox"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
