@@ -38,6 +38,23 @@ extension UiNode {
         }
     }
 
+    /// A disclosing button's state: aria-expanded, nil on an element that
+    /// has none and so opens nothing.
+    var ariaExpanded: Bool? {
+        switch attr("aria-expanded") {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
+    }
+
+    /// aria-haspopup with any value but "false": the button opens a menu,
+    /// a list or a dialog.
+    var ariaHasPopup: Bool {
+        guard let value = attr("aria-haspopup") else { return false }
+        return value != "false"
+    }
+
     /// The one of its like that is chosen: aria-pressed (a toggle button),
     /// aria-checked (a role="radio" row or chip), aria-selected, or
     /// aria-current (the region in use, the settings section in view).
@@ -239,6 +256,11 @@ extension UiNode {
 /// Pressing the stand-in is the DOM click. Nothing of the stand-in is
 /// drawn or laid out.
 ///
+/// A button with aria-expanded (the menu button, the region picker's, the
+/// settings' pickers, the logs' toggle) says collapsed or expanded, which
+/// SwiftUI has no way to say of a button: its stand-in is an AppKit
+/// element (DomDisclosingElement).
+///
 /// Which stand-in it is, is decided outside the representation, and each
 /// representation is one kind of view. One that chose inside itself (an
 /// if between the switch and the button) had the room its parent offered
@@ -268,6 +290,12 @@ struct DomControl: ViewModifier {
                 .accessibilityHint(Text(hint))
             }
             .domInLayer()
+        } else if let expanded = node?.ariaExpanded {
+            content.accessibilityRepresentation {
+                DomDisclosing(name: name, hint: hint, expanded: expanded, popup: node?.ariaHasPopup ?? false,
+                              active: active, press: press)
+            }
+            .domInLayer()
         } else {
             let chosen = node?.ariaChosen ?? false
             let traits: AccessibilityTraits = chosen ? .isSelected : []
@@ -280,6 +308,72 @@ struct DomControl: ViewModifier {
                 .accessibilityHint(Text(hint))
             }
             .domInLayer()
+        }
+    }
+}
+
+/// A button that opens or closes something, to a screen reader: AppKit's
+/// own element, which can say collapsed or expanded (AXExpanded) where
+/// SwiftUI's button cannot. It is the role the renderer gave the same
+/// element: a pop-up button where the page says aria-haspopup, a button
+/// otherwise. It draws nothing and takes no clicks; as a control's
+/// representation it has the control's frame. Read from a probe's tree on
+/// macOS 15 and 26: the state follows the node, AXPress reaches press, and
+/// a hidden layer takes the element with it.
+final class DomDisclosingElement: NSView {
+    var name = ""
+    var hint = ""
+    var expanded = false
+    var popup = false
+    var active = true
+    var press: () -> Void = {}
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { popup ? .popUpButton : .button }
+
+    override func accessibilityLabel() -> String? { name }
+
+    override func accessibilityHelp() -> String? { hint.isEmpty ? nil : hint }
+
+    override func isAccessibilityExpanded() -> Bool { expanded }
+
+    override func isAccessibilityEnabled() -> Bool { active }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard active else { return false }
+        press()
+        return true
+    }
+}
+
+struct DomDisclosing: NSViewRepresentable {
+    let name: String
+    let hint: String
+    let expanded: Bool
+    let popup: Bool
+    let active: Bool
+    let press: () -> Void
+
+    func makeNSView(context: Context) -> DomDisclosingElement {
+        let view = DomDisclosingElement()
+        view.expanded = expanded
+        return view
+    }
+
+    func updateNSView(_ view: DomDisclosingElement, context: Context) {
+        view.name = name
+        view.hint = hint
+        view.popup = popup
+        view.active = active
+        view.press = press
+        if view.expanded != expanded {
+            view.expanded = expanded
+            // What the renderer posted when aria-expanded changed, for a
+            // screen reader on the button to say the new state.
+            NSAccessibility.post(element: view, notification: NSAccessibility.Notification(rawValue: "AXExpandedChanged"))
         }
     }
 }
