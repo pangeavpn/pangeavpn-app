@@ -206,14 +206,28 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
 ;   and an install over it would have gone on without closing it.
 ; - The fallback's forced kill passes /F. It never did, so an app that
 ;   answers a close by hiding in the tray was never closed.
+; The machine's own Windows PowerShell. This installer is a 32-bit process,
+; to which $SYSDIR is the 32-bit system directory: the powershell.exe there
+; is the x86 one, which Windows on Arm runs emulated. Each start of it took
+; six times the native one's on an ARM64 laptop (2.5 s for 0.4 s) and 70 to
+; 76 seconds on the Windows on Arm CI runner; an install starts it five
+; times and the old version's uninstaller three more, which made a silent
+; install 12 minutes there. Sysnative is the real System32 as a 32-bit
+; process reaches it.
+!macro PANGEA_POWERSHELL_PATH _VAR
+  StrCpy ${_VAR} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${if} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy ${_VAR} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${endIf}
+!macroend
+
+; One start of PowerShell answers both questions electron-builder asked
+; with two: that Get-CimInstance is there, and that this process may run
+; commands at all.
 !macro IS_POWERSHELL_AVAILABLE
   System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
-  nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"`
+  nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "if ((Get-Command Get-CimInstance -ErrorAction SilentlyContinue) -and ((Get-ExecutionPolicy -Scope Process) -ne 'Restricted')) { exit 0 } else { exit 1 }"`
   Pop $0
-  ${if} $0 == 0
-    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "if ((Get-ExecutionPolicy -Scope Process) -eq 'Restricted') { exit 1 } else { exit 0 }"`
-    Pop $0
-  ${endIf}
   ${if} $0 != 0
     StrCpy $0 1
   ${endIf}
@@ -253,7 +267,7 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
 !macro PANGEA_APP_RUNNING_FUNCTIONS PREFIX
   Function ${PREFIX}checkAppRunning
     StrCpy $CmdPath "$SYSDIR\cmd.exe"
-    StrCpy $PowerShellPath "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    !insertmacro PANGEA_POWERSHELL_PATH $PowerShellPath
     !insertmacro IS_POWERSHELL_AVAILABLE
 
     ; electron-builder read its own pid and name with GetProcessInfo; the
