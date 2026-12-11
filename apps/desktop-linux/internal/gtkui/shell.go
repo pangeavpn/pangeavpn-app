@@ -102,6 +102,15 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 		layer{900, s.login.root},
 		layer{1000, s.loading.root},
 	)
+	// What the page makes inert or hides is out of a screen reader's reach.
+	s.acc.layer(s.main.outer, ".shell")
+	s.acc.layer(s.main.message, ".shell")
+	s.acc.layer(s.menu.root, ".shell")
+	s.acc.layer(s.login.root, "loginScreen")
+	s.acc.layer(s.loading.root, "loadingScreen")
+	for _, sc := range s.screens {
+		s.acc.layer(sc.slot, sc.spec.ID)
+	}
 	win.SetChild(s.root)
 
 	if m != nil {

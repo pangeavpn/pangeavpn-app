@@ -246,6 +246,7 @@ type accBinding struct {
 type accBinder struct {
 	reader a11y.Reader
 	binds  []*accBinding
+	layers []*accLayer
 
 	// page is index.html as parsed, for the roles of its own elements: the
 	// views are built before the presenter's first snapshot, and the window
@@ -284,12 +285,46 @@ func (b *accBinder) bind(w gtk.Widgetter, sel string) {
 	b.binds = append(b.binds, x)
 }
 
+// accLayer is one of the window's layers and the element it draws.
+type accLayer struct {
+	w    *gtk.Widget
+	sel  string
+	away bool
+}
+
+// layer ties a layer of the window to its element. While the page takes
+// the element away from assistive technology (a11y.Away: an overlay is
+// open over it, or the recovery screen is up), the layer and everything
+// in it leave the accessibility tree, as they left Chromium's: a screen
+// reader in the settings no longer walks out into the main screen's
+// buttons behind them. Nothing drawn or clickable changes; the page's
+// inert already keeps the pointer and the focus out.
+func (b *accBinder) layer(w gtk.Widgetter, sel string) {
+	if w != nil {
+		b.layers = append(b.layers, &accLayer{w: gtk.BaseWidget(w), sel: sel})
+	}
+}
+
 // apply runs after a snapshot or patch is drawn.
 func (b *accBinder) apply(d *uitree.Document) {
 	for _, x := range b.binds {
 		if n := a11y.Find(d, x.sel); n != nil {
 			applyAccessible(x.w, &x.st, b.reader.Of(d, n), x.isLabel)
 		}
+	}
+	for _, l := range b.layers {
+		away := a11y.Away(a11y.Find(d, l.sel))
+		switch {
+		case away:
+			// Every time, and after the views are drawn: GTK writes this
+			// state itself whenever a widget is shown or hidden. A value
+			// that is already there costs nothing and tells nobody.
+			accState1(l.w, gtk.AccessibleStateHidden, true)
+		case l.away:
+			// Back to what GTK keeps there.
+			accState1(l.w, gtk.AccessibleStateHidden, !l.w.Visible())
+		}
+		l.away = away
 	}
 }
 
@@ -389,6 +424,19 @@ func (b *accBinder) bindLogin(v *loginView, wordmark, or gtk.Widgetter) {
 	b.bind(v.enterCode, "browserSignInEnterCodeBtn")
 	b.bind(v.cancel, "browserSignInCancelBtn")
 	b.bind(v.message, "loginScreenMessage")
+}
+
+// nameLink gives a label's link its text as its accessible name, as an
+// <a> is named from its content. GTK presents a link in a label as a child
+// of the label with the link role and the range of text it covers, but no
+// name, so a screen reader listing the window's links read an empty one.
+func nameLink(l *gtk.Label, text string) {
+	if text == "" {
+		return
+	}
+	if link := gtk.BaseWidget(l).FirstAccessibleChild(); link != nil {
+		link.UpdateProperty([]gtk.AccessibleProperty{gtk.AccessiblePropertyLabel}, []coreglib.Value{*coreglib.NewValue(text)})
+	}
 }
 
 // findNamed is the first widget under root with that name (see named).

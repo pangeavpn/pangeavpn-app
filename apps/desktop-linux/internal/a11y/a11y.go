@@ -377,6 +377,15 @@ func appendText(b *strings.Builder, n *uitree.Node, at bool) {
 	}
 }
 
+// Away reports an element the page takes away from assistive technology,
+// with all under it, while it may still be drawn: [hidden], inert (an
+// overlay is over it: a full-screen one, or the recovery screen) or
+// aria-hidden="true". Chromium left such a subtree out of the page's
+// accessibility tree; a shell does the same for the layer that draws it.
+func Away(n *uitree.Node) bool {
+	return n != nil && (n.Hidden || n.HasAttr("inert") || n.Attr("aria-hidden") == "true")
+}
+
 // Find resolves the element a hand-built widget draws: "id", ".class" (the
 // first element with the class, in document order), or either followed by
 // a space and a tag or ".class" for the first such element under it

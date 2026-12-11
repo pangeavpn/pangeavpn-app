@@ -238,6 +238,42 @@ func TestOfNothing(t *testing.T) {
 	}
 }
 
+func TestAway(t *testing.T) {
+	p := newPage(t, `<main id="shell" class="shell"><button id="b">Menu</button></main>
+		<div id="login" hidden></div>
+		<div id="settings" aria-hidden="true"></div>
+		<div id="glyph" aria-hidden="false"></div>`)
+	away := func(id string) bool { return Away(p.d.Get(id)) }
+	if away("shell") {
+		t.Error("a plain element is away")
+	}
+	if !away("login") {
+		t.Error("[hidden] is not away")
+	}
+	if !away("settings") {
+		t.Error(`aria-hidden="true" is not away`)
+	}
+	if away("glyph") {
+		t.Error(`aria-hidden="false" is away`)
+	}
+	if Away(nil) {
+		t.Error("no element is away")
+	}
+
+	// An overlay opens over the shell, as activateOverlay does, and closes.
+	p.el("shell").SetAttribute("inert", "")
+	p.flush()
+	if !away("shell") {
+		t.Error("inert is not away")
+	}
+	p.el("shell").RemoveAttribute("inert")
+	p.el("settings").SetAttribute("aria-hidden", "false")
+	p.flush()
+	if away("shell") || away("settings") {
+		t.Error("still away after the page gave them back")
+	}
+}
+
 func TestFind(t *testing.T) {
 	p := newPage(t, `<nav class="header-menu"><button id="menuBtn"><svg id="ico"></svg><span id="badge" class="menu-badge">!</span></button></nav>
 		<div id="chooser"><div id="or" class="login-or"></div></div><div id="or2" class="login-or"></div>`)
