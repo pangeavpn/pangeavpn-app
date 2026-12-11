@@ -8,7 +8,7 @@ nine censorship-resistant transports, so the tunnel looks like ordinary HTTPS.
 [![Release](https://img.shields.io/github/v/release/pangeavpn/pangeavpn-app?style=flat-square&color=C3562B&label=release)](https://github.com/pangeavpn/pangeavpn-app/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/pangeavpn/pangeavpn-app/build-desktop.yml?branch=master&style=flat-square&label=build)](https://github.com/pangeavpn/pangeavpn-app/actions/workflows/build-desktop.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-434C59?style=flat-square)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-434C59?style=flat-square)](#install)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-434C59?style=flat-square)](#install)
 [![Languages](https://img.shields.io/badge/languages-8-434C59?style=flat-square)](#languages)
 [![Website](https://img.shields.io/badge/site-pangeavpn.org-C3562B?style=flat-square)](https://pangeavpn.org)
 
@@ -109,7 +109,7 @@ It's open source under the same licence: [pangeavpn/Tectonic](https://github.com
 | **Hub access when blocked** | Cached IP, DNS-over-HTTPS, REALITY, Shadowsocks and a CDN relay, then a signed dead drop if every known address has been burned |
 | **8 languages** | Including Persian, Arabic, Chinese, Russian and Ukrainian |
 | **Native desktop** | Compact taskbar popover, dark and light themes, system tray, auto-start at login |
-| **Real installers** | NSIS on Windows, a signed and notarized `.pkg` that sets up launchd on macOS, AppImage and `.deb` on Linux |
+| **Real installers** | NSIS on Windows, a signed and notarized `.pkg` that sets up launchd on macOS, a `.deb` that sets up the systemd service on Linux |
 
 ## Languages
 
@@ -125,11 +125,24 @@ Download from [pangeavpn.org/download](https://pangeavpn.org/download) or the [R
 |---|---|---|
 | Windows 10/11 (x64, arm64) | `Setup.exe` (NSIS) | Installs `PangeaDaemon` as a Windows service, so you aren't prompted every time you connect |
 | macOS (Intel, Apple Silicon) | `.pkg` | Signed and notarized. Installs the app and registers the launchd daemon, so there are no password prompts at runtime |
-| Linux (x64, arm64) | build from source | `./scripts/install-linux.sh` builds and installs the app and a systemd service. Needs GTK 4.22 and libadwaita 1.9 or newer |
+| Linux (x64, arm64) | `.deb` | For Ubuntu 26.04 and other Debian-family systems with GTK 4.22 and libadwaita 1.9 or newer. Installs the app and the daemon's systemd service. Anywhere else, [build from source](#linux-from-source) |
+| Android 7.0+ (phone, tablet, TV) | `.apk` | `PangeaVPN-<version>-android.apk` for phones and tablets, `-androidtv.apk` for Android TV. Signed; sideloaded, so allow your browser or file manager to install apps when Android asks |
 
-Releases carry the Windows and macOS installers. The release workflow also builds a Linux `.deb` and an AppImage and keeps them as workflow artifacts, but neither of those sets up the daemon service by itself, so the script below is the supported way to install on Linux.
+### Linux package
+
+```bash
+sudo apt install ./PangeaVPN_*_amd64.deb     # or _arm64.deb
+```
+
+`apt` brings in what the app needs and the package sets up the rest: `pangea-daemon.service`, running as root and started at boot, the `pangeavpn` group that may talk to it, and you in that group. **Sign out and back in once** after the first install, so your session has the group; until then the app cannot reach the daemon. Updating is the same command with the newer file. `sudo apt remove pangeavpn` stops the daemon and lifts the kill switch before it goes; `sudo apt purge pangeavpn` also deletes the daemon's state in `/etc/pangeavpn`.
+
+The package needs **GTK 4.22 and libadwaita 1.9 or newer**, which Ubuntu 26.04 has and Ubuntu 24.04 does not: `apt` refuses it there rather than installing an app that cannot start. If you installed with the script below before, the package takes over from it.
+
+There is no AppImage on the Releases page. An AppImage cannot install a system service, and without the daemon running as root the app can sign in but not connect.
 
 ### Linux from source
+
+For distributions the `.deb` is not for (Fedora 44, Arch), or to run your own build:
 
 ```bash
 git clone https://github.com/pangeavpn/pangeavpn-app.git
@@ -150,11 +163,12 @@ Until they are, Windows will show *"Windows protected your PC"* when you run the
 
 You don't have to take our word for anything:
 
-- **Check the hash.** Every release publishes a `SHA256SUMS.txt` with a checksum for each file. Compare before installing:
+- **Check the hash.** Every release publishes a `SHA256SUMS.txt` with a checksum for each file: the Windows installers, the macOS packages, the Linux `.deb`s and the Android APKs. Compare before installing:
 
   ```bash
   # macOS / Linux
   shasum -a 256 PangeaVPN-Setup-*.exe
+  sha256sum --check --ignore-missing SHA256SUMS.txt   # Linux: every file you downloaded
   ```
 
   ```powershell
@@ -331,7 +345,7 @@ docs/                   Architecture and packaging deep-dives
 
 Roughly in priority order:
 
-- **Mobile releases.** Native iOS and Android apps are built from this repo ([`apps/ios`](apps/ios/README.md), [`apps/android`](apps/android/README.md)) on the same Go core as the desktop, and iOS builds are in TestFlight. Neither has a public release yet.
+- **Mobile in the stores.** Native iOS and Android apps are built from this repo ([`apps/ios`](apps/ios/README.md), [`apps/android`](apps/android/README.md)) on the same Go core as the desktop. Android APKs are on the Releases page and iOS builds are in TestFlight; neither is in its store yet.
 - **Code-signed Windows releases.** macOS releases are already signed and notarized.
 - **Tectonic out of beta**, once it has proven itself in the field, and then the first transport auto mode tries.
 - **Auto-connect rules** for untrusted Wi-Fi, on boot, and after leaving a captive portal.

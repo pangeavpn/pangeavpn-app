@@ -726,7 +726,8 @@ redialed into a network that hasn't come back yet.
 | macOS install | The `.pkg` installs and starts a root `launchd` service |
 | Linux development | The daemon runs as root, since TUN and network changes need privilege |
 | Linux source install | `scripts/install-linux.sh` installs and enables `pangea-daemon.service` and `pangea-killswitch-boot.service`, which re-applies a held kill switch before `network-pre.target` |
-| Linux AppImage or `.deb` alone | The package contains a daemon but installs no systemd unit. Without the unit the app starts the bundled daemon itself, as the user it runs as, and answers a request to restart the service by pointing at `scripts/install-linux.sh` |
+| Linux `.deb` | The package installs and enables the same two services, with the daemon where the package puts it |
+| Linux AppImage | It contains a daemon but can install no systemd unit. Without the unit the app starts the bundled daemon itself, as the user it runs as, and answers a request to restart the service by pointing at `scripts/install-linux.sh` |
 
 See [Binaries and packaging](binaries-and-packaging.md) for exactly what each
 installer contains and does.

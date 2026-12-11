@@ -177,11 +177,18 @@ Installers:
   stapled and accepted by `spctl` as "Notarized Developer ID", and passed
   the verify script, which holds them to the checks the daemon's updater
   makes before it installs one. Pull request builds never sign.
-- **Linux:** `scripts/package-linux.mjs` (.deb and AppImage), built and
-  installed in CI. The release workflow's `build-linux` job builds both for
-  amd64 and arm64 with the release version and keeps them as workflow
-  artifacts; releases do not carry them, as before. Both legs have run
-  (the arm64 one on a GitHub arm runner with the same container).
+- **Linux:** `scripts/package-linux.mjs` (.deb and AppImage). A release
+  carries the .deb for amd64 and arm64, which the release workflow's
+  `build-linux` job builds (both legs have run, the arm64 one on a GitHub
+  arm runner with the same container). The package is the whole install:
+  its scripts set up the daemon's two services, the group and whoever
+  installed it in the group. The native workflow installs it on Ubuntu
+  26.04 over what the install script would have left (units in /etc and a
+  daemon of its own): the package's units and daemon take over, the
+  service is enabled, running and answering, it comes back after a
+  reinstall, and after a remove nothing runs, nothing holds the network
+  and a purge deletes the daemon's state. The AppImage is a workflow
+  artifact only: it cannot install a service.
   `scripts/install-linux.sh` builds and installs the GTK app in place of
   the Electron AppImage. The native workflow runs it on Ubuntu 26.04 over
   a stand-in Electron AppImage and autostart entry: it checks the binary,
@@ -285,7 +292,7 @@ answered in minutes:
 | Changed | Runs on the pull request |
 |---|---|
 | `apps/desktop-macos` | build-desktop-macos-native.yml: build, self-test, accessibility, parity; pkg installed over Electron |
-| `apps/desktop-linux` | build-desktop-linux-native.yml: vet, test, parity, accessibility, deb and AppImage; install-linux.sh |
+| `apps/desktop-linux` | build-desktop-linux-native.yml: vet, test, parity, accessibility, deb and AppImage; the deb installed and removed; install-linux.sh |
 | `apps/desktop-windows`, `apps/desktop`, `packages`, `scripts` | build-desktop.yml: the tests on three systems, the Windows x64 installer, its smoke run, accessible names and the upgrade over Electron |
 | `apps/desktop/src/renderer` | all three of the above: it is what the previews are compared with |
 | `daemon` | all three, and the Android and iOS builds, which share the Go core |
@@ -296,7 +303,8 @@ Left to a push to master, a tag and a manual run (`gh workflow run
 <file> --ref <branch>` runs any of them on a branch): the Windows on Arm
 upgrade tests, the arm64 Windows installer, the signed macOS pkgs and the
 Linux packages of build-desktop.yml, the other three iOS galleries, and
-CodeQL (also weekly).
+CodeQL (also weekly). A tag also builds the Android apps there
+(build-android.yml, called), signed for the release.
 
 ### When something goes wrong
 
@@ -381,8 +389,11 @@ updater and an existing install see no difference.
   libadwaita 1.9 instead of Electron's libraries, and an AppImage that does
   not bundle GTK. A pre-release's Version field is written with a tilde
   (`0.8.3~rc.5`), so the release is an upgrade from its candidates. CI builds both, installs and removes the .deb in its
-  container. Neither installs the daemon's systemd service, which
-  scripts/install-linux.sh still sets up, as with Electron. That script
+  container, and installs it again on a machine with systemd. The .deb
+  sets up the daemon's systemd services (units in /usr/lib/systemd/system
+  that start the daemon where the package puts it); the AppImage cannot.
+  scripts/install-linux.sh does the same from a checkout, for systems the
+  .deb is not for. That script
   builds the GTK app and installs it as a plain binary in the .deb's
   layout (/opt/PangeaVPN/pangeavpn, resources/build), and needs GTK 4.22
   and libadwaita 1.9, which it checks with pkg-config before building.
