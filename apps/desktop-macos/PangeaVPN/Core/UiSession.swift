@@ -42,6 +42,7 @@ final class UiSession {
     /// For the log: patches applied, and whether the loading screen showed.
     @ObservationIgnored private var patches = 0
     @ObservationIgnored private var loadingShown: Bool?
+    @ObservationIgnored private var screenShown: String?
 
     init(core: PangeaCore) {
         self.core = core
@@ -73,7 +74,24 @@ final class UiSession {
             loadingShown = shown
             ShellLog.write("ui: loading screen \(shown == true ? "shown" : "hidden")")
         }
+        let screen = Self.screen(of: document)
+        if screen != screenShown {
+            screenShown = screen
+            ShellLog.write("ui: screen \(screen)")
+        }
         onChange?(change)
+    }
+
+    /// The full-window screen on top, by the page's z order, for the log: a
+    /// support report then says what the user was looking at, and when the
+    /// service recovery screen came up.
+    private static func screen(of d: UiDocument) -> String {
+        if d["daemonRecoveryScreen"]?.shown == true { return "recovery" }
+        if d["loadingScreen"]?.shown == true { return "loading" }
+        if d["deviceLimitScreen"]?.shown == true { return "device-limit" }
+        if d["loginScreen"]?.shown == true { return "sign-in" }
+        if d.body?.elements.first(where: { $0.tag == "main" && $0.has("shell") })?.shown == true { return "main" }
+        return "none"
     }
 
     /// ui.start. preview is a preview-server query ("state=CONNECTED"): the
