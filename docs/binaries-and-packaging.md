@@ -42,7 +42,7 @@ already built.
 ### All platforms
 
 - Node.js 24, the version CI uses. The packaging scripts use no npm packages,
-  so `npm ci` is only needed for the tests and the Electron reference app.
+  so `npm ci` is only needed for the reference page's checks and previews.
 - The Go version [`daemon/go.mod`](../daemon/go.mod) names.
 - Network access for Go modules, the pinned build tools the scripts download
   (NSIS on Windows, appimagetool on Linux) and, if you want NaiveProxy, its

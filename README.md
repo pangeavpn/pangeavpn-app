@@ -194,7 +194,7 @@ The desktop app is a native program on each platform, with no browser engine in 
 - **`apps/desktop-windows`**, **`apps/desktop-macos`**, **`apps/desktop-linux`**: the three native shells, in WinUI 3 (C#), SwiftUI/AppKit and GTK 4/libadwaita (Go). A shell draws the screens and carries out OS calls (window, tray, notifications). It holds no logic of its own.
 - **`daemon/desktopcore`**: the Go core every shell links in-process. It holds the UI's logic, the hub client, the session and credentials, and drives the daemon. It runs as the user and never touches a network interface.
 - **`daemon`**: a Go HTTP daemon on `127.0.0.1:8787` with token auth, rate limiting, a 1 MB body cap and sanitised errors. It owns the state machine and the in-process WireGuard and transport managers.
-- **`apps/desktop`**: the Electron app the native apps replaced. It no longer ships. It stays as the reference the native screens are measured against, and its TypeScript tests run against the Go core.
+- **`apps/desktop`**: the reference UI. The Electron app the native apps replaced is gone from the repository; what stays is its page (HTML, CSS and strings), which a browser draws for the native screens to be measured against, and which the Go core's strings and the mobile apps' are generated from.
 - **`packages/shared-types`**: the Zod schemas the TypeScript in `apps/desktop` uses for the daemon's API.
 
 [docs/architecture.md](docs/architecture.md) goes into the details.
@@ -267,11 +267,6 @@ Each platform has its own app over the same Go core. [docs/native-desktop.md](do
 
 On Linux, `./scripts/install-linux.sh` builds and installs everything in one step (see [Install](#linux-from-source)).
 
-`npm run dev` still starts the old Electron app with a daemon. It is kept as the reference the native apps are compared with, and is not what ships.
-
-> [!TIP]
-> On Windows the dev script asks for UAC so the daemon can configure the WireGuard adapter.
-
 ### Commands
 
 | Command | What it does |
@@ -283,9 +278,7 @@ On Linux, `./scripts/install-linux.sh` builds and installs everything in one ste
 | `node scripts/package-linux.mjs --app <app> --daemon <daemon> --version <v>` | `.deb` and AppImage around a built app and daemon. Run on Linux |
 | `./scripts/install-linux.sh` | Build the Linux app and daemon and install them with the systemd service |
 | `cd daemon && go test ./...` | Go tests: the daemon and the core |
-| `npm test --workspace @pangeavpn/desktop` | The TypeScript tests of the reference app |
-| `npm run test:conformance --workspace @pangeavpn/desktop` | The same TypeScript tests, run against the Go core |
-| `npm run dev` | The Electron reference app and a daemon, rebuilt on change |
+| `npm test --workspace @pangeavpn/desktop` | Checks that the strings, the page and the drawings the Go core embeds are those of the reference UI |
 | `npm run preview` | The reference UI alone in a browser at `127.0.0.1:5199`, on a fake daemon and hub; query options like `?sub=expired&state=CONNECTED&lang=ru` pick the scenario |
 
 [docs/binaries-and-packaging.md](docs/binaries-and-packaging.md) has the per-platform details.
@@ -297,12 +290,10 @@ On Linux, `./scripts/install-linux.sh` builds and installs everything in one ste
 apps/desktop-windows/   Windows app (WinUI 3, C#) and its NSIS installer script
 apps/desktop-macos/     macOS app (SwiftUI/AppKit), an XcodeGen project
 apps/desktop-linux/     Linux app (GTK 4 + libadwaita, Go)
-apps/desktop/           The Electron app these replaced: reference and tests only
-  src/main/             Main process, ported to daemon/desktopcore
-  src/renderer/         UI + i18n locales, the look the native apps are measured against
-  src/shared/           IPC channel constants and shared helpers
+apps/desktop/           The reference UI: the page of the Electron app these replaced, with no Electron
+  src/renderer/         HTML, CSS and i18n locales: the look the native apps are measured against, in a browser
+  src/shared/           What the page imports
   build/                Icons, installer art and macOS pkg scripts the native installers use
-  conformance/          Runs the TypeScript tests against the Go core
 daemon/                 Go daemon and the apps' Go core
   cmd/daemon/           Entry point + Windows service host
   cmd/pangeacore/       C ABI over the core, for the Windows and macOS apps

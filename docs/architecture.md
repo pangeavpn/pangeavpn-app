@@ -7,10 +7,9 @@ in-process. The app handles the user and the remote control plane. The daemon
 handles everything that touches the network: tunnel setup, transport selection,
 routing, DNS and leak prevention.
 
-The app used to be an Electron program. That program is still in
-[`apps/desktop`](../apps/desktop) as the reference the native screens are
-measured against and the home of the TypeScript tests that run against the Go
-core, but nothing that ships is built from it. Each Go package of the core is a
+The app used to be an Electron program. That program is gone from the
+repository; [`apps/desktop`](../apps/desktop) keeps its page (HTML, CSS and
+strings) as the reference the native screens are measured against. Each Go package of the core is a
 port of the TypeScript module it names in its header.
 [Native desktop apps](native-desktop.md) describes the port.
 
@@ -721,7 +720,7 @@ redialed into a network that hasn't come back yet.
 
 | Mode | Daemon behavior |
 | --- | --- |
-| Windows development | `scripts/dev.mjs` builds the daemon and requests UAC elevation |
+| Windows development | The app starts the daemon `npm run build` made and requests UAC elevation |
 | Windows installed | NSIS installs and starts `PangeaDaemon`. The packaged app expects that service and has no bundled fallback |
 | macOS development | The daemon runs as root and keeps the user's support directory |
 | macOS install | The `.pkg` installs and starts a root `launchd` service |
@@ -781,7 +780,7 @@ machine-scoped in managed Windows and macOS installs.
 | Multihop entry selection | [`daemon/internal/clientkit/profile/multihop.go`](../daemon/internal/clientkit/profile/multihop.go) |
 | Daemon process recovery | [`daemon/desktopcore/daemonproc`](../daemon/desktopcore/daemonproc) |
 | Runtime paths | [`daemon/desktopcore/platform/paths.go`](../daemon/desktopcore/platform/paths.go), [`daemon/internal/platform/paths.go`](../daemon/internal/platform/paths.go) |
-| The Electron reference and its tests | [`apps/desktop`](../apps/desktop), [Native desktop apps](native-desktop.md) |
+| The reference page the screens are measured against | [`apps/desktop`](../apps/desktop), [Native desktop apps](native-desktop.md) |
 | Daemon HTTP routes | [`daemon/internal/api/server.go`](../daemon/internal/api/server.go) |
 | Connection state machine | [`daemon/internal/api/service.go`](../daemon/internal/api/service.go) |
 | State and profile structures | [`daemon/internal/state/types.go`](../daemon/internal/state/types.go) |
