@@ -212,8 +212,10 @@ jobs:
           fi
 
       # Each screen as VoiceOver is given it, read through the API it reads
-      # with (AXUIElement): the tree is there, and every interactive element
-      # in it has a name. The same screens the Linux and Windows surveys
+      # with (AXUIElement): the tree is there, every interactive element in
+      # it has a name, nothing in it is silent (a thing the app hides and
+      # the tree still has, or an empty text) and no control's frame runs
+      # past the window. The same screens the Linux and Windows surveys
       # read, one of them in Spanish.
       - name: Accessibility tree
         run: |
@@ -243,14 +245,9 @@ jobs:
             fi
             # The whole tree, with where each element is, kept with the
             # results.
-            "$OUT/ax-survey" "$pid" --label "$q" --all --attributes > "$OUT/ax-tree-$name.txt" 2>&1 || true
+            "$OUT/ax-survey" "$pid" --label "$q" --all > "$OUT/ax-tree-$name.txt" 2>&1 || true
             echo "::group::the whole tree"
-            head -120 "$OUT/ax-tree-$name.txt"
-            echo "::endgroup::"
-            "$OUT/ax-survey" "$pid" --label "$q" --all --navigation > "$OUT/ax-nav-$name.txt" 2>&1 || true
-            echo "in navigation order: $(tail -1 "$OUT/ax-nav-$name.txt")"
-            echo "::group::the tree in navigation order"
-            head -120 "$OUT/ax-nav-$name.txt"
+            head -150 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
             kill $pid 2>/dev/null || true
             wait $pid 2>/dev/null || true

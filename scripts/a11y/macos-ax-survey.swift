@@ -11,8 +11,11 @@
 // --attributes  with --all, the names of each element's attributes
 // --navigation  walk AXChildrenInNavigationOrder where an element has it
 // --enhanced  set AXEnhancedUserInterface on the app first, as VoiceOver does
-// --strict    exit 1 when an interactive element has no name, or there are
-//             fewer than --min-interactive of them
+// --strict    exit 1 when an interactive element has no name, an element
+//             that is there to say something (text, an image, an unknown)
+//             has neither name nor value, a control's frame runs past its
+//             window's side, or there are fewer than --min-interactive
+//             interactive elements
 //
 // The caller needs the Accessibility permission (the first line says whether
 // it has it). The menu bar is counted apart: it is AppKit's, and tells a
@@ -104,14 +107,22 @@ func titleElementText(_ element: AXUIElement) -> String {
     return text.isEmpty ? axText(titled, "AXTitle") : text
 }
 
-/// Where the element is on screen, for --all: "x,y WxH".
-func axFrame(_ element: AXUIElement) -> String {
+/// Where the element is on screen, nil when it does not say.
+func axRect(_ element: AXUIElement) -> CGRect? {
     let (value, _) = axValue(element, "AXFrame")
     guard let value, CFGetTypeID(value) == AXValueGetTypeID() else {
-        return ""
+        return nil
     }
     var rect = CGRect.zero
     guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else {
+        return nil
+    }
+    return rect
+}
+
+/// The same for --all: "x,y WxH".
+func axFrame(_ element: AXUIElement) -> String {
+    guard let rect = axRect(element) else {
         return ""
     }
     // An element that is nowhere has a null rectangle, whose origin is
@@ -131,6 +142,12 @@ var total = 0
 var interactiveCount = 0
 var listed: [String] = []
 var unnamed: [String] = []
+var silent: [String] = []
+var astray: [String] = []
+var windowFrame: CGRect?
+/// Roles that are there to say something: one with no name and no value is
+/// a thing the app meant to hide, or an empty line of text.
+let speakingRoles: Set<String> = ["AXUnknown", "AXStaticText", "AXImage"]
 var failures: [Int32: Int] = [:]
 var roles: Set<String> = []
 
@@ -152,6 +169,16 @@ func walk(_ element: AXUIElement, _ depth: Int) {
     let (rawValue, _) = axValue(element, "AXValue")
     let value = axText(element, "AXValue")
     let isInteractive = interactiveRoles.contains(role)
+    if speakingRoles.contains(role), name.isEmpty, value.isEmpty, depth > 0 {
+        silent.append("\(role)  [\(axFrame(element))]")
+    }
+    // A control's frame is where VoiceOver draws its cursor and where a
+    // click through it lands. One that runs past the window's side is not
+    // the control's own (a list may run past the bottom, scrolled).
+    if isInteractive, let window = windowFrame, let rect = axRect(element), !rect.isNull, !rect.isInfinite,
+       rect.minX < window.minX - 2 || rect.maxX > window.maxX + 2 {
+        astray.append("\(role)  '\(oneLine(name))'  [\(axFrame(element))]")
+    }
     if isInteractive || showAll {
         let pad = showAll ? String(repeating: "  ", count: min(depth, 30)) : "     "
         var line = "\(pad)\(role)"
@@ -219,6 +246,7 @@ let (windows, windowsError) = axElements(app, "AXWindows")
 print("== \(label): \(windows.count) window(s) (error \(windowsError.rawValue)), menu bar of \(menuItems) (error \(menuError.rawValue))")
 for window in windows {
     let before = total
+    windowFrame = axRect(window)
     walk(window, 0)
     print("   window '\(axText(window, "AXTitle"))': \(total - before - 1) elements in it")
 }
@@ -229,6 +257,18 @@ if !unnamed.isEmpty {
         print("   !\(line)")
     }
 }
+if !silent.isEmpty {
+    print("   elements with NOTHING TO SAY (no name, no value):")
+    for line in silent {
+        print("   ! \(line)")
+    }
+}
+if !astray.isEmpty {
+    print("   controls whose frame runs PAST THE WINDOW's side:")
+    for line in astray {
+        print("   ! \(line)")
+    }
+}
 for line in listed.prefix(400) {
     print(line)
 }
@@ -236,11 +276,19 @@ if !failures.isEmpty {
     print("   AXChildren errors: \(failures.map { "\($0.key) x\($0.value)" }.sorted().joined(separator: ", "))")
 }
 print("   roles in the tree: \(roles.filter { !$0.isEmpty }.sorted().joined(separator: ", "))")
-print("== \(label): \(total) elements, \(interactiveCount) interactive, \(unnamed.count) unnamed")
+print("== \(label): \(total) elements, \(interactiveCount) interactive, \(unnamed.count) unnamed, \(silent.count) with nothing to say, \(astray.count) past the window")
 
 if strict {
     if !unnamed.isEmpty {
         print("FAILED: \(unnamed.count) interactive element(s) without a name")
+        exit(1)
+    }
+    if !silent.isEmpty {
+        print("FAILED: \(silent.count) element(s) with nothing to say: something meant to be hidden is not, or a text is empty")
+        exit(1)
+    }
+    if !astray.isEmpty {
+        print("FAILED: \(astray.count) control(s) whose frame runs past the window's side")
         exit(1)
     }
     if interactiveCount < minInteractive {
