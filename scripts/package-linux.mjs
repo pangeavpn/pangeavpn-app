@@ -2,16 +2,23 @@
 // the .deb and AppImage electron-builder used to make.
 //
 //   node scripts/package-linux.mjs --app <pangeavpn> --daemon <daemon> --version <v>
-//        [--arch amd64|arm64] [--out dist/linux] [--skip-deb] [--skip-appimage]
-//        [--appimagetool <path>] [--runtime <path>]
+//        [--arch amd64|arm64] [--out dist/linux] [--skip-deb] [--skip-rpm]
+//        [--skip-appimage] [--appimagetool <path>] [--runtime <path>]
+//   node scripts/package-linux.mjs --pkgbuild <dir> --version <v> --deb <file> [--deb <file>]
 //
 // --app is the built GTK binary (cd apps/desktop-linux && go build), --daemon
 // the daemon (node scripts/build-daemon.mjs writes daemon/bin/daemon).
 // Linux only: it needs dpkg-deb, and dpkg-shlibdeps (dpkg-dev) when present.
 //
-// Output, named as electron-builder named them:
+// Output, the first two named as electron-builder named them:
 //   <out>/PangeaVPN_<version>_<arch>.deb
 //   <out>/PangeaVPN-<version>.AppImage   (PangeaVPN-<version>-arm64.AppImage on arm64)
+//   <out>/PangeaVPN-<version>.<x86_64|aarch64>.rpm   (where rpmbuild is installed)
+//
+// The .rpm (Fedora, openSUSE) installs the same tree and sets the daemon up
+// with the same steps as the .deb. --pkgbuild writes the Arch package's
+// PKGBUILD and install script, which take a release's .deb apart: makepkg
+// builds the package from them, and they are what the AUR is given.
 //
 // The .deb keeps the Electron package's identity and layout so it upgrades
 // it in place: package "pangeavpn" (electron-builder's name for the scoped
@@ -66,6 +73,8 @@ export const BOOT_LOCK_UNIT = "pangea-killswitch-boot.service";
 export const SCRIPT_UNIT_DIR = "/etc/systemd/system";
 export const SCRIPT_DAEMON = "/usr/local/bin/pangea-daemon";
 export const HOMEPAGE = "https://pangeavpn.org";
+export const LICENSE = "GPL-3.0-only";
+export const RELEASES = "https://github.com/pangeavpn/pangeavpn-app/releases/download";
 
 // electron-builder's linux.extraResources plus the top-level ones, which the
 // tray and notifications read from <resources>/build.
@@ -105,9 +114,27 @@ const RUNTIME = {
 };
 
 const ARCHES = {
-  amd64: { appImage: "x86_64", suffix: "" },
-  arm64: { appImage: "aarch64", suffix: "-arm64" }
+  amd64: { appImage: "x86_64", suffix: "", rpm: "x86_64", pacman: "x86_64" },
+  arm64: { appImage: "aarch64", suffix: "-arm64", rpm: "aarch64", pacman: "aarch64" }
 };
+
+// What the .rpm requires by name; rpmbuild adds the binaries' libraries
+// (libgtk-4.so.1()(64bit), ...) itself. Fedora and openSUSE name three of
+// them differently, so each is either name. nftables is what the daemon's
+// kill switch is written in.
+export const RPM_REQUIRES = [
+  "(gtk4 >= 4.22 or libgtk-4-1 >= 4.22)",
+  "(libadwaita >= 1.9 or libadwaita-1-0 >= 1.9)",
+  "(iproute or iproute2)",
+  "wireguard-tools",
+  "nftables",
+  "polkit"
+];
+
+// The same for Arch, where pacman reads no library names from the binaries.
+export const PACMAN_DEPENDS = ["gtk4>=4.22", "libadwaita>=1.9", "libx11", "iproute2", "wireguard-tools", "nftables", "polkit"];
+// The Arch package's name: a build somebody else made, by the AUR's rule.
+export const PACMAN_NAME = `${PACKAGE_NAME}-bin`;
 
 // A Debian version: a digit first, then alphanumerics and . + ~ - only.
 export function validVersion(version) {
@@ -127,6 +154,17 @@ export function debVersion(version) {
 
 export function debFileName(version, arch) {
   return `${PRODUCT_NAME}_${version}_${arch}.deb`;
+}
+
+// rpm orders a "~" as dpkg does, so the Version field is the .deb's.
+export function rpmFileName(version, arch) {
+  return `${PRODUCT_NAME}-${version}.${ARCHES[arch].rpm}.rpm`;
+}
+
+// pacman allows no "-" in a version, and reads letters after a number as a
+// pre-release: 0.8.3rc.5 is older than 0.8.3 and newer than 0.8.2.
+export function pacmanVersion(version) {
+  return version.replace("-", "");
 }
 
 export function appImageFileName(version, arch) {
@@ -215,45 +253,11 @@ WantedBy=multi-user.target
 `;
 }
 
-// postinst: what electron-builder's after-install did, less the
-// chrome-sandbox setuid bit: /usr/bin/pangeavpn through alternatives (the
-// same name, link and priority, so an upgrade from Electron finds its own
-// entry already there), then the desktop and icon caches, then the daemon's
-// service. Every systemd step is skipped where there is no systemd (a
-// container, a chroot): the package still installs there.
-export function postinst() {
-  return `#!/bin/sh
-set -e
-
-APP='${APP_PATH}'
-LINK='/usr/bin/${EXECUTABLE}'
-
-case "$1" in
-  configure)
-    # A plain link left by an install without alternatives gives way to one.
-    if [ -L "$LINK" ] && [ "$(readlink "$LINK")" != '/etc/alternatives/${EXECUTABLE}' ]; then
-      rm -f "$LINK"
-    fi
-    if command -v update-alternatives > /dev/null 2>&1; then
-      update-alternatives --install "$LINK" '${EXECUTABLE}' "$APP" 100 || ln -sf "$APP" "$LINK"
-    else
-      ln -sf "$APP" "$LINK"
-    fi
-    # Upgrading from the Electron package: dpkg removed the files it owned;
-    # drop the directories that only held files it did not.
-    for d in ${ELECTRON_LEFTOVERS.join(" ")}; do
-      if [ -d '${INSTALL_DIR}'/"$d" ]; then
-        rm -rf '${INSTALL_DIR}'/"$d"
-      fi
-    done
-    if command -v update-desktop-database > /dev/null 2>&1; then
-      update-desktop-database -q /usr/share/applications || true
-    fi
-    if command -v gtk-update-icon-cache > /dev/null 2>&1; then
-      gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
-    fi
-
-    # The root daemon writes its token file readable by this group, so the
+// The daemon's service, set up: the steps every package's install script
+// runs (the .deb's postinst, the .rpm's %post, the Arch package's
+// post_install). Every systemd step is skipped where there is no systemd.
+export function serviceSetup() {
+  return `    # The root daemon writes its token file readable by this group, so the
     # app, running as the ordinary user, can read it without world access.
     if ! getent group '${DAEMON_GROUP}' > /dev/null 2>&1; then
       groupadd --system '${DAEMON_GROUP}' || true
@@ -298,7 +302,63 @@ case "$1" in
         systemctl restart '${DAEMON_UNIT}' || true
       fi
     fi
-    ;;
+`;
+}
+
+// And taken down, while the daemon's binary is still there to give back
+// what it holds of the network.
+export function serviceTeardown() {
+  return `    if command -v systemctl > /dev/null 2>&1; then
+      if [ -d /run/systemd/system ]; then
+        systemctl stop '${DAEMON_UNIT}' || true
+      fi
+      systemctl disable '${DAEMON_UNIT}' '${BOOT_LOCK_UNIT}' > /dev/null 2>&1 || true
+    fi
+    if [ -x '${DAEMON_PATH}' ]; then
+      HOME=/root PANGEA_APP_SUPPORT_DIR='${DAEMON_STATE_DIR}' '${DAEMON_PATH}' --clear-killswitch > /dev/null 2>&1 || true
+    fi
+`;
+}
+
+// postinst: what electron-builder's after-install did, less the
+// chrome-sandbox setuid bit: /usr/bin/pangeavpn through alternatives (the
+// same name, link and priority, so an upgrade from Electron finds its own
+// entry already there), then the desktop and icon caches, then the daemon's
+// service. Every systemd step is skipped where there is no systemd (a
+// container, a chroot): the package still installs there.
+export function postinst() {
+  return `#!/bin/sh
+set -e
+
+APP='${APP_PATH}'
+LINK='/usr/bin/${EXECUTABLE}'
+
+case "$1" in
+  configure)
+    # A plain link left by an install without alternatives gives way to one.
+    if [ -L "$LINK" ] && [ "$(readlink "$LINK")" != '/etc/alternatives/${EXECUTABLE}' ]; then
+      rm -f "$LINK"
+    fi
+    if command -v update-alternatives > /dev/null 2>&1; then
+      update-alternatives --install "$LINK" '${EXECUTABLE}' "$APP" 100 || ln -sf "$APP" "$LINK"
+    else
+      ln -sf "$APP" "$LINK"
+    fi
+    # Upgrading from the Electron package: dpkg removed the files it owned;
+    # drop the directories that only held files it did not.
+    for d in ${ELECTRON_LEFTOVERS.join(" ")}; do
+      if [ -d '${INSTALL_DIR}'/"$d" ]; then
+        rm -rf '${INSTALL_DIR}'/"$d"
+      fi
+    done
+    if command -v update-desktop-database > /dev/null 2>&1; then
+      update-desktop-database -q /usr/share/applications || true
+    fi
+    if command -v gtk-update-icon-cache > /dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    fi
+
+${serviceSetup()}    ;;
 esac
 
 exit 0
@@ -315,16 +375,7 @@ set -e
 
 case "$1" in
   remove|deconfigure)
-    if command -v systemctl > /dev/null 2>&1; then
-      if [ -d /run/systemd/system ]; then
-        systemctl stop '${DAEMON_UNIT}' || true
-      fi
-      systemctl disable '${DAEMON_UNIT}' '${BOOT_LOCK_UNIT}' > /dev/null 2>&1 || true
-    fi
-    if [ -x '${DAEMON_PATH}' ]; then
-      HOME=/root PANGEA_APP_SUPPORT_DIR='${DAEMON_STATE_DIR}' '${DAEMON_PATH}' --clear-killswitch > /dev/null 2>&1 || true
-    fi
-    ;;
+${serviceTeardown()}    ;;
 esac
 
 exit 0
@@ -360,6 +411,132 @@ case "$1" in
 esac
 
 exit 0
+`;
+}
+
+// The .rpm's spec. It packs the staged tree as it is: nothing is compiled,
+// stripped or given build-id links, and the files are root's. /usr/bin has
+// a plain link, where the .deb goes through alternatives. On a system with
+// SELinux the daemon is labelled as a program (bin_t), which files under
+// /opt are not by default, so that systemd runs it as any other service.
+// Removing the package leaves /etc/pangeavpn, as removing the .deb does.
+export function rpmSpec({ version, stage }) {
+  return `%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+%global _missing_build_ids_terminate_build 0
+%global __strip /bin/true
+
+Name: ${PACKAGE_NAME}
+Version: ${debVersion(version)}
+Release: 1
+Summary: ${PRODUCT_NAME} desktop client
+License: ${LICENSE}
+URL: ${HOMEPAGE}
+Packager: ${MAINTAINER}
+${RPM_REQUIRES.map((r) => `Requires: ${r}`).join("\n")}
+
+%description
+${PRODUCT_NAME} desktop client.
+
+%install
+mkdir -p %{buildroot}
+cp -a '${stage}'/. %{buildroot}/
+
+%files
+%defattr(-,root,root,-)
+${INSTALL_DIR}
+/usr/bin/${EXECUTABLE}
+/usr/share/applications/${PACKAGE_NAME}.desktop
+/usr/share/icons/hicolor/${APP_ICON_SIZE}/apps/${PACKAGE_NAME}.png
+${UNIT_DIR}/${DAEMON_UNIT}
+${UNIT_DIR}/${BOOT_LOCK_UNIT}
+
+%post
+    if command -v update-desktop-database > /dev/null 2>&1; then
+      update-desktop-database -q /usr/share/applications || true
+    fi
+    if command -v gtk-update-icon-cache > /dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    fi
+    if command -v selinuxenabled > /dev/null 2>&1 && selinuxenabled; then
+      if command -v semanage > /dev/null 2>&1; then
+        semanage fcontext -a -t bin_t '${DAEMON_PATH}' > /dev/null 2>&1 || true
+      fi
+      chcon -t bin_t '${DAEMON_PATH}' > /dev/null 2>&1 || true
+    fi
+${serviceSetup()}exit 0
+
+%preun
+if [ "$1" = 0 ]; then
+${serviceTeardown()}fi
+exit 0
+
+%postun
+if [ "$1" = 0 ]; then
+    if command -v update-desktop-database > /dev/null 2>&1; then
+      update-desktop-database -q /usr/share/applications || true
+    fi
+    if command -v semanage > /dev/null 2>&1; then
+      semanage fcontext -d '${DAEMON_PATH}' > /dev/null 2>&1 || true
+    fi
+    if [ -d /run/systemd/system ] && command -v systemctl > /dev/null 2>&1; then
+      systemctl daemon-reload || true
+    fi
+fi
+exit 0
+`;
+}
+
+// The Arch package, as the AUR wants a prebuilt one: a PKGBUILD that takes
+// the release's .deb apart, and the install script pacman runs around it.
+// debs is { amd64: { sha256 }, arm64: { sha256 } }, either or both.
+export function pkgbuild({ version, debs }) {
+  const arches = Object.keys(ARCHES).filter((a) => debs[a]);
+  const sources = arches.map((a) => {
+    const name = debFileName(version, a);
+    return `source_${ARCHES[a].pacman}=("${name}::${RELEASES}/v${version}/${name}")
+sha256sums_${ARCHES[a].pacman}=('${debs[a].sha256}')`;
+  });
+  return `# Maintainer: ${MAINTAINER}
+pkgname=${PACMAN_NAME}
+pkgver=${pacmanVersion(version)}
+pkgrel=1
+pkgdesc="${PRODUCT_NAME} desktop client"
+arch=(${arches.map((a) => `'${ARCHES[a].pacman}'`).join(" ")})
+url="${HOMEPAGE}"
+license=('${LICENSE}')
+depends=(${PACMAN_DEPENDS.map((d) => `'${d}'`).join(" ")})
+provides=('${PACKAGE_NAME}')
+conflicts=('${PACKAGE_NAME}')
+options=('!strip' '!debug')
+install=${PACKAGE_NAME}.install
+${sources.join("\n")}
+
+package() {
+  bsdtar -xf "$srcdir"/data.tar.* -C "$pkgdir"
+  install -d "$pkgdir/usr/bin"
+  ln -s '${APP_PATH}' "$pkgdir/usr/bin/${EXECUTABLE}"
+}
+`;
+}
+
+export function pacmanInstall() {
+  return `post_install() {
+${serviceSetup()}}
+
+post_upgrade() {
+  post_install
+}
+
+pre_remove() {
+${serviceTeardown()}}
+
+post_remove() {
+  if [ -d /run/systemd/system ] && command -v systemctl > /dev/null 2>&1; then
+    systemctl daemon-reload || true
+  fi
+}
 `;
 }
 
@@ -477,32 +654,78 @@ function dpkgGreater(a, b) {
 export function buildDeb({ app, daemon, version, arch, out }) {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "pangeavpn-deb-"));
   try {
-    stageApp(path.join(stage, INSTALL_DIR.slice(1)), { app, daemon });
-    write(path.join(stage, "usr", "share", "applications", `${PACKAGE_NAME}.desktop`), desktopEntry(APP_PATH), 0o644);
-    copy(
-      path.join(buildDir, APP_ICON),
-      path.join(stage, "usr", "share", "icons", "hicolor", APP_ICON_SIZE, "apps", `${PACKAGE_NAME}.png`),
-      0o644
-    );
-    write(path.join(stage, UNIT_DIR.slice(1), BOOT_LOCK_UNIT), bootLockUnit(), 0o644);
-    write(path.join(stage, UNIT_DIR.slice(1), DAEMON_UNIT), daemonUnit(), 0o644);
+    stageSystem(stage, { app, daemon });
     const installedSizeKiB = sizeKiB(stage);
     const depends = mergeDepends(BASE_DEPENDS, shlibDepends([app, daemon]), dpkgGreater);
     write(path.join(stage, "DEBIAN", "control"), controlFile({ version: debVersion(version), arch, installedSizeKiB, depends }), 0o644);
     write(path.join(stage, "DEBIAN", "postinst"), postinst(), 0o755);
     write(path.join(stage, "DEBIAN", "prerm"), prerm(), 0o755);
     write(path.join(stage, "DEBIAN", "postrm"), postrm(), 0o755);
-    // Directories 0755 whatever the umask was.
-    for (const e of fs.readdirSync(stage, { withFileTypes: true, recursive: true })) {
-      if (e.isDirectory()) fs.chmodSync(path.join(e.parentPath, e.name), 0o755);
-    }
-    fs.chmodSync(stage, 0o755);
+    chmodDirectories(stage);
     const deb = path.join(out, debFileName(version, arch));
     run("dpkg-deb", ["--root-owner-group", "-Zxz", "--build", stage, deb]);
     return deb;
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }
+}
+
+// The tree every package installs: the app under /opt, its desktop entry
+// and icon, and the daemon's two units.
+function stageSystem(stage, { app, daemon }) {
+  stageApp(path.join(stage, INSTALL_DIR.slice(1)), { app, daemon });
+  write(path.join(stage, "usr", "share", "applications", `${PACKAGE_NAME}.desktop`), desktopEntry(APP_PATH), 0o644);
+  copy(
+    path.join(buildDir, APP_ICON),
+    path.join(stage, "usr", "share", "icons", "hicolor", APP_ICON_SIZE, "apps", `${PACKAGE_NAME}.png`),
+    0o644
+  );
+  write(path.join(stage, UNIT_DIR.slice(1), BOOT_LOCK_UNIT), bootLockUnit(), 0o644);
+  write(path.join(stage, UNIT_DIR.slice(1), DAEMON_UNIT), daemonUnit(), 0o644);
+}
+
+function chmodDirectories(stage) {
+  // Directories 0755 whatever the umask was.
+  for (const e of fs.readdirSync(stage, { withFileTypes: true, recursive: true })) {
+    if (e.isDirectory()) fs.chmodSync(path.join(e.parentPath, e.name), 0o755);
+  }
+  fs.chmodSync(stage, 0o755);
+}
+
+// Needs rpmbuild (the rpm package, on Debian and Ubuntu too).
+export function buildRpm({ app, daemon, version, arch, out }) {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), "pangeavpn-rpm-"));
+  try {
+    const stage = path.join(top, "stage");
+    stageSystem(stage, { app, daemon });
+    fs.mkdirSync(path.join(stage, "usr", "bin"), { recursive: true });
+    fs.symlinkSync(APP_PATH, path.join(stage, "usr", "bin", EXECUTABLE));
+    chmodDirectories(stage);
+    const spec = path.join(top, `${PACKAGE_NAME}.spec`);
+    write(spec, rpmSpec({ version, stage }), 0o644);
+    run("rpmbuild", [
+      "-bb", "--target", ARCHES[arch].rpm,
+      "--define", `_topdir ${top}`,
+      "--define", `_rpmdir ${top}/RPMS`,
+      "--define", "_rpmfilename package.rpm",
+      spec
+    ]);
+    const rpm = path.join(out, rpmFileName(version, arch));
+    fs.copyFileSync(path.join(top, "RPMS", "package.rpm"), rpm);
+    return rpm;
+  } finally {
+    fs.rmSync(top, { recursive: true, force: true });
+  }
+}
+
+// Writes PKGBUILD and the install script beside it, for the .deb files given.
+export function writePkgbuild({ version, debs, out }) {
+  fs.mkdirSync(out, { recursive: true });
+  const hashed = {};
+  for (const [arch, file] of Object.entries(debs)) hashed[arch] = { sha256: sha256File(file) };
+  write(path.join(out, "PKGBUILD"), pkgbuild({ version, debs: hashed }), 0o644);
+  write(path.join(out, `${PACKAGE_NAME}.install`), pacmanInstall(), 0o644);
+  return path.join(out, "PKGBUILD");
 }
 
 function fetchPinned(url, sha256, dst) {
@@ -563,6 +786,9 @@ function parseArgs(argv) {
       case "--appimagetool": opts.appimagetool = value(); break;
       case "--runtime": opts.runtime = value(); break;
       case "--skip-deb": opts.skipDeb = true; break;
+      case "--skip-rpm": opts.skipRpm = true; break;
+      case "--pkgbuild": opts.pkgbuild = value(); break;
+      case "--deb": (opts.debs ??= []).push(value()); break;
       case "--skip-appimage": opts.skipAppImage = true; break;
       default: throw new Error(`unknown argument ${a}`);
     }
@@ -572,6 +798,18 @@ function parseArgs(argv) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.pkgbuild) {
+    // Any system: it only reads the .deb files and writes two text files.
+    if (!opts.version || !opts.debs?.length) throw new Error("usage: package-linux.mjs --pkgbuild <dir> --version <v> --deb <file> [--deb <file>]");
+    const debs = {};
+    for (const file of opts.debs) {
+      const arch = Object.keys(ARCHES).find((a) => path.basename(file) === debFileName(opts.version, a));
+      if (!arch) throw new Error(`${file} is not a .deb of version ${opts.version}`);
+      debs[arch] = file;
+    }
+    console.log(`PKGBUILD: ${writePkgbuild({ version: opts.version, debs, out: opts.pkgbuild })}`);
+    return;
+  }
   if (process.platform !== "linux") throw new Error("package-linux must run on Linux");
   if (!opts.app || !opts.daemon || !opts.version) {
     throw new Error("usage: package-linux.mjs --app <pangeavpn> --daemon <daemon> --version <v> [--arch amd64|arm64]");
@@ -583,6 +821,12 @@ async function main() {
   }
   fs.mkdirSync(opts.out, { recursive: true });
   if (!opts.skipDeb) console.log(`deb: ${buildDeb(opts)}`);
+  // Where rpmbuild is: the release's build has it, a developer's machine
+  // need not.
+  if (!opts.skipRpm) {
+    if (has("rpmbuild")) console.log(`rpm: ${buildRpm(opts)}`);
+    else console.warn("rpmbuild not found (the rpm package): no .rpm");
+  }
   if (!opts.skipAppImage) console.log(`AppImage: ${await buildAppImage(opts)}`);
 }
 
