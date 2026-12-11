@@ -1097,12 +1097,16 @@ func (p *Presenter) rememberRegion(key string) {
 	}
 }
 
-// nodeForRegion is the node a region would connect to: the user's pin, else
-// the lightest.
+// nodeForRegion is the node a region's row stands for: the user's pin, else
+// the node already selected there, else the lightest. Loads move, so the
+// lightest alone would name a node the tunnel is not on.
 func (p *Presenter) nodeForRegion(region *view.Region) *view.ServerInfo {
-	if p.pinnedNodeId != "" {
+	for _, id := range []string{p.pinnedNodeId, p.serverSelect.Value()} {
+		if id == "" {
+			continue
+		}
 		for _, n := range region.Nodes {
-			if n.ID == p.pinnedNodeId {
+			if n.ID == id {
 				return n
 			}
 		}
@@ -1204,9 +1208,10 @@ func (p *Presenter) buildRegionRow(region *view.Region, forPicker bool) *dom.Nod
 	if isCurrent {
 		if p.pinnedNodeId != "" {
 			sub.SetTextContent(p.t("region.pinned", "node", node.ID))
-		} else if count > 1 {
+		} else if count > 1 && node.ID == view.PickNode(region).ID {
 			sub.SetTextContent(p.t("region.bestOf", "node", node.ID, "count", strconv.Itoa(count)))
 		} else {
+			// No longer the lightest: only the node it is on, without the claim.
 			sub.SetTextContent(node.ID)
 		}
 	} else {
