@@ -213,7 +213,10 @@ the user's language, and none is written in a shell.
   a client listening on the window received the connection state and the
   sign-in error. With the settings, the picker, sign-in or the recovery
   screen up, what is behind is out of the tree. The release workflow runs
-  the survey on the x64 app it built.
+  the survey on the x64 app it built, and then has the pointer click the
+  version five times, quickly: verbose errors must come on. They did not
+  at first. With double taps on, WinUI raises no `Tapped` for the second
+  of two quick taps, so a text the page listens on takes no double taps.
 - **Linux:** the native workflow runs four previews on a session bus with
   the accessibility bus up, and `scripts/a11y/linux-atspi-survey.py` walks
   the AT-SPI tree: the app must stay up, GTK must not have refused a role
@@ -223,7 +226,9 @@ the user's language, and none is written in a shell.
   the page makes inert or hides carries GTK's hidden
   state, which takes it out of the tree: with the settings open the main
   screen's buttons are not in it. The keyboard has the page's focus ring,
-  and the focus goes into an overlay as it opens.
+  and the focus goes into an overlay as it opens. The same five clicks on
+  the version are made there with `xdotool`, aimed by the app's own
+  layout dump.
 - **macOS:** the same reading, applied through SwiftUI's accessibility
   modifiers, with announcements for live regions.
   `scripts/a11y/macos-ax-survey.swift` reads the running app's tree
