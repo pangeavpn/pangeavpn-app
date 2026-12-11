@@ -267,6 +267,16 @@ jobs:
             echo "::group::the whole tree"
             head -150 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
+            # Read again hidden as macOS 14 hides, where a layer is hidden:
+            # the closed menu, and what is under the settings and under a
+            # card over them.
+            case "$q" in
+              "state=CONNECTED" | \
+              "state=CONNECTED&click=menuBtn,menuSettingsBtn" | \
+              "state=CONNECTED&devices=3&click=menuBtn,menuSettingsBtn,menuDevicesBtn" | \
+              "sub=expired&click=menuBtn,menuSettingsBtn") ;;
+              *) continue ;;
+            esac
             # The same elements, a group, a grid or a scroll area with no
             # name apart: each holds other views, so it cannot hide itself
             # (a named group only loses its name), and SwiftUI keeps one
