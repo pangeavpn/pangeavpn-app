@@ -177,10 +177,15 @@ public partial class App : Application
     }
 }
 
-/// <summary>Startup and crash lines, kept where a support report can pick them up.</summary>
+/// <summary>
+/// Startup and crash lines, kept where a support report picks them up: the
+/// core reads this file into a diagnostics report (desktopcore.ShellLogPath,
+/// the user state folder's logs\ui.log).
+/// </summary>
 internal static class UiLog
 {
     private static readonly object Gate = new();
+    private const long MaxBytes = 1 << 20;
     private static readonly string PathName = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pangeavpn-desktop", "logs", "ui.log");
 
@@ -191,6 +196,13 @@ internal static class UiLog
             lock (Gate)
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathName)!);
+                // Kept within a megabyte: past it the log moves to ui.log.1
+                // (replacing the one before) and starts again.
+                var file = new FileInfo(PathName);
+                if (file.Exists && file.Length > MaxBytes)
+                {
+                    File.Move(PathName, PathName + ".1", overwrite: true);
+                }
                 File.AppendAllText(PathName, $"{DateTime.UtcNow:O} {line}{Environment.NewLine}");
             }
         }
