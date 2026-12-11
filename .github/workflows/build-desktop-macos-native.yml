@@ -239,6 +239,12 @@ jobs:
               echo "::error::$q: an interactive element has no name, or the tree was not read"
               failed=1
             fi
+            # The whole tree, with where each element is, kept with the
+            # results.
+            "$OUT/ax-survey" "$pid" --label "$q" --all > "$OUT/ax-tree-$name.txt" 2>&1 || true
+            echo "::group::the whole tree"
+            head -120 "$OUT/ax-tree-$name.txt"
+            echo "::endgroup::"
             kill $pid 2>/dev/null || true
             wait $pid 2>/dev/null || true
           done
