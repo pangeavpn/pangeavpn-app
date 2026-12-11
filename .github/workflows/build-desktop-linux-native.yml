@@ -244,7 +244,11 @@ jobs:
             if ! kill -0 "$pid" 2>/dev/null; then
               echo "::error::the app did not stay up with accessibility on ($name)"; status=1
             fi
-            python3 scripts/a11y/linux-atspi-survey.py --label "$name" --strict --min-interactive 2 || status=1
+            python3 scripts/a11y/linux-atspi-survey.py --label "$name" --strict --min-interactive 2 --tree > "/tmp/a11y-$name.txt" 2>&1 || status=1
+            echo "::group::the whole tree ($name)"
+            grep -vE "^(==|   roles|     |::)" "/tmp/a11y-$name.txt" | head -200
+            echo "::endgroup::"
+            grep -E "^(==|   roles|     |::)" "/tmp/a11y-$name.txt"
             kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
             # What GTK says when a role or a property is refused.
             if grep -E "accessible-role|already has an accessible role|Gtk-CRITICAL|GLib-GObject-CRITICAL" "/tmp/a11y-$name.log"; then
