@@ -109,6 +109,15 @@ for (let i = 0; i < 5; i++) {
 }
 console.log(`window mapped after (ms): ${launchMs.join(", ")}`);
 
+// A build that is older than the latest release opens its update notice a
+// few seconds in, which the other app, being that release, does not. With
+// PANGEA_MEASURE_CLICK="x,y" the notice's close button is clicked, so both
+// sit on the same screen.
+if (process.env.PANGEA_MEASURE_CLICK) {
+  const [x, y] = process.env.PANGEA_MEASURE_CLICK.split(",");
+  sleep(25);
+  spawnSync("xdotool", ["mousemove", x, y, "click", "1"]);
+}
 sleep(60);
 spawnSync("import", ["-window", "root", path.join(outDir, `linux-${label}.png`)]);
 const samples = [];

@@ -25,7 +25,7 @@ for (const platform of ["windows", "macos", "linux"]) {
   if (!electron && !native) continue;
   console.log(`### ${platform}\n`);
   console.log(`${(native ?? electron).machine}\n`);
-  console.log("| | Electron 0.8.2 | Native | Change |");
+  console.log("| | Electron | Native | Change |");
   console.log("| --- | ---: | ---: | ---: |");
   const row = (name, pick, format) => {
     const a = electron ? pick(electron) : null;
@@ -43,8 +43,8 @@ for (const platform of ["windows", "macos", "linux"]) {
   row("Installed files", (r) => r.installed?.files, String);
   row("Download", (r) => r.installerBytes, mb);
   console.log("");
-  for (const r of [electron, native]) {
+  for (const r of [electron, native, read(`${platform}-native-cairo.json`)]) {
     if (!r) continue;
-    console.log(`${r.label}: ${r.perProcess.map((p) => `${p.kind} ${mb(p.privateWorkingSet ?? p.footprint ?? p.pss)}`).join(", ")}\n`);
+    console.log(`${r.label}: ${mb(memoryOf(r))} in all, ${r.idleCpuPercent}% of a core idle; ${r.perProcess.map((p) => `${p.kind} ${mb(p.privateWorkingSet ?? p.footprint ?? p.pss)}`).join(", ")}\n`);
   }
 }

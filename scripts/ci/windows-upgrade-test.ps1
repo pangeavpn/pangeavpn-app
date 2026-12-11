@@ -63,6 +63,11 @@ param(
   # size on disk) and write the readings here. Off by default: it adds some
   # four minutes. .github/workflows/measure-footprint.yml turns it on.
   [string]$MeasureDir = '',
+  # The Electron release to install first. 0.8.2 is the last stable one, the
+  # one a user who updates has; 0.8.3-rc.5 is the last Electron build of
+  # all, with the screens the native app has, which is what a measurement
+  # compares like with like against.
+  [ValidateSet('0.8.2', '0.8.3-rc.5')][string]$BaselineVersion = '0.8.2',
   [switch]$AllowNonCi
 )
 
@@ -71,11 +76,16 @@ $ProgressPreference = 'SilentlyContinue'
 
 # The release the native installer is run over: the last stable Electron
 # build, as a user who updates has it. The hashes are its SHA256SUMS.txt.
-$BaselineVersion = '0.8.2'
 $BaselineSha256 = @{
-  x64   = '0d5515651759df468cd621bef2a89ab41d2c14847dd92b465477efb87ef915bc'
-  arm64 = '9169e970493f5919384f153e89b30fa9705574f0d3ccdb8841fe8407a54239bc'
-}
+  '0.8.2'      = @{
+    x64   = '0d5515651759df468cd621bef2a89ab41d2c14847dd92b465477efb87ef915bc'
+    arm64 = '9169e970493f5919384f153e89b30fa9705574f0d3ccdb8841fe8407a54239bc'
+  }
+  '0.8.3-rc.5' = @{
+    x64   = '283296f058e2df5b4e240f823b2fe526b6ef763a6f7ca7eee3671d0fb23edf72'
+    arm64 = '8a42124a16467c36df24a924332a7acf5e2c3ba6423b953052c0a09d2eaaac5d'
+  }
+}[$BaselineVersion]
 $Repo = 'pangeavpn/pangeavpn-app'
 
 # pangeavpn.nsi: APP_GUID, INSTALL_REGISTRY_KEY, UNINSTALL_REGISTRY_KEY, APP_ID.
