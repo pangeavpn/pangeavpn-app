@@ -6,7 +6,13 @@
 //
 //   swiftc -O scripts/a11y/macos-ax-survey.swift -o ax-survey
 //   ./ax-survey <pid> [--label name] [--all] [--enhanced] [--strict] [--min-interactive N]
+//   ./ax-survey <pid> --press NAME
+//   ./ax-survey <pid> --click NAME [--times N]
 //
+// --press NAME  press the first element with that name (or that text), as
+//               VoiceOver's VO-space does (AXPress), and say what came of it
+// --click NAME  click in the middle of that element with the pointer,
+//               --times N times, 0.15s apart
 // --all       every element, indented, not only the interactive ones
 // --attributes  with --all, the names of each element's attributes
 // --navigation  walk AXChildrenInNavigationOrder where an element has it
@@ -34,6 +40,10 @@ var enhanced = false
 var strict = false
 var minInteractive = 0
 var target: Int32 = 0
+var pressName = ""
+var clickName = ""
+var clickTimes = 1
+var sought: AXUIElement?
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 var position = 0
@@ -49,6 +59,15 @@ while position < arguments.count {
         enhanced = true
     } else if argument == "--strict" {
         strict = true
+    } else if argument == "--press", position + 1 < arguments.count {
+        position += 1
+        pressName = arguments[position]
+    } else if argument == "--click", position + 1 < arguments.count {
+        position += 1
+        clickName = arguments[position]
+    } else if argument == "--times", position + 1 < arguments.count {
+        position += 1
+        clickTimes = Int(arguments[position]) ?? 1
     } else if argument == "--label", position + 1 < arguments.count {
         position += 1
         label = arguments[position]
@@ -169,6 +188,10 @@ func walk(_ element: AXUIElement, _ depth: Int) {
     let (rawValue, _) = axValue(element, "AXValue")
     let value = axText(element, "AXValue")
     let isInteractive = interactiveRoles.contains(role)
+    let wanted = pressName.isEmpty ? clickName : pressName
+    if sought == nil, !wanted.isEmpty, name == wanted || value == wanted {
+        sought = element
+    }
     if speakingRoles.contains(role), name.isEmpty, value.isEmpty, depth > 0 {
         silent.append("\(role)  [\(axFrame(element))]")
     }
@@ -261,6 +284,40 @@ for window in windows {
     windowFrame = axRect(window)
     walk(window, 0)
     print("   window '\(axText(window, "AXTitle"))': \(total - before - 1) elements in it")
+}
+
+if !pressName.isEmpty || !clickName.isEmpty {
+    let wanted = pressName.isEmpty ? clickName : pressName
+    guard let element = sought else {
+        print("== \(label): no element named '\(wanted)'")
+        exit(3)
+    }
+    if !pressName.isEmpty {
+        let error = AXUIElementPerformAction(element, "AXPress" as CFString)
+        print("== \(label): pressed '\(wanted)' (\(axText(element, "AXRole"))): error \(error.rawValue)")
+        exit(error == .success ? 0 : 3)
+    }
+    guard let rect = axRect(element), !rect.isNull, !rect.isInfinite else {
+        print("== \(label): '\(wanted)' does not say where it is")
+        exit(3)
+    }
+    // The accessibility API and the pointer's events share a space: the
+    // main display's, from its top left.
+    let point = CGPoint(x: rect.midX, y: rect.midY)
+    let source = CGEventSource(stateID: .hidSystemState)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.2)
+    for _ in 0..<clickTimes {
+        for type in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {
+            let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.03)
+        }
+        Thread.sleep(forTimeInterval: 0.15)
+    }
+    print("== \(label): clicked '\(wanted)' (\(axText(element, "AXRole"))) \(clickTimes) time(s) at \(Int(point.x)),\(Int(point.y))")
+    exit(0)
 }
 
 if !unnamed.isEmpty {
