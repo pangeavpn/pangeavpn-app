@@ -46,6 +46,16 @@ func NewManager(logs *state.LogStore) Manager {
 // dial itself doesn't get captured by the TUN. Desktop leaves this nil.
 var DialerControl func(network, address string, c syscall.RawConn) error
 
+// DialerKeepAlive, when enabled, replaces Go's default TCP keep-alive (a probe
+// after 15 s idle) on each Cloak connection. Mobile stretches it, since every
+// probe wakes the radio; desktop leaves it zero.
+var DialerKeepAlive net.KeepAliveConfig
+
+// newNetDialer is the dialer for Cloak's outbound TCP connections.
+func newNetDialer() *net.Dialer {
+	return &net.Dialer{Control: DialerControl, KeepAliveConfig: DialerKeepAlive}
+}
+
 type inProcessManager struct {
 	mu            sync.RWMutex
 	logs          *state.LogStore
@@ -169,11 +179,7 @@ func (m *inProcessManager) Start(ctx context.Context, profile state.CloakProfile
 		log.AddHook(&logStoreHook{logs: m.logs})
 	})
 
-	netDialer := &net.Dialer{}
-	if DialerControl != nil {
-		netDialer.Control = DialerControl
-	}
-	dialer := &cancellableDialer{ctx: sessionCtx, dialer: netDialer}
+	dialer := &cancellableDialer{ctx: sessionCtx, dialer: newNetDialer()}
 
 	// Seed from a fresh random value each Start so a reconnect before the
 	// server reaps the previous session doesn't reuse its SessionId.

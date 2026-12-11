@@ -3,6 +3,7 @@ package mobile
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
@@ -71,5 +72,18 @@ func TestBuildUAPICarriesTheKeepalive(t *testing.T) {
 		if !strings.Contains(uapi, want) {
 			t.Fatalf("config lacks %q:\n%s", want, uapi)
 		}
+	}
+}
+
+func TestCloakKeepAliveProbesRarelyButStillProbes(t *testing.T) {
+	if !cloakKeepAlive.Enable {
+		t.Fatal("TCP keep-alive is off: a connection a NAT dropped would never be noticed while idle")
+	}
+	// No more often than WireGuard's own keepalive, yet inside a NAT's TCP timeout.
+	if idle := cloakKeepAlive.Idle; idle < streamKeepalive*time.Second || idle > 4*time.Minute {
+		t.Fatalf("idle = %s, want between %d s and 4 min", idle, streamKeepalive)
+	}
+	if cloakKeepAlive.Interval != 15*time.Second || cloakKeepAlive.Count != 9 {
+		t.Fatalf("retry = %s x %d, want Go's default 15s x 9", cloakKeepAlive.Interval, cloakKeepAlive.Count)
 	}
 }

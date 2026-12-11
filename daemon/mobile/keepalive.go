@@ -3,7 +3,12 @@ package mobile
 // What an idle tunnel sends. Each packet holds a phone's radio in its
 // high-power state for seconds, so these are as rare as the carrier allows.
 
-import "github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
+import (
+	"net"
+	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
+)
 
 const (
 	// datagramKeepalive holds a UDP mapping open in a NAT that forgets one after 30 s.
@@ -38,4 +43,15 @@ func keepaliveSeconds(kind string, profile *state.Profile) int {
 		}
 	}
 	return datagramKeepalive
+}
+
+// cloakKeepAlive probes an idle Cloak connection after two minutes, not Go's
+// 15 s: Cloak holds three connections open, so the default woke the radio
+// every few seconds. Two minutes is still inside any NAT's TCP timeout, and an
+// unanswered probe is retried as before.
+var cloakKeepAlive = net.KeepAliveConfig{
+	Enable:   true,
+	Idle:     2 * time.Minute,
+	Interval: 15 * time.Second,
+	Count:    9,
 }
