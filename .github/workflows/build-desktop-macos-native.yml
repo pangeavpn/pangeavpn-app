@@ -216,9 +216,9 @@ jobs:
       # it has a name, nothing in it is silent (a thing the app hides and
       # the tree still has, or an empty text) and no control's frame runs
       # past the window. The screens the Linux and Windows surveys read,
-      # one of them in Spanish, and four more with one layer over another
-      # (a card over the main screen, the settings over sign-in and over
-      # the expired screen).
+      # one of them in Spanish, and five more with one layer over another
+      # (a card over the main screen and over the settings, the settings
+      # over sign-in and over the expired screen).
       #
       # Each is read twice. macOS 14 has no way to hide a layer and say
       # nothing otherwise, so there every element hides itself with its
@@ -252,6 +252,7 @@ jobs:
             "state=CONNECTED&click=serverPickerBtn" \
             "state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn" \
             "state=CONNECTED&devices=3&click=menuBtn,menuDevicesBtn" \
+            "state=CONNECTED&devices=3&click=menuBtn,menuSettingsBtn,menuDevicesBtn" \
             "update=available" \
             "auth=0&click=loginSettingsBtn" \
             "sub=expired&click=menuBtn,menuSettingsBtn"; do
@@ -266,13 +267,13 @@ jobs:
             echo "::group::the whole tree"
             head -150 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
-            # The same elements, a group with no name apart: a named group
-            # (the expired screen's dialog) holds other views, so it cannot
-            # hide itself and only loses its name; SwiftUI keeps a group
-            # with nothing in it in the tree.
+            # The same elements, a group or a scroll area with no name
+            # apart: either holds other views, so it cannot hide itself (a
+            # named group only loses its name), and SwiftUI keeps one with
+            # nothing in it in the tree.
             read_screen "$q" "$name-legacy" 1 || true
             listed() { grep -Ev "elements in it$|: [0-9]+ elements, " "$1"; }
-            elements() { grep -E "^ *AX" "$1" | grep -Evc "^ *AXGroup  ''" || true; }
+            elements() { grep -E "^ *AX" "$1" | grep -Evc "^ *AX(Group|ScrollArea)  ''" || true; }
             if ! diff <(listed "$OUT/ax-$name.txt") <(listed "$OUT/ax-$name-legacy.txt") > "$OUT/ax-$name-legacy.diff" \
               || [ "$(elements "$OUT/ax-tree-$name.txt")" != "$(elements "$OUT/ax-tree-$name-legacy.txt")" ]; then
               echo "::error::$q: hidden as macOS 14 hides, the tree is not the same ($(elements "$OUT/ax-tree-$name.txt") elements, $(elements "$OUT/ax-tree-$name-legacy.txt") that way)"
