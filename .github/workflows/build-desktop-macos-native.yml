@@ -602,44 +602,22 @@ jobs:
             *) echo "::error::the app reached neither sign-in nor service recovery in 120 s"; fail=1 ;;
           esac
 
-          # What VoiceOver would be given, for the record: the runner may
-          # not let System Events read another app's window, so nothing
-          # here fails the step.
-          cat > "$OUT/ax.applescript" <<'AS'
-          on run argv
-            set thePid to (item 1 of argv) as integer
-            tell application "System Events"
-              tell (first process whose unix id is thePid)
-                set out to "windows: " & (count of windows) & linefeed
-                repeat with w in windows
-                  set out to out & "window: " & (name of w as text) & ", " & (count of (entire contents of w)) & " elements" & linefeed
-                  repeat with e in (entire contents of w)
-                    try
-                      set r to role of e
-                      set d to ""
-                      try
-                        set d to description of e
-                      end try
-                      set n to ""
-                      try
-                        set n to name of e as text
-                      end try
-                      set out to out & r & tab & d & tab & n & linefeed
-                    end try
-                  end repeat
-                end repeat
-                return out
-              end tell
-            end tell
-          end run
-          AS
-          # At most 25 s: a permission prompt nobody answers must not hold
-          # the step.
-          if perl -e 'alarm 25; exec @ARGV' osascript "$OUT/ax.applescript" "$pid" > "$OUT/ax.txt" 2> "$OUT/ax.err"; then
-            echo "-- what the accessibility API reports (role, description, name)"
-            grep -Ev "^(AXGroup|AXStaticText|AXImage|AXScrollArea|AXUnknown)" "$OUT/ax.txt" | head -40 || true
+          # What VoiceOver would be given, read through the API it reads
+          # with. For the record, and nothing here fails the step: the
+          # runner may not let this process read another app's window. The
+          # Finder is read the same way, to tell an app that shows nothing
+          # from an API that answers nothing.
+          if swiftc -O scripts/a11y/macos-ax-survey.swift -o "$OUT/ax-survey" > "$OUT/ax-survey-build.log" 2>&1; then
+            "$OUT/ax-survey" "$pid" --label sign-in > "$OUT/ax.txt" 2>&1 || true
+            cat "$OUT/ax.txt"
+            if grep -q "^== sign-in: .* 0 interactive" "$OUT/ax.txt"; then
+              echo "-- again, as VoiceOver announces itself to an app"
+              "$OUT/ax-survey" "$pid" --label sign-in-enhanced --all 2>&1 | head -80 || true
+              echo "-- the Finder, read the same way"
+              "$OUT/ax-survey" "$(pgrep -x Finder | head -1)" --label Finder 2>&1 | grep -E "^(trusted|==)" || true
+            fi
           else
-            echo "-- the accessibility API was not readable here: $(head -c 300 "$OUT/ax.err" | tr '\n' ' ')"
+            echo "-- the survey did not compile"; head -30 "$OUT/ax-survey-build.log"
           fi
 
           # A second start hands over to the first and exits.
