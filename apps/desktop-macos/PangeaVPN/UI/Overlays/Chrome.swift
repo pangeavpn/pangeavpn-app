@@ -31,6 +31,7 @@ struct LoadingScreen: View {
                 .font(Fonts.display(24, weight: 600))
                 .tracking(-0.02 * 24)
                 .foregroundStyle(p.textPrimary.color)
+                .domText(doc["loadingScreen"]?.findTag("h1"))
             Spinner(size: 24, line: 2.5)
             CSSText(doc["loadingMessage"]?.textContent ?? "", Fonts.bodyNS(13.6), p.textMuted.color, lines: nil, align: .center)
         }
@@ -67,6 +68,8 @@ struct MenuDropdown: View {
         .offset(y: open ? 0 : -8)
         .allowsHitTesting(open)
         .animation(.easeInOut(duration: 0.15), value: open)
+        // Closed, it is still here, only clear: not to a screen reader.
+        .accessibilityHidden(!open)
     }
 }
 

@@ -10,7 +10,7 @@ struct LoginView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            LoginAside()
+            LoginAside(screen: screen)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             LoginContent(doc: doc)
                 .frame(width: 352)
@@ -39,6 +39,8 @@ struct LoginView: View {
 /// .login-aside: two radial gradients over the base, the bottom fade, the
 /// map and the wordmark.
 struct LoginAside: View {
+    /// #loginScreen, for what its wordmark is to a screen reader.
+    var screen: UiNode? = nil
     @Environment(\.look) private var look
 
     var body: some View {
@@ -78,11 +80,14 @@ struct LoginAside: View {
                     .position(x: look.rtl ? w - w / 2 : w / 2, y: h / 2 - 30)
                 HStack(spacing: 10) {
                     BrandLogo(size: 26, color: look.accent.color)
+                        // .login-brand, role="img".
+                        .domNamed(screen?.findClass("login-brand"))
                     // 1.45rem at weight 650, which Helvetica answers with
                     // Bold; a normal line (26px), the baseline where Blink
                     // puts Helvetica's.
                     CSSText("PangeaVPN", Fonts.displayNS(23.2, weight: 700), look.p.textPrimary.color, tracking: -0.03 * 23.2)
                         .fixedSize()
+                        .domText(screen?.findClass("login-wordmark")?.findTag("h1"))
                 }
                 .padding(.leading, 28)
                 .padding(.bottom, 26)
@@ -149,6 +154,8 @@ struct LoginChooser: View {
             }
             if let or = doc["loginChooser"]?.findClass("login-or") {
                 LoginOr(text: or.textContent)
+                    // .login-or is aria-hidden: a rule between two ways in.
+                    .accessibilityHidden(or.ariaHidden)
             }
             if let subtitle = doc["loginChooser"]?.findClass("login-subtitle") {
                 LoginSubtitle(node: subtitle)

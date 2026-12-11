@@ -33,6 +33,9 @@ struct RegionSlots: View {
                         .font(Fonts.body(16))
                         .foregroundStyle(look.accent.color)
                         .allowsHitTesting(false)
+                        // The stylesheet's ::after, no element of the
+                        // page: the tiles' Entry and Exit tags say it.
+                        .accessibilityHidden(true)
                 }
             }
         } else {
@@ -277,6 +280,8 @@ struct MultihopPopover: View {
             .cssBorder(p.border.color, radius: 14)
             // box-shadow: 0 14px 40px, a sigma of 20.
             .shadow(color: RGBA(0, 0, 0, 0.45).color, radius: 20, x: 0, y: 14)
+            // role="dialog", named by its aria-label.
+            .domGroup(pop)
         }
     }
 }

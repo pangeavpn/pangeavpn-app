@@ -68,6 +68,8 @@ struct HeaderBar: View {
         HStack(spacing: 10) {
             // Brand mark: the accent in dark, the grey Linux mark (#84847c) in light.
             BrandLogo(size: 28, color: look.light ? RGBA(hex: 0x84847C).color : look.accent.color)
+                // .brand-logo, role="img": the header's first element.
+                .domNamed(doc["appVersion"]?.parent?.findClass("brand-logo"))
             if let v = doc["appVersion"], v.shown {
                 NodeButton(v) { _ in
                     CSSText(v.textContent, Fonts.bodyNS(10.4), look.p.textMuted.color)
@@ -324,6 +326,9 @@ struct HeroChip: View {
                 : AnyShapeStyle(flat))
         )
         .overlay(Capsule().strokeBorder(ink.alpha(borderMix).color, lineWidth: 1))
+        // role="img": one image under the chip's aria-label, not its
+        // icon and its two letters.
+        .domNamed(node)
     }
 }
 
@@ -362,6 +367,7 @@ struct HeroHeadline: View {
             // Negative when Text's line is taller than what is left.
             .padding(.bottom, lineHeight - own - above)
             .fixedSize(horizontal: false, vertical: true)
+            .domText(node)
     }
 }
 

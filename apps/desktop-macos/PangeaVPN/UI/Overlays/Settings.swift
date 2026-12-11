@@ -40,6 +40,8 @@ struct SettingsOverlay: View {
         .onAppear {
             withAnimation(.easeInOut(duration: 0.25)) { appeared = true }
         }
+        // role="dialog", named by its aria-label.
+        .domGroup(overlay)
     }
 }
 
@@ -54,6 +56,7 @@ struct SettingsRail: View {
             HStack(spacing: 8) {
                 CSSText(rail?.findClass("settings-rail-title")?.textContent ?? "", Fonts.bodyNS(16.8, .semibold),
                         p.textPrimary.color, tracking: -0.168)
+                    .domText(rail?.findClass("settings-rail-title"))
                 Spacer(minLength: 0)
                 if let close = doc["settingsOverlayCloseBtn"] {
                     CloseButton(node: close).scaleEffect(28.0 / 32.0).frame(width: 28, height: 28)
@@ -259,7 +262,8 @@ struct SettingsBlock: View {
         if n.has("settings-section-title") {
             return AnyView(CSSText(n.textContent, Fonts.bodyNS(14.72, .semibold), p.textPrimary.color, tracking: -0.147)
                 .parityFrame("section-title \(n.textContent)")
-                .padding(.bottom, 6))
+                .padding(.bottom, 6)
+                .domText(n))
         }
         if n.has("settings-description") || n.has("split-pane-note") || n.has("split-live") {
             return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textMuted.color, lineHeight: cssLineHeight(12.8, 1.4), lines: nil)
@@ -280,6 +284,8 @@ struct SettingsBlock: View {
                     }
                 }
                 .padding(.top, Self.togglesGap(n))
+                // role="radiogroup" on an .option-list.
+                .domGroup(n)
             )
         }
         if n.has("toggle-label") {
@@ -296,6 +302,7 @@ struct SettingsBlock: View {
                     }
                 }
                 .padding(4)
+                .domGroup(n)
             )
         }
         if n.has("region-style-options") {
@@ -306,6 +313,7 @@ struct SettingsBlock: View {
                     }
                 }
                 .padding(.top, 8)
+                .domGroup(n)
             )
         }
         if n.has("hub-active") {
@@ -387,6 +395,7 @@ struct SubpaneHead: View {
                 }
             }
             CSSText(head.findClass("subpane-title")?.textContent ?? "", Fonts.bodyNS(15.68, .semibold), p.textPrimary.color, tracking: -0.157)
+                .domText(head.findClass("subpane-title"))
             Spacer(minLength: 0)
         }
         .padding(.bottom, 4)
@@ -475,6 +484,7 @@ struct ToggleSwitch: View {
 struct OptionRow: View {
     let row: UiNode
     @Environment(\.look) private var look
+    @Environment(UiSession.self) private var session
 
     var body: some View {
         let p = look.p
@@ -533,6 +543,18 @@ struct OptionRow: View {
             .background(RoundedRectangle(cornerRadius: 12).fill(checked ? look.accentGlow.color : (hover ? p.bgElevated.color : p.bgSurface.color)))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder((selected ? look.accent : p.borderSubtle).color, lineWidth: 1))
             .cssTransition(hover, 0.14)
+        }
+        // The row is one control to a screen reader (its switch or its
+        // radio), which leaves no way to the Test button drawn inside it:
+        // that is offered as an action of the row's, under its own text.
+        .accessibilityActions {
+            if let test = row.findClass("hub-test-btn"), test.shown {
+                Button(test.accessibleName) {
+                    if !test.disabled {
+                        session.click(test)
+                    }
+                }
+            }
         }
     }
 }
@@ -720,6 +742,10 @@ struct SelectMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .disabled(select.disabled)
+        // The label draws the chosen option: to a screen reader that is
+        // the value, under the select's own name.
+        .accessibilityLabel(Text(select.accessibleName))
+        .accessibilityValue(Text(current?.textContent ?? ""))
     }
 }
 

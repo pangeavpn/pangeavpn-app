@@ -66,6 +66,7 @@ struct DomElement: View {
             return AnyView(
                 CSSText(n.textContent, Fonts.displayNS(17.6, weight: 700), p.textPrimary.color, lines: nil, align: textAlign)
                     .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+                    .domText(n)
             )
         }
         if n.has("update-versions") {

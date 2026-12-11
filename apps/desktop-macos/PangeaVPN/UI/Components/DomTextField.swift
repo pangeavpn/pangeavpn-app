@@ -35,10 +35,18 @@ struct DomTextField: View {
         // plain TextField draws its prompt in the system placeholder colour
         // whatever colour the prompt's Text asks for.
         Group {
+            // The field has no title of its own (a plain field would draw
+            // it as its prompt): a screen reader is given the node's name
+            // (aria-label, its <label>, or the placeholder) and, as the
+            // hint, what aria-describedby names.
             if secure {
                 SecureField("", text: $text)
+                    .accessibilityLabel(Text(node.accessibleName))
+                    .accessibilityHint(Text(node.accessibleDescription))
             } else {
                 TextField("", text: $text)
+                    .accessibilityLabel(Text(node.accessibleName))
+                    .accessibilityHint(Text(node.accessibleDescription))
             }
         }
         .background(alignment: placeholderAlignment) {
@@ -50,6 +58,8 @@ struct DomTextField: View {
                     .multilineTextAlignment(alignment)
                     .lineLimit(1)
                     .allowsHitTesting(false)
+                    // The field's own business, not a text beside it.
+                    .accessibilityHidden(true)
             }
         }
         .textFieldStyle(.plain)

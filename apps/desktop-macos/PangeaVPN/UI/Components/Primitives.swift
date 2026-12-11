@@ -395,6 +395,13 @@ struct NodeButton<Label: View>: View {
         .focusEffectDisabled()
         .onHover { hover = $0 }
         .help(node?.attr("title") ?? "")
+        // The label is shapes and drawn text: to a screen reader the
+        // button is its node's name and state.
+        .domControl(node, active: active) {
+            if let node, active {
+                session.click(node)
+            }
+        }
     }
 }
 

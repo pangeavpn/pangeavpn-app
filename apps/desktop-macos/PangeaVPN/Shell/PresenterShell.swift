@@ -49,6 +49,8 @@ final class PresenterShell {
     let session: UiSession
     let focus = FocusBridge()
     let scroll = ScrollBridge()
+    /// Reads the page's live regions out as they change (aria-live).
+    private let live = LiveRegions()
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
     private var keyMonitor: Any?
@@ -59,6 +61,7 @@ final class PresenterShell {
             for r in change.requests {
                 self?.carry(r)
             }
+            self?.live.observe(change, window: self?.window)
         }
     }
 

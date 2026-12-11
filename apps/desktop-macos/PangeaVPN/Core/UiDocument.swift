@@ -169,6 +169,8 @@ struct UiChange {
     let nodes: [UiNode]
     let removed: [Int64]
     let requests: [UiRequest]
+    /// A snapshot: the whole tree, taking the place of the one held.
+    let replaced: Bool
 }
 
 /// The shell's copy of the presenter's element tree. Snapshots replace it;
@@ -265,6 +267,6 @@ final class UiDocument {
                 data: JSON.object(r["data"]) ?? [:]
             ))
         }
-        return UiChange(nodes: changed, removed: removed, requests: requests)
+        return UiChange(nodes: changed, removed: removed, requests: requests, replaced: replace)
     }
 }
