@@ -20,11 +20,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pangeavpn.core.model.ConnState
 import org.pangeavpn.core.model.TunnelConfig
-import org.pangeavpn.core.model.TunnelStatus
 import org.pangeavpn.core.util.runCatchingCancellable
 
 private const val CHANNEL_ID = "vpn"
@@ -54,9 +55,11 @@ class PangeaVpnService : VpnService() {
         watchNetwork()
 
         scope.launch {
-            TunnelBridge.status.collect { status ->
+            // The notification only names the state, and the status also carries
+            // byte counters: re-posting on those would redraw it every poll.
+            TunnelBridge.status.map { it.state }.distinctUntilChanged().collect { state ->
                 if (foregroundActive) {
-                    notificationManager().notify(NOTIFICATION_ID, buildNotification(status))
+                    notificationManager().notify(NOTIFICATION_ID, buildNotification(state))
                 }
             }
         }
@@ -79,7 +82,7 @@ class PangeaVpnService : VpnService() {
     private fun beginForeground() {
         ensureChannel()
         foregroundActive = true
-        startForeground(NOTIFICATION_ID, buildNotification(TunnelBridge.status.value))
+        startForeground(NOTIFICATION_ID, buildNotification(TunnelBridge.status.value.state))
     }
 
     private fun startTunnel(serverId: String) {
@@ -246,8 +249,8 @@ class PangeaVpnService : VpnService() {
         )
     }
 
-    private fun buildNotification(status: TunnelStatus): Notification {
-        val title = when (status.state) {
+    private fun buildNotification(state: ConnState): Notification {
+        val title = when (state) {
             ConnState.CONNECTED -> getString(R.string.notification_connected)
             ConnState.CONNECTING -> getString(R.string.notification_connecting)
             ConnState.DISCONNECTING -> getString(R.string.notification_disconnecting)

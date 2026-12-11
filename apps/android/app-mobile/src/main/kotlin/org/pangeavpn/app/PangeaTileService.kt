@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.pangeavpn.core.PangeaVpnService
 import org.pangeavpn.core.TunnelBridge
@@ -27,7 +29,8 @@ class PangeaTileService : TileService() {
         val active = CoroutineScope(Dispatchers.Main + SupervisorJob())
         scope = active
         active.launch {
-            TunnelBridge.status.collect { render(it.state) }
+            // Only the state shows on the tile; the counters in the status do not.
+            TunnelBridge.status.map { it.state }.distinctUntilChanged().collect { render(it) }
         }
     }
 
