@@ -95,7 +95,7 @@ struct MenuItemRow: View {
 }
 
 /// #toastContainer: pills stacked from the top, centred; red by default,
-/// green with .toast-success. Never takes the pointer.
+/// green with .toast-success, amber with .toast-notice. Never takes the pointer.
 struct ToastStack: View {
     let doc: UiDocument
 
@@ -118,16 +118,26 @@ struct ToastPill: View {
 
     var body: some View {
         let success = toast.has("toast-success")
-        let tint = success ? RGBA.bytes(22, 163, 74, 0.82) : RGBA.bytes(220, 38, 38, 0.82)
+        let notice = toast.has("toast-notice")
+        let plain: RGBA = success ? RGBA.bytes(22, 163, 74, 0.82) : RGBA.bytes(220, 38, 38, 0.82)
+        let tint: RGBA = notice ? RGBA.bytes(180, 83, 9, 0.9) : plain
         let visible = shown && !toast.has("toast-out")
-        CSSText(toast.textContent, Fonts.bodyNS(13.6, .medium), .white, lines: nil, align: .center)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 20)
-            .background(Capsule().fill(tint.color))
-            .shadow(color: tint.alpha(0.28).color, radius: 12, x: 0, y: 4)
-            .opacity(visible ? 1 : 0)
-            .offset(y: visible ? 0 : -20)
-            .animation(.easeInOut(duration: 0.35), value: visible)
-            .onAppear { shown = true }
+        let font = Fonts.bodyNS(13.6, .medium)
+        // One line, and the pill is as wide as it. A message too long for
+        // one (the inspection notice) takes the width the container
+        // leaves, its lines from the start edge: .toast has no text-align.
+        ViewThatFits(in: .horizontal) {
+            CSSText(toast.textContent, font, .white, lines: nil, align: .center)
+            CSSText(toast.textContent, font, .white, lines: nil, align: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 20)
+        .background(Capsule().fill(tint.color))
+        .shadow(color: tint.alpha(0.28).color, radius: 12, x: 0, y: 4)
+        .opacity(visible ? 1 : 0)
+        .offset(y: visible ? 0 : -20)
+        .animation(.easeInOut(duration: 0.35), value: visible)
+        .onAppear { shown = true }
     }
 }
