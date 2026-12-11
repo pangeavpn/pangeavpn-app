@@ -35,6 +35,28 @@ class RegionsTest {
     }
 
     @Test
+    fun `a row stands for the node in use even once a sibling is lighter`() {
+        val region = groupRegions(listOf(server("eu-1", 89), server("eu-2", 2))).first()
+        assertEquals("eu-1", nodeFor(region, "eu-1").id)
+        assertEquals(89, nodeFor(region, "eu-1").load)
+    }
+
+    @Test
+    fun `a row with no node in use stands for the lightest`() {
+        val region = groupRegions(listOf(server("eu-1", 89), server("eu-2", 2))).first()
+        assertEquals("eu-2", nodeFor(region, null).id)
+        assertEquals("eu-2", nodeFor(region, "us-1").id)
+    }
+
+    @Test
+    fun `a running tunnel's server is shown over the pick`() {
+        assertEquals("eu-1", shownServerId("eu-2", connected = true, tunnelServerId = "eu-1"))
+        assertEquals("eu-2", shownServerId("eu-2", connected = false, tunnelServerId = "eu-1"))
+        assertEquals("eu-2", shownServerId("eu-2", connected = true, tunnelServerId = ""))
+        assertNull(shownServerId(null, connected = false, tunnelServerId = ""))
+    }
+
+    @Test
     fun `region picks its lowest load node`() {
         val region = groupRegions(listOf(server("eu-1", 80), server("eu-2", 10), server("eu-3", 40))).first()
         assertEquals("eu-2", pickNode(region).id)

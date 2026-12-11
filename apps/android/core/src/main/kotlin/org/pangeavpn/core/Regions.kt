@@ -47,6 +47,17 @@ fun pickNode(region: Region): Server =
 /** The load a region actually offers: that of the node we would pick. */
 fun regionLoad(region: Region): Int? = pickNode(region).load
 
+/**
+ * The node a region's row stands for: the one in use there, else the lightest.
+ * Loads move, so the lightest alone would name a node the tunnel is not on.
+ */
+fun nodeFor(region: Region, shownServerId: String?): Server =
+    region.nodes.firstOrNull { it.id == shownServerId } ?: pickNode(region)
+
+/** A running tunnel's own server outranks the pick, which a tap can move without switching. */
+fun shownServerId(selectedServerId: String?, connected: Boolean, tunnelServerId: String): String? =
+    if (connected && tunnelServerId.isNotEmpty()) tunnelServerId else selectedServerId
+
 fun regionOfServer(regions: List<Region>, serverId: String): Region? =
     regions.firstOrNull { region -> region.nodes.any { it.id == serverId } }
 
