@@ -23,6 +23,10 @@
   AccessibilityView="Raw", and what the page's inert covers, is in the raw
   view only.
 
+.PARAMETER MinInteractive
+  A preview with fewer interactive controls than this fails too (0): where
+  the tree could not be read, nothing is unnamed either.
+
 .PARAMETER Wait
   Seconds to let a preview settle before reading it (5). daemon=down shows
   its recovery screen only once enough status polls have failed: -Wait 50.
@@ -32,7 +36,8 @@ param(
   [Parameter(Mandatory)][string[]]$Queries,
   [switch]$All,
   [switch]$Raw,
-  [int]$Wait = 5
+  [int]$Wait = 5,
+  [int]$MinInteractive = 0
 )
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
@@ -75,6 +80,7 @@ foreach ($q in $Queries) {
     $unnamed = @($interactive | Where-Object { $_.Name.Trim().Length -le 1 })
     $failed += $unnamed.Count
     "== $q : $($interactive.Count) interactive, $($unnamed.Count) unnamed"
+    if ($interactive.Count -lt $MinInteractive) { "     FEWER than $MinInteractive interactive controls: the tree was not read"; $failed++ }
     foreach ($r in $unnamed) { "     UNNAMED {0,-11} id={1} name='{2}' [{3}]" -f $r.Type, $r.Id, $r.Name, $r.State }
     $named = if ($All) { @($rows | Where-Object { $_ -notin $unnamed }) } else { @($interactive | Where-Object { $_ -notin $unnamed }) }
     foreach ($r in $named) {
@@ -85,4 +91,4 @@ foreach ($q in $Queries) {
     }
   } finally { if (-not $p.HasExited) { $p.Kill() } }
 }
-if ($failed -gt 0) { "FAILED: $failed interactive controls without a name, or previews without a window"; exit 1 }
+if ($failed -gt 0) { "FAILED: $failed interactive controls without a name, or previews without a window or its controls"; exit 1 }

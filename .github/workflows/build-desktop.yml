@@ -176,6 +176,22 @@ jobs:
           if ($boxes.Count -lt 1) { throw "the layout dump is empty" }
           Write-Output "x64 app started, loaded pangeacore.dll and laid out $($boxes.Count) elements"
 
+      # What a screen reader meets in the app that ships: every interactive
+      # control in UI Automation's control view has a name, in English and
+      # in Spanish, on the screens a session passes through.
+      - name: Accessible names of the x64 app
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist\windows\x64\app\PangeaVPN.exe"
+          ./scripts/a11y/windows-uia-survey.ps1 -Exe $exe -Wait 8 -MinInteractive 2 -Queries @(
+            'platform=win32&auth=0',
+            'platform=win32&state=CONNECTED',
+            'platform=win32&state=CONNECTED&click=menuBtn',
+            'platform=win32&state=CONNECTED&click=menuBtn,menuSettingsBtn',
+            'platform=win32&state=CONNECTED&click=serverPickerBtn',
+            'platform=win32&state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn')
+          if ($LASTEXITCODE -ne 0) { throw "a screen reader would meet a control without a name" }
+
       # The upgrade every existing user makes, run for real on this runner: the
       # released Electron 0.8.2 installer, then this build's x64 installer over
       # it, both silent. Nothing of Electron may be left, the one Apps &
