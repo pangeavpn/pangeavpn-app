@@ -4,6 +4,7 @@ package gtkui
 
 import (
 	"fmt"
+	"strings"
 
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -320,6 +321,11 @@ func (v *mainView) update(d *uitree.Document) {
 	}
 	setMarkup(v.headline, runsMarkup(m.Headline, "700"))
 	setText(v.detail, m.Detail)
+	// Empty until there is something to say (the kill switch's line, a
+	// status detail): room on the page, and to a screen reader a text
+	// with nothing in it that its cursor still stopped on. Every time:
+	// a value that is already there costs nothing (accBinder.apply).
+	accState1(gtk.BaseWidget(v.detail), gtk.AccessibleStateHidden, strings.TrimSpace(m.Detail) == "")
 
 	v.updateFacts(m.Facts)
 
