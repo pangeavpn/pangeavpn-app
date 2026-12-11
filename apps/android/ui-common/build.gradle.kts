@@ -29,4 +29,6 @@ dependencies {
     implementation(libs.compose.foundation)
     // The drift map cross-fades its tint through Transition.animateColor.
     implementation(libs.compose.animation)
+    // The session clock stops ticking with the screen it is on.
+    implementation(libs.lifecycle.runtime.compose)
 }
