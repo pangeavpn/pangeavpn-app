@@ -400,8 +400,16 @@ their SHA-256.
 ```text
 dist/linux/
 |-- PangeaVPN_<version>_<arch>.deb
+|-- PangeaVPN-<version>.<arch>.rpm       # where rpmbuild is installed
 `-- PangeaVPN-<version>.AppImage        # PangeaVPN-<version>-arm64.AppImage on arm64
 ```
+
+The `.rpm` (Fedora 44, openSUSE Tumbleweed) holds the same tree as the `.deb`
+and its scriptlets set the service up the same way. The Arch package
+(`pangeavpn-bin`) is a `PKGBUILD` that unpacks the release's `.deb`:
+`node scripts/package-linux.mjs --pkgbuild <dir> --version <v> --deb <file>`
+writes it with `pangeavpn.install`, and `scripts/ci/arch-package.sh` builds it
+with `makepkg` in an Arch container.
 
 The `.deb` keeps the Electron package's name (`pangeavpn`) and its
 `/opt/PangeaVPN` layout, so it upgrades that package in place. It depends on GTK
@@ -542,14 +550,15 @@ after the copy.
 3. builds the macOS arm64/x64 `.pkg` installers, Developer ID signed and
    notarized on every event except pull requests;
 4. requires native NaiveProxy support for the Windows and macOS artifacts;
-5. builds the Linux `.deb` and AppImage for amd64 and arm64 in an Ubuntu 26.04
-   container and uploads both as workflow artifacts;
+5. builds the Linux `.deb`, `.rpm` and AppImage for amd64 and arm64 in an
+   Ubuntu 26.04 container and uploads them as workflow artifacts;
 6. for tagged releases, builds the Android phone and TV apps by calling
    [`build-android.yml`](../.github/workflows/build-android.yml), which signs
    them with the repository's release keystore;
 7. for tagged releases, publishes the Windows `.exe` files, the macOS `.pkg`
-   files, the Linux `.deb` files, the Android `.apk` files and
-   `SHA256SUMS.txt`, which lists them all.
+   files, the Linux `.deb` and `.rpm` files, the Arch package (built from the
+   release's `.deb`, with its `PKGBUILD` in the `pangeavpn-aur` artifact), the
+   Android `.apk` files and `SHA256SUMS.txt`, which lists them all.
 
 Steps 3 and 5 and the Windows on Arm tests are skipped on a pull request,
 where the native workflows below build and install the macOS and Linux
