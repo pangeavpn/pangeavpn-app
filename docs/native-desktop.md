@@ -147,9 +147,16 @@ Installers:
   the runner: it installs the released Electron 0.8.2, starts it, installs
   the native installer silently over it, checks the files, the registry,
   the service and the shortcuts, starts the installed app and its host
-  self-test, installs once more over the running native app, and
-  uninstalls while it runs. It has also been installed by hand over the
-  Electron install on a dev machine (ARM64).
+  self-test, then starts it as a user does, with no preview: its main
+  process starts, its window shows sign-in (which it reaches only once the
+  service has answered) and a second start hands over to it. It installs
+  once more over that running app, and uninstalls while it runs. A second
+  job runs the whole test on a Windows on Arm runner, for the arm64
+  installer and for the x64 one under emulation. The installer, a 32-bit
+  program, takes PowerShell from `Sysnative`: the x86 one it would
+  otherwise start is emulated on Arm, at 70 seconds a start on that
+  runner, which made an install 12 minutes. It has also been installed by
+  hand over the Electron install on a dev machine (ARM64).
 - **macOS:** the pkg without electron-builder (`npm run package:macos`, see
   [Packaging](#packaging)). The release workflow builds it; CI installs an
   ad-hoc build over Electron 0.8.2 and launches it. The Developer ID path
@@ -167,8 +174,10 @@ Installers:
   the Electron AppImage. The native workflow runs it on Ubuntu 26.04 over
   a stand-in Electron AppImage and autostart entry: it checks the binary,
   the icons, the desktop entry, the autostart entry it repoints, the
-  group, both services and the daemon's answer, starts the installed app,
-  then runs the script again over the running app and daemon. On Ubuntu
+  group, both services and the daemon's answer, starts the installed app
+  as a preview and then for real (it reaches sign-in, so the daemon
+  answered it), then runs the script again over the running app and
+  daemon. On Ubuntu
   24.04 it checks that the script refuses the older GTK and installs
   nothing.
 
