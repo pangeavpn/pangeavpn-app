@@ -251,7 +251,7 @@ jobs:
             "state=CONNECTED&click=menuBtn,menuSettingsBtn" \
             "state=CONNECTED&click=serverPickerBtn" \
             "state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn" \
-            "state=CONNECTED&click=menuBtn,menuDevicesBtn" \
+            "state=CONNECTED&devices=3&click=menuBtn,menuDevicesBtn" \
             "update=available" \
             "auth=0&click=loginSettingsBtn" \
             "sub=expired&click=menuBtn,menuSettingsBtn"; do
@@ -266,12 +266,19 @@ jobs:
             echo "::group::the whole tree"
             head -150 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
+            # The same elements, a group with no name apart: a named group
+            # (the expired screen's dialog) holds other views, so it cannot
+            # hide itself and only loses its name; SwiftUI keeps a group
+            # with nothing in it in the tree.
             read_screen "$q" "$name-legacy" 1 || true
-            if ! diff "$OUT/ax-$name.txt" "$OUT/ax-$name-legacy.txt" > "$OUT/ax-$name-legacy.diff"; then
-              echo "::error::$q: hidden as macOS 14 hides, the tree is not the same"
+            listed() { grep -Ev "elements in it$|: [0-9]+ elements, " "$1"; }
+            elements() { grep -E "^ *AX" "$1" | grep -Evc "^ *AXGroup  ''" || true; }
+            if ! diff <(listed "$OUT/ax-$name.txt") <(listed "$OUT/ax-$name-legacy.txt") > "$OUT/ax-$name-legacy.diff" \
+              || [ "$(elements "$OUT/ax-tree-$name.txt")" != "$(elements "$OUT/ax-tree-$name-legacy.txt")" ]; then
+              echo "::error::$q: hidden as macOS 14 hides, the tree is not the same ($(elements "$OUT/ax-tree-$name.txt") elements, $(elements "$OUT/ax-tree-$name-legacy.txt") that way)"
               cat "$OUT/ax-$name-legacy.diff"
               echo "::group::the whole tree, hidden as macOS 14 hides"
-              head -150 "$OUT/ax-tree-$name-legacy.txt"
+              cat "$OUT/ax-tree-$name-legacy.txt"
               echo "::endgroup::"
               failed=1
             fi
