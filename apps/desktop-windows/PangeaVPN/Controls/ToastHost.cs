@@ -8,20 +8,21 @@ namespace PangeaVPN.Controls;
 
 /// <summary>
 /// #toastContainer: toasts stacked at the top centre (padding 16px, gap 6px),
-/// never in the pointer's way. showToast: each is a red pill, or green for
-/// success (padding 10px 20px, 0.85rem/500 white, a 0 4px 24px glow of its
-/// own colour at 0.28), that drops in over 0.35s, leaves after its time or
+/// never in the pointer's way. showToast: each is a red pill, green for
+/// success or amber for a notice (padding 10px 20px, 0.85rem/500 white, a
+/// 0 4px 24px glow of its own colour at 0.28), that drops in over 0.35s, leaves after its time or
 /// once the pointer has rested on it for 200ms, and rises out over 0.3s.
 /// Its backdrop-filter: blur(10px) is not drawn: at 82% opacity it only
 /// softens what shows through.
 /// </summary>
 public sealed class ToastHost : UserControl
 {
+    // align-items: center, on the toasts: the column itself spans the window.
     private readonly StackPanel stack = new()
     {
         Spacing = 6,
         Padding = new Thickness(16),
-        HorizontalAlignment = HorizontalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Top,
     };
 
@@ -62,7 +63,9 @@ public sealed class ToastHost : UserControl
             present.Add(n.Nid);
             if (!byNid.TryGetValue(n.Nid, out var toast))
             {
-                toast = new Toast(this, n.TextContent, n.Has("toast-success"));
+                // What the container's padding leaves a toast (the window is 640 wide until it is laid out).
+                var room = (ActualWidth > 0 ? ActualWidth : 640) - stack.Padding.Left - stack.Padding.Right;
+                toast = new Toast(this, n.TextContent, n.Has("toast-success"), n.Has("toast-notice"), room);
                 byNid[n.Nid] = toast;
                 toasts.Add(toast);
                 stack.Children.Add(toast.Element);
@@ -113,16 +116,19 @@ public sealed class ToastHost : UserControl
     {
         private static readonly Color Red = Color.FromArgb(255, 220, 38, 38);
         private static readonly Color Green = Color.FromArgb(255, 22, 163, 74);
+        private static readonly Color Amber = Color.FromArgb(255, 180, 83, 9);
 
         private readonly ToastHost host;
         private readonly Border pill;
         private readonly TranslateTransform drop = new() { Y = -20 };
         private bool dismissed;
 
-        public Toast(ToastHost host, string message, bool success)
+        public Toast(ToastHost host, string message, bool success, bool notice, double room)
         {
             this.host = host;
-            var color = success ? Green : Red;
+            // .toast.toast-notice follows .toast.toast-success in the sheet: 0.9 where the others are 0.82.
+            var color = notice ? Amber : success ? Green : Red;
+            var alpha = (byte)(notice ? 230 : 209);
             var text = new TextBlock
             {
                 Text = message,
@@ -138,16 +144,23 @@ public sealed class ToastHost : UserControl
             pill = new Border
             {
                 Padding = new Thickness(20, 10, 20, 10),
-                Background = new SolidColorBrush(Color.FromArgb(209, color.R, color.G, color.B)),
+                Background = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B)),
                 Child = text,
             };
             // border-radius: 999px is half the pill's height.
             pill.SizeChanged += (_, e) => pill.CornerRadius = new CornerRadius(e.NewSize.Height / 2);
             var shadow = new BoxShadow { OffsetY = 4, Blur = 24, ShadowOpacity = 0.28, Tint = color, KnockoutRadius = 19, ShapeRadius = 19 };
+            // The glow has the pill's corners: 19 for one line, half its height for more.
+            pill.SizeChanged += (_, e) => shadow.ShapeRadius = shadow.KnockoutRadius = e.NewSize.Height / 2;
+            // A flex item shrinks to its content, up to the room there is: a
+            // message too long for one line is as wide as the container lets
+            // it be, where a wrapped TextBlock is only as wide as its longest line.
+            text.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var wraps = text.DesiredSize.Width + pill.Padding.Left + pill.Padding.Right > room;
             Element = new Grid
             {
                 Tag = "toast",
-                HorizontalAlignment = HorizontalAlignment.Center,
+                HorizontalAlignment = wraps ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
                 Opacity = 0,
                 RenderTransform = drop,
                 Children = { shadow, pill },

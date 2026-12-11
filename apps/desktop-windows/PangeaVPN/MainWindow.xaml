@@ -66,10 +66,12 @@
                     <!-- .hero-state: column, gap 5px -->
                     <StackPanel Spacing="5">
                         <!-- .hero-kicker: a 6px dot 4px in from the edge, its 4px glow ring, gap 7px.
-                             It is as tall as its tallest item, the PQ chip when shown. CSS
+                             It is as tall as its tallest item, a chip when one is shown. CSS
                              letter-spacing also follows the last letter, hence the right margins. -->
                         <Grid MinHeight="14">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
@@ -85,6 +87,25 @@
                                     <c:VectorIcon x:Name="HeroPqIcon" Icon="postQuantum" Width="13" Height="13" VerticalAlignment="Center" />
                                     <TextBlock x:Name="HeroPqLabel" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
                                                CharacterSpacing="100" Margin="0,0,0.99,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <!-- .hero-split: the same pill in the accent, a 12px icon, the label tracked .06em.
+                                 role="img": to a screen reader the chip is its aria-label, not the word in it. -->
+                            <Border x:Name="HeroSplit" Grid.Column="3" Margin="7,0,0,0" Visibility="Collapsed" Height="18" Padding="5,0,7,0" CornerRadius="9"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <c:VectorIcon x:Name="HeroSplitIcon" Icon="split" Width="12" Height="12" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="HeroSplitLabel" AutomationProperties.AccessibilityView="Raw" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
+                                               CharacterSpacing="60" Margin="0,0,0.6,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <!-- .hero-split.hero-inspect: that pill in the warning colour. -->
+                            <Border x:Name="HeroInspect" Grid.Column="4" Margin="7,0,0,0" Visibility="Collapsed" Height="18" Padding="5,0,7,0" CornerRadius="9"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <c:VectorIcon x:Name="HeroInspectIcon" Icon="inspect" Width="12" Height="12" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="HeroInspectLabel" AutomationProperties.AccessibilityView="Raw" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
+                                               CharacterSpacing="60" Margin="0,0,0.6,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
                         </Grid>

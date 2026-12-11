@@ -23,6 +23,13 @@ public sealed record MainViewState
     /// <summary>.fact-key in order: Session, Down, Up, Via.</summary>
     public IReadOnlyList<string> FactKeys { get; init; } = [];
     public string PqLabel { get; init; } = "";
+    /// <summary>#heroSplit's label and title.</summary>
+    public string SplitLabel { get; init; } = "";
+    public string SplitTitle { get; init; } = "";
+    /// <summary>#heroInspect's label, title and aria-label (syncInspectedNotice).</summary>
+    public string InspectLabel { get; init; } = "";
+    public string InspectTitle { get; init; } = "";
+    public string InspectName { get; init; } = "";
     public string ServerLabel { get; init; } = "";
     public string PickerLabel { get; init; } = "";
     public string MultihopLabel { get; init; } = "";
@@ -34,6 +41,8 @@ public sealed record MainViewState
     public string MultihopTitle { get; init; } = "";
     public string RotateTitle { get; init; } = "";
     public bool PostQuantum { get; init; }
+    public bool Split { get; init; }
+    public bool Inspected { get; init; }
     public string Detail { get; init; } = "";
     public string Session { get; init; } = "—";
     public string Down { get; init; } = "—";
@@ -116,7 +125,7 @@ public sealed partial class MainWindow : Window
             HeroDot.Margin = new Thickness(0, 0, 8, 0);
             HeroDotGlow.Margin = new Thickness(-4, 0, 4, 0);
         }
-        Controls.Ui.Untrack(StateText, HeroPqLabel, HeroHeadline, HeroServerLabel);
+        Controls.Ui.Untrack(StateText, HeroPqLabel, HeroSplitLabel, HeroInspectLabel, HeroHeadline, HeroServerLabel);
     }
 
     // .fact: padding-right 7px and a hairline after each but the last;
@@ -216,6 +225,24 @@ public sealed partial class MainWindow : Window
         // .hero-pq-label, .hero-server-label and .fact-key: text-transform: uppercase.
         HeroPqLabel.Text = Strings.Upper(s.PqLabel);
 
+        // .hero-split: the accent on --accent-glow, color-mix(accent 38%) around.
+        HeroSplit.Visibility = s.Split ? Visibility.Visible : Visibility.Collapsed;
+        var accent = (Brush)Application.Current.Resources["Accent"];
+        HeroSplit.Background = (Brush)Application.Current.Resources["AccentGlow"];
+        HeroSplit.BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(ThemeManager.AccentColor, 0.38));
+        HeroSplitIcon.Foreground = accent;
+        HeroSplitLabel.Foreground = accent;
+        HeroSplitLabel.Text = s.SplitLabel;
+
+        // .hero-inspect: --warning on color-mix(warning 14%), color-mix(warning 38%) around.
+        HeroInspect.Visibility = s.Inspected ? Visibility.Visible : Visibility.Collapsed;
+        var warning = ThemeManager.Token("WarningColor");
+        HeroInspect.Background = new SolidColorBrush(ThemeManager.WithAlpha(warning, 0.14));
+        HeroInspect.BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(warning, 0.38));
+        HeroInspectIcon.Foreground = new SolidColorBrush(warning);
+        HeroInspectLabel.Foreground = new SolidColorBrush(warning);
+        HeroInspectLabel.Text = s.InspectLabel;
+
         if (!s.Headline.SequenceEqual(renderedHeadline))
         {
             renderedHeadline = s.Headline;
@@ -269,6 +296,19 @@ public sealed partial class MainWindow : Window
         TitleTip(MenuBtn, s.MenuTitle);
         TitleTip(MultihopBtn, s.MultihopTitle);
         TitleTip(ServerRotateBtn, s.RotateTitle);
+        TitleTip(HeroSplit, s.SplitTitle);
+        TitleTip(HeroInspect, s.InspectTitle);
+        // role="img" with an aria-label: the chip's name.
+        AccessibleName(HeroSplit, s.SplitTitle);
+        AccessibleName(HeroInspect, s.InspectName);
+    }
+
+    private static void AccessibleName(DependencyObject el, string name)
+    {
+        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(el) != name)
+        {
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(el, name);
+        }
     }
 
     // The title attribute: a tooltip, set only when it changes.
