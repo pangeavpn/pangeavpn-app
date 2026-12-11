@@ -1,0 +1,210 @@
+name: Measure the apps' footprint
+
+# What the desktop app costs a machine, measured rather than estimated: the
+# last Electron release (0.8.2) and the native app that replaces it, each
+# installed on the same runner, started as a user starts it and read while it
+# sits at sign-in. Memory, processes, idle CPU, time to a window, size on
+# disk, size of the download.
+#
+# It builds nothing of the native apps: it takes the installers of the latest
+# green run of the workflows that build them. Run it by hand, or push a
+# branch named ci/footprint.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/footprint']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: measure-footprint-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The native installer of the latest green build
+        shell: bash
+        run: |
+          for run in $(gh run list --workflow build-desktop.yml --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name pangeavpn-windows-installers --dir native 2>/dev/null; then
+              echo "from run $run"; gh run view "$run" --json headSha,headBranch --jq '"\(.headBranch) \(.headSha)"'
+              break
+            fi
+          done
+          ls -laR native
+
+      # The upgrade test installs Electron 0.8.2, starts it, installs the
+      # native build over it and starts that; with -MeasureDir it reads each
+      # while it runs.
+      - name: Install, start and measure both
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem -Recurse native -Filter 'PangeaVPN-Setup-*-x64.exe' | Select-Object -First 1).FullName
+          ./scripts/ci/windows-upgrade-test.ps1 -Installer $installer -MeasureDir "$PWD\footprint"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: footprint-windows
+          path: footprint
+          if-no-files-found: warn
+
+  macos:
+    name: macOS (arm64)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The native pkg of the latest green build
+        run: |
+          for run in $(gh run list --workflow build-desktop-macos-native.yml --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name macos-native-pkg-arm64 --dir native 2>/dev/null; then
+              echo "from run $run"; gh run view "$run" --json headSha,headBranch --jq '"\(.headBranch) \(.headSha)"'
+              break
+            fi
+          done
+          find native -type f
+          echo "NATIVE_PKG=$(find "$PWD/native" -name 'PangeaVPN-*-arm64.pkg' | head -n 1)" >> "$GITHUB_ENV"
+          swiftc -O scripts/ci/macos-window-wait.swift -o "$RUNNER_TEMP/window-wait"
+
+      - name: Electron 0.8.2, installed and measured
+        run: |
+          base="https://github.com/pangeavpn/pangeavpn-app/releases/download/v0.8.2"
+          name="PangeaVPN-0.8.2-arm64.pkg"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name" "$base/$name"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP" && grep " $name\$" SHA256SUMS.txt | shasum -a 256 -c -)
+          sudo installer -pkg "$RUNNER_TEMP/$name" -target /
+          test -e "/Applications/PangeaVPN.app/Contents/Frameworks/Electron Framework.framework"
+          node scripts/ci/measure-footprint-macos.mjs electron footprint "$RUNNER_TEMP/$name" "$RUNNER_TEMP/window-wait"
+
+      - name: The native app, installed over it and measured
+        run: |
+          pkill -f "^/Applications/PangeaVPN.app/" || true
+          sleep 2
+          sudo installer -pkg "$NATIVE_PKG" -target /
+          test ! -e "/Applications/PangeaVPN.app/Contents/Frameworks/Electron Framework.framework"
+          node scripts/ci/measure-footprint-macos.mjs native footprint "$NATIVE_PKG" "$RUNNER_TEMP/window-wait"
+          pkill -f "^/Applications/PangeaVPN.app/" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: footprint-macos
+          path: footprint
+          if-no-files-found: warn
+
+  # Linux never had an Electron release: its users built the app with
+  # scripts/install-linux.sh, which packed an AppImage. So the Electron side
+  # here is that AppImage, built from the v0.8.2 tag the way that script
+  # built it, and the native side is the .deb.
+  linux:
+    name: Linux (amd64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: daemon/go.mod
+          cache: false
+
+      - name: The native .deb of the latest green build, installed
+        run: |
+          for run in $(gh run list --workflow build-desktop-linux-native.yml --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name pangeavpn-linux-gtk-packages-amd64 --dir native 2>/dev/null; then
+              echo "from run $run"; gh run view "$run" --json headSha,headBranch --jq '"\(.headBranch) \(.headSha)"'
+              break
+            fi
+          done
+          find native -type f
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick dbus-daemon libfuse2t64 > /dev/null || \
+            sudo apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick dbus-daemon > /dev/null
+          sudo apt-get install -y "$(find "$PWD/native" -name '*.deb' | head -n 1)"
+          echo "NATIVE_DEB=$(find "$PWD/native" -name '*.deb' | head -n 1)" >> "$GITHUB_ENV"
+          systemctl is-active pangea-daemon || true
+          id
+
+      - name: The native app, measured
+        run: |
+          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs native footprint /opt/PangeaVPN '$NATIVE_DEB' -- /opt/PangeaVPN/pangeavpn" \
+            || dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs native footprint /opt/PangeaVPN "$NATIVE_DEB" -- /opt/PangeaVPN/pangeavpn
+
+      - name: The Electron app of v0.8.2, built as install-linux.sh built it
+        id: electron
+        continue-on-error: true
+        run: |
+          git fetch --depth 1 origin tag v0.8.2
+          git worktree add "$RUNNER_TEMP/electron" v0.8.2
+          cd "$RUNNER_TEMP/electron"
+          npm install --no-audit --no-fund
+          npm run build
+          npm exec --workspace @pangeavpn/desktop electron-builder -- \
+            --projectDir . --linux AppImage --x64 --publish never \
+            --config.electronVersion="$(node -p "require('./node_modules/electron/package.json').version")"
+          image="$(find "$PWD/dist/installers" -name '*.AppImage' | head -n 1)"
+          ls -la "$image"
+          chmod +x "$image"
+          mkdir "$RUNNER_TEMP/electron-app" && cd "$RUNNER_TEMP/electron-app"
+          "$image" --appimage-extract > /dev/null
+          ls squashfs-root | head -40
+          echo "ELECTRON_IMAGE=$image" >> "$GITHUB_ENV"
+          echo "ELECTRON_DIR=$RUNNER_TEMP/electron-app/squashfs-root" >> "$GITHUB_ENV"
+
+      - name: The Electron app, measured
+        if: steps.electron.outcome == 'success'
+        continue-on-error: true
+        run: |
+          exe="$(find "$ELECTRON_DIR" -maxdepth 1 -type f -perm -u+x \( -name pangeavpn -o -name PangeaVPN -o -name desktop \) | head -n 1)"
+          echo "executable: $exe"
+          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs electron footprint '$ELECTRON_DIR' '$ELECTRON_IMAGE' -- '$exe' --no-sandbox" \
+            || dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' node scripts/ci/measure-footprint-linux.mjs electron footprint "$ELECTRON_DIR" "$ELECTRON_IMAGE" -- "$exe" --no-sandbox
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: footprint-linux
+          path: footprint
+          if-no-files-found: warn
+
+  report:
+    name: Report
+    if: always()
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: footprint-*
+          merge-multiple: true
+          path: footprint
+
+      - name: Table
+        run: |
+          node scripts/ci/footprint-report.mjs footprint | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: footprint
+          path: footprint

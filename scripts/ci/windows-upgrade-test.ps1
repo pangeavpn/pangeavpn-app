@@ -59,6 +59,10 @@ param(
   # Upgrade with no Electron app running. By default one is started first,
   # as a user's is (in the tray) when they run the installer.
   [switch]$NoRunningApp,
+  # Measure both apps while they run (memory, processes, time to a window,
+  # size on disk) and write the readings here. Off by default: it adds some
+  # four minutes. .github/workflows/measure-footprint.yml turns it on.
+  [string]$MeasureDir = '',
   [switch]$AllowNonCi
 )
 
@@ -512,6 +516,162 @@ function Stop-ProcessesUnder([string]$Dir) {
   }
 }
 
+# --- measuring ----------------------------------------------------------------
+
+# What an app costs while it sits at sign-in, read the same way for both:
+# every process running from the install directory, which is the whole of
+# either app (Electron's main, GPU, utility and renderer processes; the
+# native app's one) and not the daemon, which runs from %ProgramData% and is
+# the same program under both.
+#
+# Memory is the private working set, the figure Task Manager shows as
+# "Memory": pages in RAM that belong to the process alone. Summed over
+# processes it counts nothing twice, which the plain working set would.
+function Get-FootprintSample([string]$Dir) {
+  $ids = @(Get-ProcessesUnder $Dir | ForEach-Object { [int]$_.ProcessId })
+  $rows = @(Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process | Where-Object { $ids -contains [int]$_.IDProcess })
+  $sum = { param($name) [double](($rows | Measure-Object -Property $name -Sum).Sum) }
+  [pscustomobject]@{
+    at                = [DateTime]::UtcNow.Ticks
+    processes         = $rows.Count
+    privateWorkingSet = & $sum 'WorkingSetPrivate'
+    workingSet        = & $sum 'WorkingSet'
+    privateBytes      = & $sum 'PrivateBytes'
+    threads           = & $sum 'ThreadCount'
+    handles           = & $sum 'HandleCount'
+    # Raw: the processes' CPU time so far, in 100 ns.
+    cpuTicks          = & $sum 'PercentProcessorTime'
+    rows              = $rows
+  }
+}
+
+function Get-Median([double[]]$Values) {
+  $sorted = @($Values | Sort-Object)
+  if ($sorted.Count -eq 0) { return 0 }
+  $mid = [int][math]::Floor($sorted.Count / 2)
+  if ($sorted.Count % 2) { return $sorted[$mid] }
+  return ($sorted[$mid - 1] + $sorted[$mid]) / 2
+}
+
+function Get-DirectorySize([string]$Dir) {
+  $files = @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Force -ErrorAction SilentlyContinue)
+  [pscustomobject]@{ files = $files.Count; bytes = [double](($files | Measure-Object -Property Length -Sum).Sum) }
+}
+
+if ($MeasureDir -and -not ('PangeaMeasure.Windows' -as [type])) {
+  Add-Type -Namespace PangeaMeasure -Name Windows -MemberDefinition @'
+    public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, System.IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    // The first visible top-level window, at least 200 px each way, of a
+    // process whose executable is under the directory: its handle, or zero.
+    public static System.IntPtr FindWindowUnder(string directory) {
+      System.IntPtr found = System.IntPtr.Zero;
+      EnumWindows((hwnd, l) => {
+        if (!IsWindowVisible(hwnd)) return true;
+        RECT r; if (!GetWindowRect(hwnd, out r) || r.Right - r.Left < 200 || r.Bottom - r.Top < 200) return true;
+        uint pid; GetWindowThreadProcessId(hwnd, out pid);
+        try {
+          string path = System.Diagnostics.Process.GetProcessById((int)pid).MainModule.FileName;
+          if (path.StartsWith(directory, System.StringComparison.OrdinalIgnoreCase)) { found = hwnd; return false; }
+        } catch { }
+        return true;
+      }, System.IntPtr.Zero);
+      return found;
+    }
+'@
+}
+
+# From starting the executable to its window being on screen, in ms.
+function Measure-Launch([string]$Dir) {
+  Stop-ProcessesUnder $Dir
+  $null = Wait-Until { @(Get-ProcessesUnder $Dir).Count -eq 0 } 30
+  Start-Sleep -Seconds 3
+  $prefix = $Dir.TrimEnd('\') + '\'
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  $null = Start-Detached (Join-Path $Dir 'PangeaVPN.exe') @()
+  while ($watch.Elapsed.TotalSeconds -lt 45) {
+    if ([PangeaMeasure.Windows]::FindWindowUnder($prefix) -ne [IntPtr]::Zero) { return [int]$watch.ElapsedMilliseconds }
+    Start-Sleep -Milliseconds 20
+  }
+  return $null
+}
+
+function Save-Screenshot([string]$Path) {
+  try {
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose(); $bitmap.Dispose()
+  } catch {
+    Write-Host "no screenshot: $($_.Exception.Message)"
+  }
+}
+
+# Measures the app that is running from $Dir and leaves one running. A
+# reading that cannot be taken is left out; nothing here fails the test.
+function Measure-Footprint([string]$Label, [string]$Dir, [string]$InstallerPath) {
+  if (-not $MeasureDir) { return }
+  Write-Step "Measure the $Label app"
+  try {
+    $null = New-Item -ItemType Directory -Force -Path $MeasureDir
+    # Launches first, so the figures after them are of an app that has sat
+    # still: the first start after the install, then four more.
+    $launches = @()
+    for ($i = 0; $i -lt 5; $i++) { $launches += Measure-Launch $Dir }
+    Write-Host "window on screen after (ms): $($launches -join ', ')"
+    Start-Sleep -Seconds 60
+    Save-Screenshot (Join-Path $MeasureDir "windows-$Label.png")
+    $samples = @()
+    for ($i = 0; $i -lt 13; $i++) {
+      if ($i) { Start-Sleep -Seconds 5 }
+      $samples += Get-FootprintSample $Dir
+    }
+    $first = $samples[0]; $last = $samples[-1]
+    $elapsedTicks = [double]($last.at - $first.at)
+    $byId = @{}
+    foreach ($process in @(Get-ProcessesUnder $Dir)) { $byId[[int]$process.ProcessId] = $process }
+    $processes = @($last.rows | Sort-Object -Property WorkingSetPrivate -Descending | ForEach-Object {
+      $command = [string]$byId[[int]$_.IDProcess].CommandLine
+      $kind = if ($command -match '--type=([a-z-]+)') { $Matches[1] } else { 'main' }
+      if ($command -match '--utility-sub-type=([A-Za-z0-9_.]+)') { $kind = "$kind ($($Matches[1]))" }
+      [pscustomobject]@{ pid = [int]$_.IDProcess; kind = $kind; privateWorkingSet = [double]$_.WorkingSetPrivate; workingSet = [double]$_.WorkingSet; privateBytes = [double]$_.PrivateBytes; threads = [int]$_.ThreadCount }
+    })
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $cpu = Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1
+    $result = [pscustomobject]@{
+      label                  = $Label
+      machine                = "$($os.Caption) $($os.Version), $($cpu.Name.Trim()), $($cpu.NumberOfLogicalProcessors) logical processors, $([math]::Round($os.TotalVisibleMemorySize / 1MB, 1)) GB"
+      installerBytes         = if ($InstallerPath) { (Get-Item -LiteralPath $InstallerPath).Length } else { $null }
+      installed              = Get-DirectorySize $Dir
+      samples                = $samples.Count
+      processes              = [int](Get-Median @($samples | ForEach-Object { $_.processes }))
+      privateWorkingSetBytes = Get-Median @($samples | ForEach-Object { $_.privateWorkingSet })
+      workingSetBytes        = Get-Median @($samples | ForEach-Object { $_.workingSet })
+      privateBytes           = Get-Median @($samples | ForEach-Object { $_.privateBytes })
+      threads                = [int](Get-Median @($samples | ForEach-Object { $_.threads }))
+      handles                = [int](Get-Median @($samples | ForEach-Object { $_.handles }))
+      # Of one core, over the minute of samples.
+      idleCpuPercent         = if ($elapsedTicks -gt 0) { [math]::Round(100 * ($last.cpuTicks - $first.cpuTicks) / $elapsedTicks, 3) } else { $null }
+      launchMs               = $launches
+      perProcess             = $processes
+    }
+    $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $MeasureDir "windows-$Label.json") -Encoding utf8
+    Write-Host ("{0}: {1} process(es), {2:N1} MB private working set, {3:N1} MB working set, {4:N1} MB commit, {5} threads, {6}% of a core idle, {7:N1} MB installed in {8} files" -f `
+      $Label, $result.processes, ($result.privateWorkingSetBytes / 1MB), ($result.workingSetBytes / 1MB), ($result.privateBytes / 1MB), $result.threads, $result.idleCpuPercent, ($result.installed.bytes / 1MB), $result.installed.files)
+    $processes | ForEach-Object { Write-Host ("  {0,-28} {1,8:N1} MB private working set" -f $_.kind, ($_.privateWorkingSet / 1MB)) }
+  } catch {
+    Write-Warn "measuring the $Label app failed: $($_.Exception.Message)"
+    Write-Host $_.ScriptStackTrace
+  }
+}
+
 # --- diagnostics --------------------------------------------------------------
 
 function Write-Section([string]$Title, [scriptblock]$Body) {
@@ -773,6 +933,8 @@ function Start-ElectronApp {
   } else {
     Write-Host "running from ${dir}: $(Format-Processes $running)"
   }
+  Measure-Footprint 'electron' $dir $script:Baseline
+  $script:ElectronProcessIds = @(Get-ProcessesUnder $dir | ForEach-Object { [int]$_.ProcessId })
 }
 
 function Assert-Markers([string]$After) {
@@ -1019,6 +1181,7 @@ function Test-RealStart {
   $running = @(Get-ProcessesUnder $dir)
   Assert-That ($running.Count -eq 1) 'one process runs from the install directory' (Format-Processes $running)
   Complete-Phase 'Starting the installed app for real'
+  Measure-Footprint 'native' $dir $script:Installer
 }
 
 # The start a login makes: with --hidden the app is up in the tray and its
