@@ -16,6 +16,7 @@ struct ServerPickerOverlay: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 CSSText(header?.findClass("server-picker-overlay-title")?.textContent ?? "", Fonts.bodyNS(17.6, .semibold), p.textPrimary.color)
+                    .domText(header?.findClass("server-picker-overlay-title"))
                 Spacer(minLength: 0)
                 if let close = doc["serverPickerOverlayCloseBtn"] {
                     CloseButton(node: close).scaleEffect(36.0 / 32.0).frame(width: 36, height: 36)
@@ -56,6 +57,8 @@ struct ServerPickerOverlay: View {
         .onAppear {
             withAnimation(.easeInOut(duration: 0.25)) { appeared = true }
         }
+        // role="dialog", named by its aria-label.
+        .domGroup(overlay)
     }
 }
 

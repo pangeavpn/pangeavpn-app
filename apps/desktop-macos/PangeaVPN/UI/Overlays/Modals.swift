@@ -18,6 +18,9 @@ struct ModalOverlay: View {
                 // which index.ts may take as "close".
                 .onTapGesture { session.click(overlay) }
                 .opacity(appeared ? 1 : 0)
+                // A place to click, not a thing to read: the card's
+                // Close button says what it does.
+                .accessibilityHidden(true)
             if let card = overlay.elements.first(where: { $0.has("update-modal") }) {
                 ModalCard(card: card)
                     .opacity(appeared ? 1 : 0)
@@ -28,6 +31,8 @@ struct ModalOverlay: View {
         .onAppear {
             withAnimation(.easeInOut(duration: 0.2)) { appeared = true }
         }
+        // role="dialog", named by aria-label or aria-labelledby.
+        .domGroup(overlay)
     }
 }
 
@@ -47,6 +52,7 @@ private struct ModalCard: View {
             if let title = card.elements.first(where: { $0.has("update-title") }) {
                 CSSText(title.textContent, Fonts.displayNS(17.6, weight: 700), p.textPrimary.color,
                         lines: nil, align: diagnostics ? .leading : .center)
+                    .domText(title)
             }
             if diagnostics {
                 ForEach(card.elements.filter { $0.shown && $0.tag == "div" }, id: \.nid) { pane in

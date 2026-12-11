@@ -41,6 +41,18 @@ struct Screens: View {
         let modals = ["devicesModal", "diagnosticsModal", "updateOverlay"]
             .compactMap { doc[$0] }
             .filter { $0.has("visible") && $0.shown }
+        // What an aria-modal dialog covers was not there for a screen
+        // reader in the page, and is not here: everything under a card or
+        // the recovery screen, and the shell and the sign-in screens under
+        // the two overlays that slide over them.
+        let recoveryNode = doc["daemonRecoveryScreen"]
+        let recoveryOver = (recoveryNode?.shown ?? false) && (recoveryNode?.aria("modal") ?? false)
+        let modalOver = recoveryOver || modals.contains(where: { $0.aria("modal") })
+        let settingsNode = doc["settingsOverlay"]
+        let settingsOver = (settingsNode?.has("visible") ?? false) && (settingsNode?.aria("modal") ?? false)
+        let pickerNode = doc["serverPickerOverlay"]
+        let pickerOver = (pickerNode?.has("visible") ?? false) && (pickerNode?.aria("modal") ?? false)
+        let overlaid = settingsOver || pickerOver
         ZStack(alignment: .topLeading) {
             // Behind the blurred layers, whose edges the blur thins.
             look.p.bgBase.color
@@ -49,10 +61,13 @@ struct Screens: View {
 
                 if let main = doc.body?.elements.first(where: { $0.tag == "main" && $0.has("shell") }), main.shown {
                     MainScreen(doc: doc)
+                        .accessibilityHidden(overlaid)
                     if let expired = doc["expiredScreen"], expired.shown {
                         ExpiredScreen(doc: doc, screen: expired)
+                            .accessibilityHidden(overlaid)
                     }
                     HeroMessage(doc: doc)
+                        .accessibilityHidden(overlaid)
                     if doc["menuDropdown"]?.has("open") == true {
                         // index.ts closes the menu on a document click outside
                         // it; the click lands on <body>.
@@ -63,6 +78,8 @@ struct Screens: View {
                                     session.click(body)
                                 }
                             }
+                            // A place to click, not a thing to read.
+                            .accessibilityHidden(true)
                     }
                     // Under the menu button: .shell padding 14 + .header padding
                     // 18 from the end; the 30px button is centred in the 46px
@@ -75,9 +92,11 @@ struct Screens: View {
 
                 if let login = doc["loginScreen"], login.shown {
                     LoginView(doc: doc, screen: login)
+                        .accessibilityHidden(overlaid)
                 }
                 if let limit = doc["deviceLimitScreen"], limit.shown {
                     DeviceLimitScreen(doc: doc)
+                        .accessibilityHidden(overlaid)
                 }
                 if let loading = doc["loadingScreen"], loading.shown {
                     LoadingScreen(doc: doc)
@@ -94,6 +113,7 @@ struct Screens: View {
             // and text and the map's glow came out as solid blocks.
             .blur(radius: modals.isEmpty ? 0 : 6)
             .animation(.easeInOut(duration: 0.2), value: modals.isEmpty)
+            .accessibilityHidden(modalOver)
 
             ForEach(modals, id: \.nid) { modal in
                 ModalOverlay(doc: doc, overlay: modal)

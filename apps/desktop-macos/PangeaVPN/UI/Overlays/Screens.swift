@@ -28,6 +28,7 @@ struct ExpiredScreen: View {
                 if let title = doc["expiredTitle"] {
                     CSSText(title.textContent, Fonts.displayNS(22.4, weight: 600), p.textPrimary.color,
                             tracking: -0.03 * 22.4, lineHeight: cssLineHeight(22.4, 1.15), lines: nil, align: .center)
+                        .domText(title)
                 }
                 if let bodyText = doc["expiredBody"] {
                     CSSText(bodyText.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.5), lines: nil, align: .center)
@@ -63,6 +64,8 @@ struct ExpiredScreen: View {
         .padding(.top, 46 + 14)
         .animation(.easeInOut(duration: 0.32), value: compact)
         .animation(.easeInOut(duration: 0.32), value: hasMessage)
+        // role="alertdialog", named by its title, described by its body.
+        .domGroup(screen)
     }
 }
 
@@ -121,6 +124,7 @@ struct DeviceLimitScreen: View {
                 }
                 if let title = doc["deviceLimitTitle"] {
                     CSSText(title.textContent, Fonts.displayNS(19.2, weight: 700), p.textPrimary.color, lines: nil, align: .center)
+                        .domText(title)
                 }
                 if let subtitle = doc["deviceLimitSubtitle"] {
                     CSSText(subtitle.textContent, Fonts.bodyNS(13.12), p.textSecondary.color, lineHeight: cssLineHeight(13.12, 1.5), lines: nil, align: .center)
@@ -183,6 +187,9 @@ struct RecoveryScreen: View {
             .overlay(alignment: .trailing) {
                 Rectangle().fill(p.border.color).frame(width: 1)
             }
+            // .daemon-recovery-visual is aria-hidden: the code and the
+            // mark are for show.
+            .accessibilityHidden(screen.findClass("daemon-recovery-visual")?.ariaHidden ?? false)
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -193,6 +200,7 @@ struct RecoveryScreen: View {
                     CSSText(doc["daemonRecoveryTitle"]?.textContent ?? "", Fonts.displayNS(32, weight: 600), p.textPrimary.color,
                             tracking: -0.03 * 32, lineHeight: cssLineHeight(32, 1.05), lines: nil)
                         .frame(maxWidth: 12 * 32 * 0.55, alignment: .leading)
+                        .domText(doc["daemonRecoveryTitle"])
                     CSSText(doc["daemonRecoveryDescription"]?.textContent ?? "", Fonts.bodyNS(14.4), p.textSecondary.color,
                             lineHeight: cssLineHeight(14.4, 1.55), lines: nil)
                         .padding(.top, 16)
@@ -234,6 +242,9 @@ struct RecoveryScreen: View {
             .scrollIndicators(.never)
         }
         .background(p.bgBase.color)
+        // role="alertdialog", named by its title, described by its
+        // description and message.
+        .domGroup(screen)
     }
 }
 
