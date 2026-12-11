@@ -27,9 +27,14 @@ type Main struct {
 	PQLabel    string
 	Split      bool // #heroSplit
 	SplitLabel string
-	Headline   []Run  // #heroHeadline
-	Detail     string // #detail
-	Facts      []Fact // .hero-facts
+	// Inspect is #heroInspect, the chip syncInspectedNotice shows while a
+	// TLS-inspecting filter carries the session; InspectTitle is its title.
+	Inspect      bool
+	InspectLabel string
+	InspectTitle string
+	Headline     []Run  // #heroHeadline
+	Detail       string // #detail
+	Facts        []Fact // .hero-facts
 
 	// The region tiles.
 	ServerPanel bool   // #serverPanel
@@ -122,6 +127,13 @@ func MainOf(d *uitree.Document) Main {
 		if l := n.FindClass("hero-split-label"); l != nil {
 			m.SplitLabel = l.TrimmedText()
 		}
+	}
+	m.Inspect = r.shown("heroInspect")
+	if n := r.node("heroInspect"); n != nil {
+		if l := n.FindClass("hero-split-label"); l != nil {
+			m.InspectLabel = l.TrimmedText()
+		}
+		m.InspectTitle = n.Attr("title")
 	}
 	m.Headline = Runs(r.node("heroHeadline"))
 	m.Detail = r.text("detail")

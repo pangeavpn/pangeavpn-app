@@ -43,6 +43,9 @@ type mainView struct {
 	split     *gtk.Box
 	splitIcon *icon
 	splitLbl  *gtk.Label
+	inspect   *gtk.Box
+	inspIcon  *icon
+	inspLabel *gtk.Label
 	headline  *gtk.Label
 	detail    *gtk.Label
 	facts     *gtk.Box
@@ -159,10 +162,18 @@ func newMainView(s *Shell) *mainView {
 	v.kicker.SetMarginStart(3)
 	v.kicker.SetVAlign(gtk.AlignCenter)
 	kicker.Append(v.kicker)
-	v.pq, v.pqIcon, v.pqLabel = chip("hero-pq", "hero-pq-label")
+	v.pq, v.pqIcon, v.pqLabel = chip("hero-pq", "hero-pq-label", 13)
+	named(v.pq, "HeroPq")
+	named(v.pqLabel, "HeroPqLabel")
 	kicker.Append(v.pq)
-	v.split, v.splitIcon, v.splitLbl = chip("hero-split", "hero-split-label")
+	v.split, v.splitIcon, v.splitLbl = chip("hero-split", "hero-split-label", 12)
 	kicker.Append(v.split)
+	// #heroInspect: .hero-split.hero-inspect, the split chip in the warning colour.
+	v.inspect, v.inspIcon, v.inspLabel = chip("hero-split", "hero-split-label", 12)
+	v.inspect.AddCSSClass("hero-inspect")
+	named(v.inspect, "HeroInspect")
+	named(v.inspLabel, "HeroInspectLabel")
+	kicker.Append(v.inspect)
 	top.Append(kicker)
 	v.headline = named(label("", "hero-headline"), "HeroHeadline")
 	v.headline.SetWrap(true)
@@ -247,13 +258,14 @@ func newMainView(s *Shell) *mainView {
 	return v
 }
 
-// chip is the kicker's pill: an icon and a short label.
-func chip(class, labelClass string) (*gtk.Box, *icon, *gtk.Label) {
+// chip is the kicker's pill: an icon (.hero-pq svg is 13px, .hero-split
+// svg 12px) and a short label.
+func chip(class, labelClass string, iconSize int) (*gtk.Box, *icon, *gtk.Label) {
 	b := box(false, 4, class)
 	b.SetVAlign(gtk.AlignCenter)
 	b.SetMarginStart(7)
 	b.SetVisible(false)
-	ic := newIcon(13, 13)
+	ic := newIcon(iconSize, iconSize)
 	b.Append(ic)
 	l := label("", labelClass)
 	l.SetVAlign(gtk.AlignCenter)
@@ -291,6 +303,13 @@ func (v *mainView) update(d *uitree.Document) {
 	v.split.SetVisible(m.Split)
 	v.splitIcon.set(iconOf(d.Get("heroSplit")))
 	setText(v.splitLbl, m.SplitLabel)
+	v.inspect.SetVisible(m.Inspect)
+	v.inspIcon.set(iconOf(d.Get("heroInspect")))
+	setText(v.inspLabel, m.InspectLabel)
+	// Its title, which syncInspectedNotice writes with the issuer's name.
+	if v.inspect.TooltipText() != m.InspectTitle {
+		v.inspect.SetTooltipText(m.InspectTitle)
+	}
 	setMarkup(v.headline, runsMarkup(m.Headline, "700"))
 	setText(v.detail, m.Detail)
 
