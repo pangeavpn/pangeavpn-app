@@ -92,3 +92,6 @@ foreach ($q in $Queries) {
   } finally { if (-not $p.HasExited) { $p.Kill() } }
 }
 if ($failed -gt 0) { "FAILED: $failed interactive controls without a name, or previews without a window or its controls"; exit 1 }
+# Said outright: a caller that reads $LASTEXITCODE finds nothing there
+# otherwise, and nothing is not 0.
+exit 0
