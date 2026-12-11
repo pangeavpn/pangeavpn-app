@@ -367,6 +367,6 @@ public static class Aria
     }
 
     // Runs of white space as one space, none at the ends, as a page's text is read.
-    private static string Collapse(string? s) =>
+    internal static string Collapse(string? s) =>
         string.IsNullOrEmpty(s) ? "" : string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }
