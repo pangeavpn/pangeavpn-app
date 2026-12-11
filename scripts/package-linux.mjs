@@ -102,6 +102,17 @@ export function validVersion(version) {
   return /^[0-9][A-Za-z0-9.+~-]*$/.test(version);
 }
 
+// The package's Version field for an app version. dpkg reads "0.8.3-rc.5"
+// as upstream 0.8.3 at revision rc.5, which is newer than "0.8.3": the
+// release would be a downgrade from its own candidates, and apt would not
+// install it over one. A "~" sorts before the end of the string, so a
+// semver pre-release ("-rc.5", "-beta.1") is written "0.8.3~rc.5", older
+// than 0.8.3 and newer than 0.8.2. The file keeps the app's version.
+export function debVersion(version) {
+  const m = /^(\d+\.\d+\.\d+)-([0-9A-Za-z.]+)$/.exec(version);
+  return m ? `${m[1]}~${m[2]}` : version;
+}
+
 export function debFileName(version, arch) {
   return `${PRODUCT_NAME}_${version}_${arch}.deb`;
 }
@@ -339,7 +350,7 @@ export function buildDeb({ app, daemon, version, arch, out }) {
     );
     const installedSizeKiB = sizeKiB(stage);
     const depends = mergeDepends(BASE_DEPENDS, shlibDepends([app, daemon]), dpkgGreater);
-    write(path.join(stage, "DEBIAN", "control"), controlFile({ version, arch, installedSizeKiB, depends }), 0o644);
+    write(path.join(stage, "DEBIAN", "control"), controlFile({ version: debVersion(version), arch, installedSizeKiB, depends }), 0o644);
     write(path.join(stage, "DEBIAN", "postinst"), postinst(), 0o755);
     write(path.join(stage, "DEBIAN", "postrm"), postrm(), 0o755);
     // Directories 0755 whatever the umask was.

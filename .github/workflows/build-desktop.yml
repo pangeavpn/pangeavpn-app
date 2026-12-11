@@ -409,6 +409,16 @@ jobs:
           deb=$(ls dist/linux/*.deb)
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb"
+          # A release candidate is older than its release to dpkg, and
+          # newer than the release before: the next one upgrades it.
+          field="$(dpkg-deb -f "$deb" Version)"
+          base="${VERSION%%-*}"
+          if [ "$base" != "$VERSION" ]; then
+            dpkg --compare-versions "$field" lt "$base" || { echo "::error::the deb's Version $field is not older than $base"; exit 1; }
+          else
+            test "$field" = "$VERSION"
+          fi
+          dpkg --compare-versions "$field" gt 0.8.2
           # Every Depends resolves on this release (nothing is installed).
           apt-get install --simulate "./$deb" > /tmp/simulate.txt
           tail -n 5 /tmp/simulate.txt

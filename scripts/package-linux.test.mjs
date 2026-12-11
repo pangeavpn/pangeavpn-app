@@ -12,6 +12,7 @@ import {
   appRun,
   controlFile,
   debFileName,
+  debVersion,
   desktopEntry,
   mergeDepends,
   parseShlibs,
@@ -108,4 +109,18 @@ test("versions are checked against Debian's alphabet", () => {
   assert.ok(!validVersion("v1.0"));
   assert.ok(!validVersion("1.0 beta"));
   assert.ok(!validVersion(""));
+});
+
+test("a pre-release is older than its release to dpkg", () => {
+  assert.equal(debVersion("0.8.3-rc.5"), "0.8.3~rc.5");
+  assert.equal(debVersion("1.0.0-beta.1"), "1.0.0~beta.1");
+  assert.equal(debVersion("0.8.3"), "0.8.3");
+  // CI's own builds are pre-releases of 0.0.0.
+  assert.equal(debVersion("0.0.0-ci.123"), "0.0.0~ci.123");
+  // Already Debian's, or not semver: as given.
+  assert.equal(debVersion("0.8.3~rc.5"), "0.8.3~rc.5");
+  assert.equal(debVersion("2026.1"), "2026.1");
+  for (const v of ["0.8.3-rc.5", "0.8.3", "1.0.0-beta.1"]) {
+    assert.ok(validVersion(debVersion(v)), v);
+  }
 });
