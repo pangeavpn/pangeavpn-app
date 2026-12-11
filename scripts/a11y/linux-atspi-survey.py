@@ -12,8 +12,9 @@ Exit status: 0 when the app was found (unnamed widgets are listed and
 counted, and reported as GitHub warnings), 2 when no such app is on the
 accessibility bus, which means the shell's accessibility never started.
 With --strict an unnamed interactive widget is an error and the status 1;
-so is a tree with fewer interactive widgets than --min-interactive, where
-nothing was read and so nothing was unnamed either.
+so is a text or an image that is showing and says nothing, and a tree with
+fewer interactive widgets than --min-interactive, where nothing was read
+and so nothing was unnamed either. --tree prints the whole tree first.
 """
 import argparse
 import sys
@@ -27,6 +28,10 @@ INTERACTIVE = {
     "check menu item", "radio menu item", "list item", "page tab", "slider",
     "spin button",
 }
+# Roles that are there to say something: one that is showing with no name
+# is an empty line of text, or a drawing nobody named, that a screen
+# reader's cursor still stops on.
+SPEAKING = {"label", "static", "image", "icon", "heading", "paragraph"}
 STATES = {
     pyatspi.STATE_CHECKED: "checked",
     pyatspi.STATE_PRESSED: "pressed",
@@ -81,7 +86,8 @@ def main():
     parser.add_argument("--wait", type=float, default=20)
     parser.add_argument("--label", default="")
     parser.add_argument("--tree", action="store_true", help="print the whole tree too")
-    parser.add_argument("--strict", action="store_true", help="fail on an unnamed interactive widget")
+    parser.add_argument("--strict", action="store_true",
+                        help="fail on an unnamed interactive widget, and on a text or an image that says nothing")
     parser.add_argument("--min-interactive", type=int, default=0)
     args = parser.parse_args()
 
@@ -105,9 +111,13 @@ def main():
 
     interactive = [n for n in nodes if n[1] in INTERACTIVE and n[5]]
     unnamed = [n for n in interactive if len(n[2].strip()) <= 1]
+    silent = [n for n in nodes if n[1] in SPEAKING and n[5] and not n[2].strip() and not n[3].strip()]
     roles = sorted({n[1] for n in nodes})
-    print(f"== {title}: {len(nodes)} accessibles, {len(interactive)} interactive and showing, {len(unnamed)} unnamed")
+    print(f"== {title}: {len(nodes)} accessibles, {len(interactive)} interactive and showing, {len(unnamed)} unnamed, "
+          f"{len(silent)} with nothing to say")
     print(f"   roles in the tree: {', '.join(roles)}")
+    for depth, role, _, _, _, _ in silent:
+        print(f"     SILENT  {role:<14} at depth {depth}")
     for _, role, name, description, states, _ in unnamed:
         print(f"     UNNAMED {role:<14} name={name!r} description={description!r}")
     for _, role, name, description, states, _ in interactive:
@@ -119,6 +129,11 @@ def main():
     if unnamed:
         level = "error" if args.strict else "warning"
         print(f"::{level}::linux accessibility ({title}): {len(unnamed)} interactive widget(s) without a name")
+        if args.strict:
+            status = 1
+    if silent:
+        level = "error" if args.strict else "warning"
+        print(f"::{level}::linux accessibility ({title}): {len(silent)} text(s) or image(s) with nothing to say")
         if args.strict:
             status = 1
     if len(interactive) < args.min_interactive:
