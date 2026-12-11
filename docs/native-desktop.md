@@ -149,7 +149,10 @@ Installers:
   the service and the shortcuts, starts the installed app and its host
   self-test, then starts it as a user does, with no preview: its main
   process starts, its window shows sign-in (which it reaches only once the
-  service has answered) and a second start hands over to it. It installs
+  service has answered) and a second start hands over to it. Started with
+  `--hidden`, as its login item starts it, it shows no window until it is
+  started again; started with the service stopped, it starts the service
+  and still reaches sign-in. It installs
   once more over that running app, and uninstalls while it runs. A second
   job runs the whole test on a Windows on Arm runner, for the arm64
   installer and for the x64 one under emulation. The installer, a 32-bit
@@ -159,7 +162,11 @@ Installers:
   hand over the Electron install on a dev machine (ARM64).
 - **macOS:** the pkg without electron-builder (`npm run package:macos`, see
   [Packaging](#packaging)). The release workflow builds it; CI installs an
-  ad-hoc build over Electron 0.8.2 and launches it. The Developer ID path
+  ad-hoc build over Electron 0.8.2 and launches it: for the host
+  self-test, and as a user does, where it reaches sign-in against the
+  daemon the pkg installed (`ui.log` names each screen it shows), hands a
+  second start over, and with `--hidden` has no window until it is opened
+  again. The Developer ID path
   runs when the release workflow is dispatched by hand (`publish_release`
   off publishes nothing): both pkgs were signed, notarized ("Accepted"),
   stapled and accepted by `spctl` as "Notarized Developer ID", and passed
@@ -176,8 +183,8 @@ Installers:
   the icons, the desktop entry, the autostart entry it repoints, the
   group, both services and the daemon's answer, starts the installed app
   as a preview and then for real (it reaches sign-in, so the daemon
-  answered it), then runs the script again over the running app and
-  daemon. On Ubuntu
+  answered it; with `--hidden` no window is mapped until a second start),
+  then runs the script again over the running app and daemon. On Ubuntu
   24.04 it checks that the script refuses the older GTK and installs
   nothing.
 
