@@ -106,8 +106,37 @@ public partial class App : Application
         catch (Exception ex)
         {
             UiLog.Write($"app: launch failed {ex}");
-            throw;
+            LaunchFailed(ex);
         }
+    }
+
+    /// <summary>
+    /// The app could not start at all: the core library is missing or will
+    /// not load (an install cut short, a file an antivirus took), or the
+    /// window could not be built. Before, the process ended and the user
+    /// saw nothing happen. Electron showed its own error box when its main
+    /// process failed at startup; this is that box. In English, since the
+    /// strings live in the core that did not load. A preview or a self-test
+    /// run has nobody to read it and only ends.
+    /// </summary>
+    private void LaunchFailed(Exception ex)
+    {
+        var argv = Environment.GetCommandLineArgs();
+        var unattended = PreviewQuery(argv) is not null
+            || argv.Any(a => a.StartsWith("--host-selftest=", StringComparison.Ordinal));
+        if (!unattended)
+        {
+            var reason = ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException
+                ? "A file it needs is missing or damaged."
+                : ex.GetBaseException().Message;
+            Shell.Win32.MessageBox(
+                IntPtr.Zero,
+                $"PangeaVPN could not start.\n\n{reason}\n\nInstalling it again from https://pangeavpn.org usually fixes this. " +
+                "Your settings and account are kept.",
+                "PangeaVPN",
+                Shell.Win32.MB_OK | Shell.Win32.MB_ICONERROR | Shell.Win32.MB_SETFOREGROUND);
+        }
+        Environment.Exit(1);
     }
 
     /// <summary>

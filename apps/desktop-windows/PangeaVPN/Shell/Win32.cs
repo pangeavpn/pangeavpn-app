@@ -175,4 +175,9 @@ internal static partial class Win32
         var mon = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
         return GetDpiForMonitor(mon, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
     }
+
+    public const uint MB_OK = 0x0, MB_ICONERROR = 0x10, MB_SETFOREGROUND = 0x10000;
+
+    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int MessageBox(IntPtr hwnd, string text, string caption, uint type);
 }
