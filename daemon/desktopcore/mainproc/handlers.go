@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/app"
@@ -410,6 +411,7 @@ func (m *Main) registerConnectionHandlers() {
 				},
 				NetworkSurvey: m.networkSurveyForReport,
 				CoreCrashLogs: true,
+				ShellLogPath:  filepath.Join(m.d.Paths.UserStateDir, "logs", diag.ShellLogName),
 				Note:          note,
 			}
 			switch m.platform {
