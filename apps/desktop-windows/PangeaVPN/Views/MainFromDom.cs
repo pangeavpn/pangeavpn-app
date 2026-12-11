@@ -34,6 +34,8 @@ internal static class MainFromDom
                 .Select(f => f.FindClass("fact-key")?.TextContent ?? "")
                 .ToList() ?? [],
             PqLabel = d["heroPq"]?.FindClass("hero-pq-label")?.TextContent ?? "",
+            PqTitle = d["heroPq"]?.Attr("title") ?? "",
+            PqName = d["heroPq"]?.Attr("aria-label") ?? "",
             SplitLabel = d["heroSplit"]?.FindClass("hero-split-label")?.TextContent ?? "",
             SplitTitle = d["heroSplit"]?.Attr("title") ?? "",
             InspectLabel = d["heroInspect"]?.FindClass("hero-split-label")?.TextContent ?? "",
