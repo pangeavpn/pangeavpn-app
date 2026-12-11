@@ -5,6 +5,7 @@ import Foundation
 /// a CI run shows them.
 enum ShellLog {
     private static let lock = NSLock()
+    private static let maxBytes: Int64 = 1 << 20
 
     static let fileURL: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -21,6 +22,14 @@ enum ShellLog {
         do {
             let dir = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // Kept within a megabyte: past it the log moves to ui.log.1
+            // (replacing the one before) and starts again.
+            let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+            if let size = attributes?[.size] as? NSNumber, size.int64Value > maxBytes {
+                let previous = fileURL.appendingPathExtension("1")
+                try? FileManager.default.removeItem(at: previous)
+                try? FileManager.default.moveItem(at: fileURL, to: previous)
+            }
             if let handle = try? FileHandle(forWritingTo: fileURL) {
                 handle.seekToEndOfFile()
                 handle.write(Data(text.utf8))
