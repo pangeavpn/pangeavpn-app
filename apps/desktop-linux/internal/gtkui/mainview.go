@@ -89,6 +89,13 @@ func newMainView(s *Shell) *mainView {
 	header.Append(named(brandLogo(28), "BrandLogo"))
 	v.version = named(label("", "app-version"), "AppVersion")
 	v.version.SetVAlign(gtk.AlignCenter)
+	// The presenter listens on the version, as index.ts did: five clicks,
+	// each within 1.5s of the last, turn the verbose errors and the logs
+	// under the stage on or off. The page gives it cursor: pointer.
+	versionTap := gtk.NewGestureClick()
+	versionTap.ConnectReleased(func(int, float64, float64) { s.sess.ClickID("appVersion") })
+	v.version.AddController(versionTap)
+	v.version.SetCursorFromName("pointer")
 	header.Append(v.version)
 	spacer := box(false, 0)
 	spacer.SetHExpand(true)
