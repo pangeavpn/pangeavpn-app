@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.pangeavpn.core.model.ConnState
 
@@ -20,15 +23,21 @@ const val EM_DASH = "—"
 fun sessionClock(state: ConnState): String {
     var elapsed by remember { mutableStateOf(0L) }
 
-    LaunchedEffect(state) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(state, lifecycleOwner) {
         if (state != ConnState.CONNECTED) {
             elapsed = 0
             return@LaunchedEffect
         }
         val startedAt = System.currentTimeMillis()
-        while (true) {
-            elapsed = (System.currentTimeMillis() - startedAt) / 1000
-            delay(1_000)
+        // A stopped screen shows no clock, so the tick stops with it; the start
+        // is kept, and the next start reads the right time straight away.
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                elapsed = (System.currentTimeMillis() - startedAt) / 1000
+                delay(1_000)
+            }
         }
     }
 
