@@ -1,6 +1,7 @@
 package dom
 
 import (
+	"slices"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -98,7 +99,56 @@ func (n *Node) SetInnerHTML(markup string) {
 			}
 		}
 	}
-	n.ReplaceChildren(built...)
+	// The page writes the same markup into the same element on every
+	// status poll (the headline, once a second). A browser swaps in equal
+	// nodes and paints nothing new; here new nodes would be a patch every
+	// second, and each shell would rebuild and redraw that part of its
+	// window for it. Children that already are what the markup says stay.
+	n.SetChildren(built...)
+}
+
+// SetChildren is ReplaceChildren for nodes made only to be put here: when
+// the element's children already are what these are, they stay and the new
+// nodes are dropped, so nothing is patched. The caller must not keep the
+// nodes it passed.
+func (n *Node) SetChildren(items ...any) {
+	if n.childrenAre(items) {
+		for _, b := range items {
+			b.(*Node).forget()
+		}
+		return
+	}
+	n.ReplaceChildren(items...)
+}
+
+// childrenAre reports whether the node's children are, one for one, what
+// the freshly parsed nodes are. A child that script has since given a
+// listener or form state is not what markup alone would make it.
+func (n *Node) childrenAre(built []any) bool {
+	if len(n.children) != len(built) {
+		return false
+	}
+	for i, b := range built {
+		fresh, ok := b.(*Node)
+		if !ok || !n.children[i].sameAsParsed(fresh) {
+			return false
+		}
+	}
+	return true
+}
+
+func (n *Node) sameAsParsed(p *Node) bool {
+	if n.Kind != p.Kind || n.Tag != p.Tag || n.NS != p.NS || n.data != p.data ||
+		len(n.listeners) != 0 || len(p.listeners) != 0 || n.value != p.value || n.checked != p.checked || n.selected != p.selected ||
+		!slices.Equal(n.attrs, p.attrs) || len(n.children) != len(p.children) {
+		return false
+	}
+	for i, c := range n.children {
+		if !c.sameAsParsed(p.children[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // InnerMarkup serialises an element's children the way the shells and the

@@ -333,9 +333,16 @@ func (n *Node) Prepend(items ...any) {
 	}
 }
 
-// ReplaceChildren is replaceChildren(...nodes).
+// ReplaceChildren is replaceChildren(...nodes). Replacing the children
+// with the children it already has, in the order it has them, changes
+// nothing and marks nothing: the page does this on every status poll (an
+// empty element emptied again), and each mark is a patch the shells would
+// redraw for.
 func (n *Node) ReplaceChildren(items ...any) {
 	nodes := n.toNodes(items)
+	if slices.Equal(n.children, nodes) {
+		return
+	}
 	for _, c := range slices.Clone(n.children) {
 		if !slices.Contains(nodes, c) {
 			c.detach()
