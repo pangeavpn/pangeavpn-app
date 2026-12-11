@@ -165,7 +165,17 @@ public partial class App : Application
     /// </summary>
     private void StartMain(string[] argv)
     {
-        instanceLock = new Mutex(true, @"Local\PangeaVPN-desktop-instance", out var first);
+#if DEBUG
+        // --no-main-test: the main process never starts, to see the window
+        // shown without it. Under a lock of its own, so it neither hands off
+        // to a running app nor is handed to.
+        var withoutMain = argv.Contains("--no-main-test");
+        var lockName = withoutMain ? @"Local\PangeaVPN-desktop-no-main-test" : @"Local\PangeaVPN-desktop-instance";
+#else
+        const bool withoutMain = false;
+        const string lockName = @"Local\PangeaVPN-desktop-instance";
+#endif
+        instanceLock = new Mutex(true, lockName, out var first);
         if (!first)
         {
             // Another instance holds the lock: it shows its window ("second-instance").
@@ -193,8 +203,13 @@ public partial class App : Application
 #endif
         _ = Task.Run(async () =>
         {
+            var started = false;
             try
             {
+                if (withoutMain)
+                {
+                    throw new InvalidOperationException("--no-main-test");
+                }
                 var ready = await core.CallAsync("app.ready", new
                 {
                     argv,
@@ -204,12 +219,52 @@ public partial class App : Application
                     osRelease = $"{Environment.OSVersion.Version.Major}.{Environment.OSVersion.Version.Minor}.{Environment.OSVersion.Version.Build}",
                 });
                 UiLog.Write($"app: app.ready {ready}");
+                started = ready.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && ready.TryGetProperty("started", out var value)
+                    && value.ValueKind == System.Text.Json.JsonValueKind.True;
             }
             catch (Exception ex)
             {
                 UiLog.Write($"app: app.ready failed {ex.Message}");
             }
+            if (!started)
+            {
+                ui.TryEnqueue(() => ShowWithoutMain(ui));
+            }
         });
+    }
+
+    /// <summary>
+    /// The main process did not start, so nothing will ask for a window or
+    /// a tray icon: the app would sit there unseen, holding the instance
+    /// lock, and every later launch would hand off to it and show nothing.
+    /// As the macOS and Linux shells do, it shows the window itself; closing
+    /// that window ends the app, since there is no tray to live in.
+    /// </summary>
+    private void ShowWithoutMain(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    {
+        if (window is not null)
+        {
+            return;
+        }
+        UiLog.Write("app: the main process did not start; showing the window without it");
+        try
+        {
+            OpenMainWindow(ui);
+            // The host holds a close for main.ts to decide, and there is
+            // no main.ts here to answer it.
+            window!.AppWindow.Closing += (_, _) =>
+            {
+                UiLog.Write("app: the window was closed; ending");
+                Exit();
+            };
+            window.Activate();
+        }
+        catch (Exception ex)
+        {
+            UiLog.Write($"app: no window either, ending: {ex}");
+            Exit();
+        }
     }
 
     private void OpenMainWindow(Microsoft.UI.Dispatching.DispatcherQueue ui)
