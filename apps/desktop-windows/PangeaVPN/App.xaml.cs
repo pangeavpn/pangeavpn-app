@@ -14,9 +14,44 @@ public partial class App : Application
     public App()
     {
         UiLog.Write("app: starting");
-        UnhandledException += (_, e) => UiLog.Write($"app: unhandled {e.Exception}");
+        UnhandledException += OnUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => UiLog.Write($"app: domain unhandled {e.ExceptionObject}");
         InitializeComponent();
+    }
+
+#if DEBUG
+    private DispatcherTimer? throwTimer;
+#endif
+
+    // When the last few unhandled exceptions were survived.
+    private readonly Queue<long> survived = new();
+    private const int SurvivedBurst = 5;
+    private const long SurvivedWindowMs = 10_000;
+
+    /// <summary>
+    /// An exception nothing caught, raised on the UI thread (a click handler,
+    /// a patch being drawn). The Electron window lived through a script
+    /// error: the page logged it and carried on, and the tunnel, the tray
+    /// and the kill switch were never the window's to lose. So once the
+    /// window exists, the exception is logged and the app stays up; the
+    /// next patch redraws what was being drawn. Before there is a window
+    /// there is nothing to stay up for, and a run of them one after another
+    /// means it cannot recover: both end the app, as before.
+    /// </summary>
+    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        var now = Environment.TickCount64;
+        while (survived.Count > 0 && now - survived.Peek() > SurvivedWindowMs)
+        {
+            survived.Dequeue();
+        }
+        var stay = window is not null && survived.Count < SurvivedBurst;
+        UiLog.Write($"app: unhandled ({(stay ? "carrying on" : "ending")}) {e.Exception}");
+        if (stay)
+        {
+            survived.Enqueue(now);
+            e.Handled = true;
+        }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -50,6 +85,21 @@ public partial class App : Application
             presenter.Attach(window);
             window.Activate();
             LayoutDump.Schedule(window, Environment.GetCommandLineArgs());
+#if DEBUG
+            // --throw-test: an exception on the UI thread a second in, to see
+            // the app live through it (debug builds only).
+            if (argv.Contains("--throw-test"))
+            {
+                throwTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
+                throwTimer.Tick += (_, _) =>
+                {
+                    throwTimer!.Stop();
+                    UiLog.Write("app: throw-test throws");
+                    throw new InvalidOperationException("throw-test");
+                };
+                throwTimer.Start();
+            }
+#endif
             Shell.HostSelfTest.Schedule(window, core, Environment.GetCommandLineArgs());
             UiLog.Write("app: window activated");
         }
