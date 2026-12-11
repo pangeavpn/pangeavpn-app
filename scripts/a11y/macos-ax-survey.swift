@@ -1,0 +1,202 @@
+// What VoiceOver is given: a running app's accessibility tree, read through
+// the API VoiceOver reads it with (AXUIElement). The macOS counterpart of
+// linux-atspi-survey.py and windows-uia-survey.ps1: it lists the interactive
+// elements in the app's windows with the name each one has, the ones without
+// a name first.
+//
+//   swiftc -O scripts/a11y/macos-ax-survey.swift -o ax-survey
+//   ./ax-survey <pid> [--label name] [--all] [--enhanced] [--strict] [--min-interactive N]
+//
+// --all       every element, indented, not only the interactive ones
+// --enhanced  set AXEnhancedUserInterface on the app first, as VoiceOver does
+// --strict    exit 1 when an interactive element has no name, or there are
+//             fewer than --min-interactive of them
+//
+// The caller needs the Accessibility permission (the first line says whether
+// it has it). The menu bar is counted apart: it is AppKit's, and tells a
+// window with nothing in it from an API that answers nothing at all.
+
+import ApplicationServices
+import Foundation
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+var label = "app"
+var showAll = false
+var enhanced = false
+var strict = false
+var minInteractive = 0
+var target: Int32 = 0
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+var position = 0
+while position < arguments.count {
+    let argument = arguments[position]
+    if argument == "--all" {
+        showAll = true
+    } else if argument == "--enhanced" {
+        enhanced = true
+    } else if argument == "--strict" {
+        strict = true
+    } else if argument == "--label", position + 1 < arguments.count {
+        position += 1
+        label = arguments[position]
+    } else if argument == "--min-interactive", position + 1 < arguments.count {
+        position += 1
+        minInteractive = Int(arguments[position]) ?? 0
+    } else if let number = Int32(argument) {
+        target = number
+    }
+    position += 1
+}
+if target <= 0 {
+    print("usage: ax-survey <pid> [--label name] [--all] [--enhanced] [--strict] [--min-interactive N]")
+    exit(2)
+}
+
+let interactiveRoles: Set<String> = [
+    "AXButton", "AXTextField", "AXSecureTextField", "AXTextArea", "AXCheckBox", "AXRadioButton",
+    "AXPopUpButton", "AXMenuButton", "AXLink", "AXSlider", "AXComboBox", "AXDisclosureTriangle",
+    "AXIncrementor", "AXSwitch", "AXToggle",
+]
+
+func axValue(_ element: AXUIElement, _ name: String) -> (CFTypeRef?, AXError) {
+    var value: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    return (value, error)
+}
+
+func axText(_ element: AXUIElement, _ name: String) -> String {
+    let (value, _) = axValue(element, name)
+    if let text = value as? String {
+        return text
+    }
+    if let number = value as? NSNumber {
+        return number.stringValue
+    }
+    return ""
+}
+
+func axElements(_ element: AXUIElement, _ name: String) -> ([AXUIElement], AXError) {
+    let (value, error) = axValue(element, name)
+    if let list = value as? [AXUIElement] {
+        return (list, error)
+    }
+    return ([], error)
+}
+
+/// The text of the element a control names as its title (a label beside it).
+func titleElementText(_ element: AXUIElement) -> String {
+    let (value, _) = axValue(element, "AXTitleUIElement")
+    guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+        return ""
+    }
+    let titled = value as! AXUIElement
+    let text = axText(titled, "AXValue")
+    return text.isEmpty ? axText(titled, "AXTitle") : text
+}
+
+func oneLine(_ text: String) -> String {
+    let flat = text.split(whereSeparator: { $0.isNewline }).joined(separator: " ")
+    return flat.count > 70 ? String(flat.prefix(70)) + "…" : flat
+}
+
+var total = 0
+var interactiveCount = 0
+var listed: [String] = []
+var unnamed: [String] = []
+var failures: [Int32: Int] = [:]
+var roles: Set<String> = []
+
+func walk(_ element: AXUIElement, _ depth: Int) {
+    if total >= 5000 || depth > 80 {
+        return
+    }
+    total += 1
+    let role = axText(element, "AXRole")
+    let subrole = axText(element, "AXSubrole")
+    roles.insert(role)
+    var name = axText(element, "AXDescription")
+    if name.isEmpty {
+        name = axText(element, "AXTitle")
+    }
+    if name.isEmpty {
+        name = titleElementText(element)
+    }
+    let value = axText(element, "AXValue")
+    let isInteractive = interactiveRoles.contains(role)
+    if isInteractive || showAll {
+        let pad = showAll ? String(repeating: "  ", count: min(depth, 30)) : "     "
+        var line = "\(pad)\(role)"
+        if !subrole.isEmpty {
+            line += "/\(subrole)"
+        }
+        line += "  '\(oneLine(name))'"
+        if !value.isEmpty {
+            line += "  value '\(oneLine(value))'"
+        }
+        if isInteractive {
+            interactiveCount += 1
+            if name.isEmpty {
+                unnamed.append(line)
+            }
+        }
+        listed.append(line)
+    }
+    let (children, error) = axElements(element, "AXChildren")
+    if error != .success && error != .noValue && error != .attributeUnsupported {
+        failures[error.rawValue, default: 0] += 1
+    }
+    for child in children {
+        walk(child, depth + 1)
+    }
+}
+
+print("trusted for accessibility: \(AXIsProcessTrusted())")
+let app = AXUIElementCreateApplication(target)
+AXUIElementSetMessagingTimeout(app, 5)
+if enhanced {
+    let set = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    print("AXEnhancedUserInterface set: error \(set.rawValue)")
+    Thread.sleep(forTimeInterval: 1.5)
+}
+
+var menuItems = 0
+let (menuBar, menuError) = axValue(app, "AXMenuBar")
+if let menuBar, CFGetTypeID(menuBar) == AXUIElementGetTypeID() {
+    menuItems = axElements(menuBar as! AXUIElement, "AXChildren").0.count
+}
+let (windows, windowsError) = axElements(app, "AXWindows")
+print("== \(label): \(windows.count) window(s) (error \(windowsError.rawValue)), menu bar of \(menuItems) (error \(menuError.rawValue))")
+for window in windows {
+    let before = total
+    walk(window, 0)
+    print("   window '\(axText(window, "AXTitle"))': \(total - before - 1) elements in it")
+}
+
+if !unnamed.isEmpty {
+    print("   UNNAMED interactive elements:")
+    for line in unnamed {
+        print("   !\(line)")
+    }
+}
+for line in listed.prefix(400) {
+    print(line)
+}
+if !failures.isEmpty {
+    print("   AXChildren errors: \(failures.map { "\($0.key) x\($0.value)" }.sorted().joined(separator: ", "))")
+}
+print("   roles in the tree: \(roles.filter { !$0.isEmpty }.sorted().joined(separator: ", "))")
+print("== \(label): \(total) elements, \(interactiveCount) interactive, \(unnamed.count) unnamed")
+
+if strict {
+    if !unnamed.isEmpty {
+        print("FAILED: \(unnamed.count) interactive element(s) without a name")
+        exit(1)
+    }
+    if interactiveCount < minInteractive {
+        print("FAILED: \(interactiveCount) interactive element(s), fewer than \(minInteractive): the tree was not read")
+        exit(1)
+    }
+}
+exit(0)
