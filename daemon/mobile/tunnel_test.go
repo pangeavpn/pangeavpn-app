@@ -66,7 +66,7 @@ func TestBuildUAPIIsAcceptedByWireGuard(t *testing.T) {
 	defer dev.Close()
 
 	psk := bytes.Repeat([]byte{7}, 32)
-	if err := dev.IpcSet(buildUAPI(priv.Bytes(), peer.PublicKey().Bytes(), psk, 51820)); err != nil {
+	if err := dev.IpcSet(buildUAPI(priv.Bytes(), peer.PublicKey().Bytes(), psk, 51820, datagramKeepalive)); err != nil {
 		t.Fatalf("IpcSet: %v", err)
 	}
 	uapi, err := dev.IpcGet()
