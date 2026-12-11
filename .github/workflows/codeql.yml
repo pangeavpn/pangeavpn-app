@@ -92,6 +92,11 @@ jobs:
           - language: java-kotlin
             build-mode: manual
             runs-on: ubuntu-latest
+          # The Windows shell (apps/desktop-windows). Read without a build:
+          # it only builds on Windows, with the WinUI workload.
+          - language: csharp
+            build-mode: none
+            runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
