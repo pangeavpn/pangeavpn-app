@@ -197,23 +197,23 @@ func walk(_ element: AXUIElement, _ depth: Int) {
         // disabled and not hidden. (A 1 for AXSelected is taken as it
         // comes: SwiftUI's elements answer it without listing it.)
         var names: CFArray?
-        let listed = AXUIElementCopyAttributeNames(element, &names) == .success ? (names as? [String] ?? []) : []
+        let attributes = AXUIElementCopyAttributeNames(element, &names) == .success ? (names as? [String] ?? []) : []
         if axText(element, "AXSelected") == "1" {
             line += "  selected"
         }
-        if listed.contains("AXExpanded") {
+        if attributes.contains("AXExpanded") {
             line += axText(element, "AXExpanded") == "1" ? "  expanded" : "  collapsed"
         }
-        if listed.contains("AXEnabled"), axText(element, "AXEnabled") == "0" {
+        if attributes.contains("AXEnabled"), axText(element, "AXEnabled") == "0" {
             line += "  disabled"
         }
         if showAll {
             line += "  [\(axFrame(element))]"
-            if listed.contains("AXHidden") {
+            if attributes.contains("AXHidden") {
                 line += "  hidden=\(axText(element, "AXHidden"))"
             }
             if showAttributes {
-                line += "  {\(listed.joined(separator: " "))}"
+                line += "  {\(attributes.joined(separator: " "))}"
             }
         }
         if isInteractive {
