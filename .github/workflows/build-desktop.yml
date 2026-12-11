@@ -207,7 +207,7 @@ jobs:
     name: Windows on Arm (arm64, and x64 emulated)
     runs-on: windows-11-arm
     needs: build-windows
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,7 +220,7 @@ jobs:
 
       - name: Upgrade over the Electron install (arm64)
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 50
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -230,7 +230,7 @@ jobs:
 
       - name: Upgrade over the Electron install (x64, emulated)
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 50
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

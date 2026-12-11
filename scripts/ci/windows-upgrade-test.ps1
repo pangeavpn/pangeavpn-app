@@ -467,7 +467,33 @@ namespace PangeaUpgradeTest
 
 function Wait-Exit {
   param([System.Diagnostics.Process]$Process, [int]$TimeoutSec, [string]$What)
-  if ($Process.WaitForExit($TimeoutSec * 1000)) {
+  # A silent installer says nothing while it runs. Past its first seconds,
+  # what it has started is printed whenever that changes: the step it is on
+  # (the old uninstaller, PowerShell, sc.exe) and how long each took.
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  $last = ''
+  while (-not $Process.WaitForExit(5000)) {
+    if ($watch.Elapsed.TotalSeconds -ge $TimeoutSec) { break }
+    if ($watch.Elapsed.TotalSeconds -lt 20) { continue }
+    try {
+      $children = @(Get-ProcessTree $Process.Id | Where-Object { [int]$_.ProcessId -ne $Process.Id } | ForEach-Object {
+          $line = [string]$_.CommandLine
+          if (-not $line) { $line = [string]$_.Name }
+          $line = $line -replace '\s+', ' '
+          if ($line.Length -gt 150) { $line = $line.Substring(0, 150) + '...' }
+          $line
+        })
+      $now = if ($children.Count -gt 0) { $children -join ' | ' } else { '(no child process: unpacking, copying files or waiting)' }
+      if ($now -ne $last) {
+        Write-Host ("  {0,4:n0} s  {1}" -f $watch.Elapsed.TotalSeconds, $now)
+        $last = $now
+      }
+    } catch {
+      Write-Host "  could not list what $What started: $($_.Exception.Message)"
+    }
+  }
+  if ($Process.HasExited) {
+    if ($watch.Elapsed.TotalSeconds -ge 20) { Write-Host ("  {0,4:n0} s  done" -f $watch.Elapsed.TotalSeconds) }
     return $Process.ExitCode
   }
   Write-Host "$What (pid $($Process.Id)) is still running after $TimeoutSec s. Its process tree and windows:"
