@@ -30,7 +30,7 @@ has that comparison in detail.
 | --- | --- | --- | --- | --- |
 | Windows | `npm run package:windows` | x64, arm64 | NSIS `.exe` | Installed automatically as `PangeaDaemon` |
 | macOS | `npm run package:macos` | arm64, x64 | `.pkg` | Installed and started by the `.pkg` |
-| Linux | `node scripts/package-linux.mjs` | the build machine's (amd64 or arm64) | `.deb` and AppImage | Neither package installs it; `install-linux.sh` creates the systemd service |
+| Linux | `node scripts/package-linux.mjs` | the build machine's (amd64 or arm64) | `.deb` and AppImage | The `.deb` installs and starts the systemd service; the AppImage cannot, and `install-linux.sh` does it from a checkout |
 
 The Windows and macOS scripts build both architectures by default, stage
 standalone daemon artifacts, and write a SHA-256 manifest to
@@ -411,8 +411,28 @@ as well.
 
 ### Service installation
 
-The AppImage and `.deb` both include `resources/daemon/daemon`, but neither one
-creates a systemd unit. For a complete install from source, run:
+The AppImage and `.deb` both include `resources/daemon/daemon`.
+
+The `.deb` is a complete install. It ships `pangea-daemon.service` and
+`pangea-killswitch-boot.service` in `/usr/lib/systemd/system`, both starting
+the daemon at `/opt/PangeaVPN/resources/daemon/daemon` with its state in
+`/etc/pangeavpn`. Its `postinst` creates the `pangeavpn` group, adds whoever
+ran the install (`SUDO_USER`, or pkexec's user; every sign-in account when
+neither is known, as under a software centre), enables both services and
+starts the daemon. An install the script below made gives way: its units in
+`/etc/systemd/system` and its daemon are removed, since systemd would read
+those units first and nothing would ever update that daemon. `prerm` stops
+and disables the services on a remove and runs the daemon's
+`--clear-killswitch`, so no lock outlives the app; an upgrade stops nothing,
+and `postinst` restarts the daemon on the new binary. A purge deletes
+`/etc/pangeavpn`. Where there is no systemd (a container), every systemd step
+is skipped and the package still installs.
+
+The AppImage cannot install a service. Without one the app starts the bundled
+daemon as the user, which can sign in but not bring a tunnel up, so the
+AppImage is not attached to releases.
+
+For a complete install from source, on systems the `.deb` is not for, run:
 
 ```bash
 ./scripts/install-linux.sh
@@ -523,15 +543,24 @@ after the copy.
    notarized on every event except pull requests;
 4. requires native NaiveProxy support for the Windows and macOS artifacts;
 5. builds the Linux `.deb` and AppImage for amd64 and arm64 in an Ubuntu 26.04
-   container, installs and removes the `.deb` there, and uploads both as
-   workflow artifacts;
-6. for tagged releases, publishes the Windows `.exe` files, the macOS `.pkg`
-   files and `SHA256SUMS.txt`.
+   container and uploads both as workflow artifacts;
+6. for tagged releases, builds the Android phone and TV apps by calling
+   [`build-android.yml`](../.github/workflows/build-android.yml), which signs
+   them with the repository's release keystore;
+7. for tagged releases, publishes the Windows `.exe` files, the macOS `.pkg`
+   files, the Linux `.deb` files, the Android `.apk` files and
+   `SHA256SUMS.txt`, which lists them all.
 
-The Linux packages are not attached to releases and are not in
-`SHA256SUMS.txt`: neither one installs the daemon service. The standalone
-daemons and the per-platform JSON manifests are also build outputs only, not
-GitHub release assets.
+Steps 3 and 5 and the Windows on Arm tests are skipped on a pull request,
+where the native workflows below build and install the macOS and Linux
+packages instead.
+
+The AppImage is not attached to releases, since it cannot install the daemon
+service. The standalone daemons and the per-platform JSON manifests are also
+build outputs only, not GitHub release assets. A release goes out without the
+Android apps, with a warning in its log, when the repository has no release
+keystore (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`): an unsigned APK installs nowhere.
 
 Two more workflows build, test and screenshot the Linux and macOS apps when
 their sources change:

@@ -119,7 +119,8 @@ keyPassword=...
 
 Env equivalents: `PANGEA_KEYSTORE_FILE`, `PANGEA_KEYSTORE_PASSWORD`,
 `PANGEA_KEY_ALIAS`, `PANGEA_KEY_PASSWORD`. With none of them set the release
-build still runs and simply comes out unsigned, so CI needs no secrets.
+build still runs and simply comes out unsigned, so pull request builds need
+no secrets.
 
 Generate the keystore once and keep it out of the repo:
 
@@ -127,6 +128,29 @@ Generate the keystore once and keep it out of the repo:
 keytool -genkeypair -v -keystore pangea-release.jks -alias pangea \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
+
+Keep that file and its passwords somewhere that outlives any one machine.
+Android only updates an app over one signed with the same key, so a lost
+keystore means every user has to uninstall and install again.
+
+## Releases
+
+A release tag (`v*`) builds both apps in the release workflow
+(`build-desktop.yml` calls `build-android.yml`), signs them and attaches
+`PangeaVPN-<version>-android.apk` and `PangeaVPN-<version>-androidtv.apk` to
+the GitHub release, listed in its `SHA256SUMS.txt`. The keystore reaches the
+build from four repository secrets:
+
+```bash
+base64 -w0 pangea-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEY_ALIAS          # pangea, as generated above
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+Without them the release still goes out, with no Android apps and a warning
+in its log: an unsigned APK installs nowhere. The job runs `apksigner verify`
+on each APK before it is handed over.
 
 ## Localization
 
