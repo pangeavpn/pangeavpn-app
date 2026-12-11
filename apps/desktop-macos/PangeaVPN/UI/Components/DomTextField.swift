@@ -43,10 +43,12 @@ struct DomTextField: View {
                 SecureField("", text: $text)
                     .accessibilityLabel(Text(node.accessibleName))
                     .accessibilityHint(Text(node.accessibleDescription))
+                    .domInLayer()
             } else {
                 TextField("", text: $text)
                     .accessibilityLabel(Text(node.accessibleName))
                     .accessibilityHint(Text(node.accessibleDescription))
+                    .domInLayer()
             }
         }
         .background(alignment: placeholderAlignment) {

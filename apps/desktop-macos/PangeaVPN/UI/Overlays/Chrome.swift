@@ -59,7 +59,7 @@ struct MenuDropdown: View {
         // Closed, it is still here, only clear: not to a screen reader.
         // Said of the items' own stack: a lone item takes the frame of
         // the view the flag is on.
-        .domAway(!open)
+        .domLayerAway(!open)
         .padding(4)
         .frame(minWidth: 180, alignment: .leading)
         .fixedSize()

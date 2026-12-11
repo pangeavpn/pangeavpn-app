@@ -189,7 +189,7 @@ struct RecoveryScreen: View {
             }
             // .daemon-recovery-visual is aria-hidden: the code and the
             // mark are for show.
-            .domAway(screen.findClass("daemon-recovery-visual")?.ariaHidden ?? false)
+            .domLayerAway(screen.findClass("daemon-recovery-visual")?.ariaHidden ?? false)
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {

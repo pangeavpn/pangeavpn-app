@@ -235,8 +235,9 @@ extension UiNode {
 /// of itself is a standard control standing in for it: a button, or a
 /// switch for a checkbox, with the node's name, its description as the
 /// hint, dimmed while the node is disabled, selected while its aria state
-/// says it is chosen; a button with aria-pressed is a switch too. Pressing the stand-in is the DOM click. Nothing of
-/// the stand-in is drawn or laid out.
+/// says it is chosen; a button with aria-pressed is a switch too.
+/// Pressing the stand-in is the DOM click. Nothing of the stand-in is
+/// drawn or laid out.
 ///
 /// Which stand-in it is, is decided outside the representation, and each
 /// representation is one kind of view. One that chose inside itself (an
@@ -266,6 +267,7 @@ struct DomControl: ViewModifier {
                 .disabled(!active)
                 .accessibilityHint(Text(hint))
             }
+            .domInLayer()
         } else {
             let chosen = node?.ariaChosen ?? false
             let traits: AccessibilityTraits = chosen ? .isSelected : []
@@ -277,33 +279,102 @@ struct DomControl: ViewModifier {
                 .accessibilityAddTraits(traits)
                 .accessibilityHint(Text(hint))
             }
+            .domInLayer()
         }
     }
 }
 
 // MARK: Out of reach
 
-/// What the page puts out of a screen reader's reach (aria-hidden, a
-/// layer under an aria-modal dialog, the closed menu) is hidden, and what
-/// it does not is left alone: nothing here is ever said to be not hidden.
-///
-/// accessibilityHidden(false) does not leave a view alone. It shows
-/// everything inside the view, whatever a view further in says, so the one
-/// false on the window's outer layer (no modal is open) brought back the
-/// closed menu's items, the map, the click-catchers and every layer under
-/// the settings or the picker. Read from the accessibility tree of the
-/// app and of a probe on macOS 15 and 26
-/// (scripts/a11y/macos-ax-survey.swift).
-struct DomAway: ViewModifier {
+// What the page puts out of a screen reader's reach (aria-hidden, a layer
+// under an aria-modal dialog, the closed menu) is hidden, and what it does
+// not is left alone: nothing that holds other views is ever said to be not
+// hidden.
+//
+// accessibilityHidden(false) does not leave a view alone. It shows
+// everything inside the view, whatever a view further in says, so the one
+// false on the window's outer layer (no modal is open) brought back the
+// closed menu's items, the map, the click-catchers and every layer under
+// the settings or the picker. Read from the accessibility tree of the app
+// and of a probe on macOS 15 and 26 (scripts/a11y/macos-ax-survey.swift).
+//
+// macOS 15 can hide or say nothing (accessibilityHidden(true, isEnabled:)).
+// macOS 14 cannot, so there a layer says nothing at all of itself: it
+// tells the views inside it, through the environment, and each element
+// (a text, a control, a field, a named group) hides itself. A false on an
+// element shows nothing it should not: an element holds no other.
+
+enum DomHiding {
+    /// macOS 14's way on any macOS: PANGEAVPN_AX_LEGACY_HIDING=1. No
+    /// runner has macOS 14, so CI reads the tree this way too and holds
+    /// it to the same elements.
+    static let legacy = ProcessInfo.processInfo.environment["PANGEAVPN_AX_LEGACY_HIDING"] == "1"
+
+    /// Whether a layer hides what is in it itself.
+    static var modern: Bool {
+        if #available(macOS 15, *) {
+            return !legacy
+        }
+        return false
+    }
+}
+
+private struct DomLayerAwayKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// A layer this view is in is out of a screen reader's reach
+    /// (DomLayerAway).
+    var domLayerAway: Bool {
+        get { self[DomLayerAwayKey.self] }
+        set { self[DomLayerAwayKey.self] = newValue }
+    }
+}
+
+/// A view that holds others (a screen, the menu's items, the layers under
+/// a modal), out of reach while away.
+struct DomLayerAway: ViewModifier {
     let away: Bool
+    @Environment(\.domLayerAway) private var outer
 
     func body(content: Content) -> some View {
-        if #available(macOS 15, *) {
+        if #available(macOS 15, *), !DomHiding.legacy {
+            content
+                .accessibilityHidden(true, isEnabled: away)
+                .environment(\.domLayerAway, away || outer)
+        } else {
+            content.environment(\.domLayerAway, away || outer)
+        }
+    }
+}
+
+/// One element with nothing of its own to hide (a control, a field, a
+/// heading): on macOS 14, out of reach while a layer it is in is. Where a
+/// layer hides what is in it, the element is left as it is.
+struct DomInLayer: ViewModifier {
+    @Environment(\.domLayerAway) private var layerAway
+
+    func body(content: Content) -> some View {
+        if DomHiding.modern {
+            content
+        } else {
+            content.accessibilityHidden(layerAway)
+        }
+    }
+}
+
+/// One element (a text, a named image), out of reach while it is away
+/// itself or, on macOS 14, a layer it is in is.
+struct DomAway: ViewModifier {
+    let away: Bool
+    @Environment(\.domLayerAway) private var layerAway
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *), !DomHiding.legacy {
             content.accessibilityHidden(true, isEnabled: away)
         } else {
-            // macOS 14 can only say nothing with another view tree, which
-            // would lose the view's state each time the flag changed.
-            content.accessibilityHidden(away)
+            content.accessibilityHidden(away || layerAway)
         }
     }
 }
@@ -317,16 +388,21 @@ struct DomAway: ViewModifier {
 /// never changes: its role is fixed in the page.
 struct DomGroup: ViewModifier {
     let node: UiNode?
+    @Environment(\.domLayerAway) private var layerAway
 
     static let roles: Set<String> = ["dialog", "alertdialog", "group", "radiogroup"]
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if let node, DomGroup.roles.contains(node.attr("role") ?? "") {
+            // A group holds other views, so it is never said to be hidden
+            // or not (see Out of reach): in a layer that is away on macOS
+            // 14, where its elements hide themselves, it keeps no name.
+            let unsaid = layerAway && !DomHiding.modern
             content
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text(node.ariaName))
-                .accessibilityHint(Text(node.referencedText("aria-describedby")))
+                .accessibilityLabel(Text(unsaid ? "" : node.ariaName))
+                .accessibilityHint(Text(unsaid ? "" : node.referencedText("aria-describedby")))
         } else {
             content
         }
@@ -334,10 +410,24 @@ struct DomGroup: ViewModifier {
 }
 
 extension View {
-    /// Out of a screen reader's reach while away, and left as it is
-    /// otherwise: see DomAway. Never accessibilityHidden with a flag.
+    /// An element out of a screen reader's reach while away, and left as
+    /// it is otherwise: see Out of reach. Never accessibilityHidden with
+    /// a flag, and never on a view that holds others: that is
+    /// domLayerAway.
     func domAway(_ away: Bool) -> some View {
         modifier(DomAway(away: away))
+    }
+
+    /// An element that goes out of reach with its layer and has nothing
+    /// of its own to hide: see DomInLayer.
+    func domInLayer() -> some View {
+        modifier(DomInLayer())
+    }
+
+    /// A view that holds others, out of reach while away: see
+    /// DomLayerAway.
+    func domLayerAway(_ away: Bool) -> some View {
+        modifier(DomLayerAway(away: away))
     }
 
     /// A control drawn from a node: see DomControl.
@@ -370,6 +460,7 @@ extension View {
         let heading = node?.isHeading ?? false
         let traits: AccessibilityTraits = heading ? .isHeader : []
         return accessibilityAddTraits(traits)
+            .domInLayer()
     }
 }
 
