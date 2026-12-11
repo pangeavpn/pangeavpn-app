@@ -1,8 +1,11 @@
 <#
 .SYNOPSIS
   What a screen reader meets in the Windows app: for each preview, every
-  interactive control in the window's UI Automation tree with its name, the
-  unnamed ones first.
+  interactive control in the window's UI Automation tree with its control
+  type, its name, its state (on/off, pressed, selected, expanded, disabled),
+  its value and its description, the unnamed ones first. Exits 1 when an
+  interactive control has no name or a preview shows no window, so it can
+  gate a change.
 
 .EXAMPLE
   ./scripts/a11y/windows-uia-survey.ps1 -Exe apps\desktop-windows\PangeaVPN\bin\ARM64\Debug\net10.0-windows10.0.19041.0\win-arm64\PangeaVPN.exe `
@@ -10,22 +13,76 @@
 
   A query is a --preview query (scripts/parity/windows-parity.sh lists them).
   Needs a desktop session: each preview opens a window for a few seconds.
+
+.PARAMETER All
+  List the rest of what is read too: text, images, groups, panes.
+
+.PARAMETER Raw
+  Walk the raw view (everything a peer exists for) instead of the control
+  view, which is the one a screen reader moves through. What a view marks
+  AccessibilityView="Raw", and what the page's inert covers, is in the raw
+  view only.
+
+.PARAMETER Wait
+  Seconds to let a preview settle before reading it (5). daemon=down shows
+  its recovery screen only once enough status polls have failed: -Wait 50.
 #>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string[]]$Queries)
+param(
+  [Parameter(Mandatory)][string]$Exe,
+  [Parameter(Mandatory)][string[]]$Queries,
+  [switch]$All,
+  [switch]$Raw,
+  [int]$Wait = 5
+)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
 $kinds = 'Button','CheckBox','ComboBox','Edit','Hyperlink','ListItem','MenuItem','RadioButton','TabItem','Slider','SplitButton'
+$view = if ($Raw) { [System.Windows.Automation.Condition]::TrueCondition } else { [System.Windows.Automation.Automation]::ControlViewCondition }
+
+# The states a control reports through its patterns, as a screen reader says them.
+function StateOf($e) {
+  $s = @(); $p = $null
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $s += "toggle:$($p.Current.ToggleState)" }
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $s += $(if ($p.Current.IsSelected) { 'selected' } else { 'unselected' }) }
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $s += "$($p.Current.ExpandCollapseState)".ToLowerInvariant() }
+  if (-not $e.Current.IsEnabled) { $s += 'disabled' }
+  $s -join ','
+}
+
+# What a combo box or a field holds.
+function ValueOf($e) {
+  $p = $null
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { "$($p.Current.Value)" } else { '' }
+}
+
+$failed = 0
 foreach ($q in $Queries) {
   $p = Start-Process -FilePath $Exe -ArgumentList "`"--preview=$q`"" -PassThru
   try {
     $deadline = (Get-Date).AddSeconds(25); $root = $null
-    while ((Get-Date) -lt $deadline -and -not $root) { Start-Sleep -Milliseconds 500; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $root = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
-    if (-not $root) { "== $q : no window"; continue }
-    Start-Sleep -Seconds 5
-    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    $rows = foreach ($e in $all) { $c = $e.Current; $t = $c.ControlType.ProgrammaticName.Replace('ControlType.',''); if ($t -in $kinds) { [pscustomobject]@{ Type = $t; Id = $c.AutomationId; Name = $c.Name } } }
-    $unnamed = @($rows | Where-Object { -not $_.Name -or $_.Name.Length -le 1 })
-    "== $q : $(@($rows).Count) interactive, $($unnamed.Count) unnamed"
-    foreach ($r in $unnamed) { "     UNNAMED {0,-9} id={1} name='{2}'" -f $r.Type, $r.Id, $r.Name }
-    foreach ($r in @($rows | Where-Object { $_.Name -and $_.Name.Length -gt 1 })) { "     {0,-9} id={1,-24} '{2}'" -f $r.Type, $r.Id, ($r.Name.Substring(0, [Math]::Min(60, $r.Name.Length))) }
+    while ((Get-Date) -lt $deadline -and -not $root) { Start-Sleep -Milliseconds 500; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $root = $A::FromHandle($p.MainWindowHandle) } }
+    if (-not $root) { "== $q : no window"; $failed++; continue }
+    # A preview's click=a,b,… runs one click every 700ms once the window is up.
+    $clicks = if ($q -match '(^|&)click=([^&]*)') { @($Matches[2].Split(',')).Count } else { 0 }
+    Start-Sleep -Milliseconds ($Wait * 1000 + [Math]::Max(0, $clicks - 4) * 700)
+    $rows = foreach ($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $view)) {
+      try {
+        $c = $e.Current; $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
+        [pscustomobject]@{ Type = $t; Id = $c.AutomationId; Name = "$($c.Name)"; State = StateOf $e; Value = ValueOf $e; Help = "$($c.HelpText)"; Interactive = $t -in $kinds }
+      } catch [System.Windows.Automation.ElementNotAvailableException] { }
+    }
+    $interactive = @($rows | Where-Object Interactive)
+    $unnamed = @($interactive | Where-Object { $_.Name.Trim().Length -le 1 })
+    $failed += $unnamed.Count
+    "== $q : $($interactive.Count) interactive, $($unnamed.Count) unnamed"
+    foreach ($r in $unnamed) { "     UNNAMED {0,-11} id={1} name='{2}' [{3}]" -f $r.Type, $r.Id, $r.Name, $r.State }
+    $named = if ($All) { @($rows | Where-Object { $_ -notin $unnamed }) } else { @($interactive | Where-Object { $_ -notin $unnamed }) }
+    foreach ($r in $named) {
+      $name = $r.Name.Substring(0, [Math]::Min(70, $r.Name.Length))
+      $value = if ($r.Value) { " value='{0}'" -f $r.Value.Substring(0, [Math]::Min(40, $r.Value.Length)) } else { '' }
+      $help = if ($r.Help) { " help='{0}'" -f $r.Help.Substring(0, [Math]::Min(70, $r.Help.Length)) } else { '' }
+      "     {0,-11} id={1,-28} '{2}' [{3}]{4}{5}" -f $r.Type, $r.Id, $name, $r.State, $value, $help
+    }
   } finally { if (-not $p.HasExited) { $p.Kill() } }
 }
+if ($failed -gt 0) { "FAILED: $failed interactive controls without a name, or previews without a window"; exit 1 }
