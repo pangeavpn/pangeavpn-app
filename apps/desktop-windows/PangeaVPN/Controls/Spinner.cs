@@ -41,8 +41,13 @@ public sealed class Spinner : UserControl
         Content = host;
         SizeChanged += (_, _) => Build();
         ActualThemeChanged += (_, _) => Build();
-        Loaded += (_, _) => spin = Motion.Spin(turn, 850);
-        Unloaded += (_, _) => spin?.Stop();
+        // It turns only while it can be seen: a spinner left turning under
+        // a collapsed parent kept the whole window redrawing.
+        Motion.WhileSeen(this, seen =>
+        {
+            spin?.Stop();
+            spin = seen ? Motion.Spin(turn, 850) : null;
+        });
     }
 
     public double Thickness

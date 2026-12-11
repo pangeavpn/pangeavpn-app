@@ -1,6 +1,9 @@
+using System.Diagnostics;
 using System.Numerics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 
@@ -129,5 +132,173 @@ internal static class Motion
         anim.InsertKeyFrame(1f, new Vector3((float)to, (float)to, 1), ease);
         anim.Duration = TimeSpan.FromMilliseconds(ms);
         visual.StartAnimation("Scale", anim);
+    }
+
+    // --- motion that never ends ---------------------------------------------
+    //
+    // An animation that repeats forever keeps the compositor drawing every
+    // frame the display has (120 a second on many laptops), with the whole
+    // window's vector art redrawn each time, whether the element is on
+    // screen, under a collapsed parent or in a window hidden to the tray.
+    // That was a fifth of a core for a ring that turns once in 90 seconds.
+    //
+    // So endless motion is stepped from one timer instead, 10 times a
+    // second: each step is a frame, and a frame of this window costs a few
+    // milliseconds of processor whatever changed in it. The two motions
+    // stepped this way cover about a pixel a second, so a tenth of a second
+    // is a step nobody can see. They step only while their element can be
+    // seen in a window that is showing. Fast motion (a spinner) keeps its
+    // storyboard, begun and stopped by the same timer.
+
+    private const int StepMs = 100;
+    private static readonly List<Endless> endless = [];
+    private static readonly Stopwatch clock = Stopwatch.StartNew();
+    private static DispatcherQueueTimer? stepper;
+    private static bool windowShowing = true;
+    private static bool windowHidden;
+    private static bool windowMinimized;
+
+    // Listed only while its element is in the tree, so an element that has
+    // left it is not kept alive by its motion.
+    private sealed class Endless(FrameworkElement owner, Action<double>? step, Action<bool>? run)
+    {
+        public readonly FrameworkElement Owner = owner;
+        public readonly Action<double>? Step = step;
+        public readonly Action<bool>? Run = run;
+        public readonly long Start = clock.ElapsedMilliseconds;
+        public bool Running;
+    }
+
+    /// <summary>Calls step with the milliseconds since now, 10 times a second while the element can be seen.</summary>
+    public static void Forever(FrameworkElement owner, Action<double> step) => Follow(new Endless(owner, step, null));
+
+    /// <summary>Calls run(true) when the element comes into sight and run(false) when it leaves it.</summary>
+    public static void WhileSeen(FrameworkElement owner, Action<bool> run) => Follow(new Endless(owner, null, run));
+
+    /// <summary>
+    /// The window is on screen, or it is hidden (in the tray) or minimized:
+    /// nothing moves in one nobody sees. The two are told apart because
+    /// Windows reports them apart, hidden by the AppWindow and minimized by
+    /// the Window.
+    /// </summary>
+    public static void SetWindowHidden(bool hidden)
+    {
+        windowHidden = hidden;
+        SetWindowShowing(!windowHidden && !windowMinimized);
+    }
+
+    public static void SetWindowMinimized(bool minimized)
+    {
+        windowMinimized = minimized;
+        SetWindowShowing(!windowHidden && !windowMinimized);
+    }
+
+    /// <summary>False while the window is hidden or minimized.</summary>
+    public static bool WindowShowing => windowShowing;
+
+    private static void SetWindowShowing(bool showing)
+    {
+        if (windowShowing == showing)
+        {
+            return;
+        }
+        windowShowing = showing;
+        if (showing)
+        {
+            if (endless.Count > 0)
+            {
+                stepper?.Start();
+            }
+            return;
+        }
+        stepper?.Stop();
+        foreach (var e in endless)
+        {
+            Settle(e, false);
+        }
+    }
+
+    private static void Follow(Endless e)
+    {
+        e.Owner.Loaded += (_, _) => Add(e);
+        e.Owner.Unloaded += (_, _) => Remove(e);
+        if (e.Owner.IsLoaded)
+        {
+            Add(e);
+        }
+    }
+
+    private static void Remove(Endless e)
+    {
+        endless.Remove(e);
+        Settle(e, false);
+        if (endless.Count == 0)
+        {
+            stepper?.Stop();
+        }
+    }
+
+    private static void Add(Endless e)
+    {
+        if (!endless.Contains(e))
+        {
+            endless.Add(e);
+        }
+        if (stepper is null)
+        {
+            stepper = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            stepper.Interval = TimeSpan.FromMilliseconds(StepMs);
+            stepper.Tick += (_, _) => StepAll();
+        }
+        if (windowShowing)
+        {
+            stepper.Start();
+        }
+        StepAll();
+    }
+
+    private static void StepAll()
+    {
+        var now = clock.ElapsedMilliseconds;
+        for (var i = endless.Count - 1; i >= 0; i--)
+        {
+            var e = endless[i];
+            var seen = windowShowing && Seen(e.Owner);
+            Settle(e, seen);
+            if (seen)
+            {
+                e.Step?.Invoke(now - e.Start);
+            }
+        }
+        if (endless.Count == 0)
+        {
+            stepper?.Stop();
+        }
+    }
+
+    private static void Settle(Endless e, bool running)
+    {
+        if (e.Running != running)
+        {
+            e.Running = running;
+            e.Run?.Invoke(running);
+        }
+    }
+
+    // In the tree, and neither it nor anything above it collapsed.
+    private static bool Seen(FrameworkElement el)
+    {
+        if (!el.IsLoaded)
+        {
+            return false;
+        }
+        for (DependencyObject? d = el; d is not null; d = VisualTreeHelper.GetParent(d))
+        {
+            if (d is UIElement { Visibility: Visibility.Collapsed })
+            {
+                return false;
+            }
+        }
+        return true;
     }
 }
