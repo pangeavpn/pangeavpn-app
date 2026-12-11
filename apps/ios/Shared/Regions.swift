@@ -94,7 +94,8 @@ enum Regions {
         if current.id == pinnedId {
             return String(format: String(localized: "region_pinned", defaultValue: "%1$@ · pinned"), current.id)
         }
-        guard count > 1 else { return current.id }
+        // Loads move: a node that is no longer the lightest is named without the claim.
+        guard count > 1, current.id == region.best.id else { return current.id }
         let format = String(localized: "region_best_of", defaultValue: "%1$@ · best of %2$@")
         return String(format: format, current.id, String(count))
     }

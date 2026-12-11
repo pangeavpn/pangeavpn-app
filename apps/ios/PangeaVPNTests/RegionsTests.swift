@@ -165,6 +165,12 @@ final class RegionsTests: XCTestCase {
         XCTAssertEqual(Regions.subtitle(for: region, selectedId: "eu-2", pinnedId: "us-1"), "eu-2 · best of 2")
     }
 
+    func testSubtitleDropsBestOnceASiblingIsLighter() {
+        let region = Regions.group([server("eu-1", load: 89), server("eu-2", load: 2)])[0]
+        XCTAssertEqual(Regions.subtitle(for: region, selectedId: "eu-1", pinnedId: nil), "eu-1")
+        XCTAssertEqual(Regions.subtitle(for: region, selectedId: "eu-1", pinnedId: "us-1"), "eu-1")
+    }
+
     func testSubtitleForOtherRegions() {
         let region = Regions.group([server("eu-1", load: 40), server("eu-2", load: 10), server("eu-3")])[0]
         XCTAssertEqual(Regions.subtitle(for: region, selectedId: "us-1", pinnedId: nil), "3 servers · auto")
