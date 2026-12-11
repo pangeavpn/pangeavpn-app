@@ -524,6 +524,11 @@ internal sealed partial class PresenterShell : IDisposable
                     // tap is a click. Not inside a button, whose own click covers it.
                     case TextBlock text when !InButton(text):
                         WireLinks(text);
+                        // Every click is a click to the page. Left on, the
+                        // second of two quick taps is a DoubleTapped and no
+                        // Tapped: five quick clicks on the version were
+                        // three, and verbose errors stayed off.
+                        text.IsDoubleTapEnabled = false;
                         text.Tapped += (_, e) =>
                         {
                             if (session.Document[id] is { } node)

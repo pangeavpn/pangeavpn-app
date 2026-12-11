@@ -406,7 +406,10 @@ public sealed partial class SettingsView : UserControl
         toggle.Checked += (_, _) => Paint();
         toggle.Unchecked += (_, _) => Paint();
         Watch(toggle);
-        // The title is a <label for> the switch.
+        // The title is a <label for> the switch, and a label passes on
+        // every click: the second of two quick ones too, which is no
+        // Tapped while double taps are on.
+        title.IsDoubleTapEnabled = false;
         title.Tapped += (_, _) =>
         {
             if (toggle.IsEnabled)
