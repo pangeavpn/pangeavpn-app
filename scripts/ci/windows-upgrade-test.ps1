@@ -1175,6 +1175,16 @@ function Test-RealStart {
   Assert-That $ready "the app opens its window within $($Timeout.AppStart) s"
   Assert-That ([bool]($lines -match 'app: app\.ready .*"started":\s*true')) 'its main process started (app.ready)' 'no such line in ui.log'
   Assert-That (-not ($lines -match 'unhandled|launch failed|did not start|app\.ready failed')) 'ui.log has no failure in it'
+  # The window waits up to two seconds for the page's first tree, and the
+  # page waits for the main process, which waits for the host: a start that
+  # stands still for the whole two seconds has them waiting on each other.
+  $stamp = { param($pattern) $line = @($lines -match $pattern)[0]; if ($line) { [datetime]::Parse(($line -split ' ')[0]).ToUniversalTime() } }
+  $readyAt = & $stamp 'app: app\.ready '
+  $windowAt = & $stamp 'app: window created'
+  if ($readyAt -and $windowAt) {
+    $took = [int]($windowAt - $readyAt).TotalMilliseconds
+    Assert-That ($took -lt 2000) 'the window is built without waiting out the first tree (under 2 s after app.ready)' "$took ms"
+  }
   $process.Refresh()
   Assert-That (-not $process.HasExited) 'it is still running' "exit code $(if ($process.HasExited) { $process.ExitCode })"
 
