@@ -35,6 +35,25 @@ on:
         description: "Fail the build if the naive engine cannot be linked"
         type: boolean
         default: false
+  # The release workflow (build-desktop.yml) calls this for a tag: the
+  # release APKs, signed with the repository's keystore if it has one, are
+  # then an artifact the release picks up.
+  workflow_call:
+    inputs:
+      release:
+        description: "Sign the release APKs and hand them to the caller"
+        type: boolean
+        default: false
+      naive_run_id:
+        type: string
+        default: ''
+      require_naive:
+        type: boolean
+        default: false
+    outputs:
+      signed:
+        description: "true when the release APKs were signed and uploaded"
+        value: ${{ jobs.android.outputs.signed }}
 
 concurrency:
   group: build-android-${{ github.ref }}
@@ -96,6 +115,8 @@ jobs:
     name: Android apps
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      signed: ${{ steps.keystore.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -133,7 +154,9 @@ jobs:
         id: naive
         env:
           PANGEA_NAIVE_ANDROID_RUN_ID: ${{ inputs.naive_run_id }}
-          PANGEA_REQUIRE_NAIVE: ${{ inputs.require_naive && '1' || '' }}
+          # A release fails rather than quietly shipping without the engine,
+          # as the desktop's does.
+          PANGEA_REQUIRE_NAIVE: ${{ (inputs.require_naive || inputs.release) && '1' || '' }}
           GH_TOKEN: ${{ secrets.NAIVEPROXY_RUN_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           node scripts/fetch-naive-android.mjs
@@ -170,10 +193,65 @@ jobs:
         working-directory: apps/android
         run: ./gradlew --no-daemon :app-mobile:assembleDebug :app-tv:assembleDebug
 
-      # Unsigned, but it is the only place R8 runs, so a missing keep shows here.
+      # For a release, the keystore out of the repository's secrets, where
+      # Gradle reads it (PANGEA_KEYSTORE_*, apps/android/build.gradle.kts).
+      # Only set when all four are there: an empty one would name a keystore
+      # that does not exist. Without them the build is unsigned as ever and
+      # the release goes out without Android.
+      - name: Release keystore
+        id: keystore
+        if: inputs.release
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::no Android release keystore in the repository's secrets: the APKs stay unsigned and are not released"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pangea-release.jks"
+          {
+            echo "PANGEA_KEYSTORE_FILE=$RUNNER_TEMP/pangea-release.jks"
+            echo "PANGEA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "PANGEA_KEY_ALIAS=$KEY_ALIAS"
+            echo "PANGEA_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # Unsigned outside a release, but it is the only place R8 runs, so a
+      # missing keep shows here.
       - name: Assemble release APKs
         working-directory: apps/android
         run: ./gradlew --no-daemon :app-mobile:assembleRelease :app-tv:assembleRelease
+
+      # What the release carries: each APK under the release's name, after
+      # apksigner has verified the signature it is to be installed by.
+      - name: Collect the signed APKs
+        if: steps.keystore.outputs.signed == 'true'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          mkdir -p dist/android
+          for pair in app-mobile:android app-tv:androidtv; do
+            module=${pair%%:*}
+            apk="apps/android/$module/build/outputs/apk/release/$module-release.apk"
+            test -f "$apk" || { echo "::error::$apk was not built signed"; ls "apps/android/$module/build/outputs/apk/release"; exit 1; }
+            "$apksigner" verify --verbose --print-certs "$apk" | grep -E "^Verif|certificate DN|SHA-256"
+            cp "$apk" "dist/android/PangeaVPN-$version-${pair##*:}.apk"
+          done
+          ls -la dist/android
+          rm -f "$RUNNER_TEMP/pangea-release.jks"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.keystore.outputs.signed == 'true'
+        with:
+          name: pangeavpn-android-apks
+          if-no-files-found: error
+          path: dist/android/*.apk
+          retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
