@@ -96,6 +96,19 @@ func titleElementText(_ element: AXUIElement) -> String {
     return text.isEmpty ? axText(titled, "AXTitle") : text
 }
 
+/// Where the element is on screen, for --all: "x,y WxH".
+func axFrame(_ element: AXUIElement) -> String {
+    let (value, _) = axValue(element, "AXFrame")
+    guard let value, CFGetTypeID(value) == AXValueGetTypeID() else {
+        return ""
+    }
+    var rect = CGRect.zero
+    guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else {
+        return ""
+    }
+    return "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
+}
+
 func oneLine(_ text: String) -> String {
     let flat = text.split(whereSeparator: { $0.isNewline }).joined(separator: " ")
     return flat.count > 70 ? String(flat.prefix(70)) + "…" : flat
@@ -134,6 +147,9 @@ func walk(_ element: AXUIElement, _ depth: Int) {
         line += "  '\(oneLine(name))'"
         if !value.isEmpty {
             line += "  value '\(oneLine(value))'"
+        }
+        if showAll {
+            line += "  [\(axFrame(element))]"
         }
         if isInteractive {
             interactiveCount += 1
