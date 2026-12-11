@@ -118,6 +118,7 @@ func Init(s SecretStore, p SocketProtector, sk StatusSink, nk NetworkKeyProvider
 	mu.Unlock()
 
 	cloak.DialerControl = protectingControl
+	cloak.DialerKeepAlive = cloakKeepAlive
 	_ = startProtectServer(filesDir, logs)
 }
 
