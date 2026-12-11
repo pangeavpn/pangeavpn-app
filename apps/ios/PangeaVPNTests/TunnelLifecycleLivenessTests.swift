@@ -23,7 +23,31 @@ final class TunnelLifecycleLivenessTests: XCTestCase {
         rig.ticker.advance(by: 600)
         XCTAssertEqual(rig.clock.pending, [])
         XCTAssertEqual(rig.core.calls, [])
-        XCTAssertEqual(rig.ticker.pending, [LivenessPolicy.checkInterval])
+        XCTAssertEqual(rig.ticker.pending.count, 1)
+    }
+
+    func testAFreshHandshakeIsLookedAtOnceAMinuteAtMost() {
+        let rig = LifecycleRig().running(on: "wifi")
+        rig.handshake(agedBy: 10)
+        rig.ticker.advance(by: LivenessPolicy.grace)
+        let afterGrace = rig.host.memoryReads
+        rig.ticker.advance(by: 600)
+        XCTAssertEqual(rig.host.memoryReads, afterGrace + 10)
+    }
+
+    // The wall clock runs with the ticker here, as on a device that stays awake.
+    func testAHandshakeThatStopsRenewingIsCaughtAsSoonAsBefore() {
+        let rig = LifecycleRig().running(on: "wifi")
+        rig.handshake(agedBy: 0)
+        var waited: TimeInterval = 0
+        while rig.clock.pending.isEmpty, waited < 600 {
+            rig.wall.now += 1
+            rig.ticker.advance(by: 1)
+            waited += 1
+        }
+        XCTAssertGreaterThan(waited, LivenessPolicy.staleAfter)
+        XCTAssertLessThanOrEqual(waited, LivenessPolicy.staleAfter + LivenessPolicy.checkInterval)
+        XCTAssertEqual(rig.events, [.reconnecting])
     }
 
     func testEveryTickLogsAvailableMemory() {
@@ -66,7 +90,7 @@ final class TunnelLifecycleLivenessTests: XCTestCase {
         rig.handshake(agedBy: 10)
         rig.ticker.advance(by: 100)
         rig.lifecycle.wake()
-        XCTAssertEqual(rig.ticker.pending.sorted(), [5, 17, 32, 110])
+        XCTAssertEqual(rig.ticker.pending.sorted(), [17, 32, 50, 110])
         rig.ticker.advance(by: 109)
         XCTAssertEqual(rig.core.calls, [])
         XCTAssertEqual(rig.clock.pending, [])

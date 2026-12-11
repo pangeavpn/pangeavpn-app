@@ -10,6 +10,8 @@ struct LivenessPolicy: Equatable {
     }
 
     static let checkInterval: TimeInterval = 15
+    // Timers count awake time only, so a wake nobody reported is still looked at within this.
+    static let longestWait: TimeInterval = 60
     static let staleAfter: TimeInterval = 180
     static let grace: TimeInterval = 30
     // Traffic or the 25 s keepalive re-handshakes within seconds of a wake, so a dead tunnel is found fast.
@@ -32,6 +34,14 @@ struct LivenessPolicy: Equatable {
         guard lastHandshake > 0 else { return .unknown }
         if let graceUntil, now < graceUntil { return .grace }
         return wallNow - TimeInterval(lastHandshake) > Self.staleAfter ? .stale : .healthy
+    }
+
+    // A healthy handshake cannot be stale before it is a second past staleAfter, so the next
+    // look waits for that moment instead of waking the extension every checkInterval.
+    static func wait(after verdict: Verdict, lastHandshake: Int64, wallNow: TimeInterval) -> TimeInterval {
+        guard verdict == .healthy else { return checkInterval }
+        let untilStale = staleAfter + 1 - (wallNow - TimeInterval(lastHandshake))
+        return min(max(untilStale, checkInterval), longestWait)
     }
 }
 

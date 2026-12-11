@@ -52,6 +52,35 @@ final class LivenessPolicyTests: XCTestCase {
         XCTAssertEqual(policy.verdict(lastHandshake: beforeSleep, wallNow: wall + 3_600, now: 40), .stale)
     }
 
+    func testAHealthyTunnelIsNextCheckedWhenItCouldFirstBeStale() {
+        let wait = LivenessPolicy.wait(after: .healthy, lastHandshake: handshake(agedBy: 150), wallNow: wall)
+        XCTAssertEqual(wait, 31)
+        let policy = LivenessPolicy()
+        XCTAssertEqual(policy.verdict(lastHandshake: handshake(agedBy: 150), wallNow: wall + wait, now: 0), .stale)
+    }
+
+    func testTheWaitIsNeverLongerThanAMinuteNorShorterThanATick() {
+        XCTAssertEqual(
+            LivenessPolicy.wait(after: .healthy, lastHandshake: handshake(agedBy: 5), wallNow: wall),
+            LivenessPolicy.longestWait)
+        XCTAssertEqual(
+            LivenessPolicy.wait(after: .healthy, lastHandshake: handshake(agedBy: 175), wallNow: wall),
+            LivenessPolicy.checkInterval)
+        // A clock set back makes the handshake look newer than now.
+        XCTAssertEqual(
+            LivenessPolicy.wait(after: .healthy, lastHandshake: handshake(agedBy: -3_600), wallNow: wall),
+            LivenessPolicy.longestWait)
+    }
+
+    func testOnlyAHealthyVerdictWaitsLonger() {
+        let fresh = handshake(agedBy: 5)
+        for verdict in [LivenessPolicy.Verdict.unknown, .grace, .stale] {
+            XCTAssertEqual(
+                LivenessPolicy.wait(after: verdict, lastHandshake: fresh, wallNow: wall),
+                LivenessPolicy.checkInterval)
+        }
+    }
+
     func testRekeyIsDueOnceTheHandshakeIsTwoMinutesOld() {
         XCTAssertNil(WakeRekey.delay(lastHandshake: 0, wallNow: wall))
         XCTAssertEqual(WakeRekey.delay(lastHandshake: handshake(agedBy: 30), wallNow: wall), 90)
