@@ -231,7 +231,7 @@ jobs:
           GTK_A11Y: atspi
           NO_AT_BRIDGE: '0'
         run: |
-          apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi gir1.2-atspi-2.0 > /dev/null
+          apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi gir1.2-atspi-2.0 xdotool > /dev/null
           cat > /tmp/a11y-run.sh <<'SH'
           set -u
           app="$1"; shift
@@ -256,6 +256,31 @@ jobs:
             fi
             grep -cE "WARNING|CRITICAL" "/tmp/a11y-$name.log" | sed "s/^/   warnings in the app's log: /"
           done
+          # The version's five clicks, made with the pointer as a user makes
+          # them: the page listens on that text (verbose errors, and the logs
+          # under the stage, on or off), and a text is no button, so nothing
+          # sends its clicks unless the shell says so. A preview's click=
+          # goes straight to the presenter and would pass without it.
+          "$app" "--ui-preview=state=CONNECTED&platform=linux" > /tmp/a11y-taps.log 2>&1 &
+          pid=$!
+          sleep 6
+          at=$(python3 scripts/a11y/linux-atspi-survey.py --center-of 'v[0-9].*' || true)
+          wid=$(xdotool search --onlyvisible --name '^PangeaVPN$' | head -1 || true)
+          if [ -z "$at" ] || [ -z "$wid" ]; then
+            echo "::error::the version is not in the tree, or the window is not on screen (at '$at', window '$wid')"; status=1
+          else
+            xdotool mousemove --window "$wid" $at
+            for _ in 1 2 3 4 5; do xdotool click 1; sleep 0.2; done
+            sleep 1
+            python3 scripts/a11y/linux-atspi-survey.py --label taps --tree > /tmp/a11y-taps.txt 2>&1 || true
+            if grep -q "Verbose errors enabled" /tmp/a11y-taps.txt; then
+              echo "   five clicks on the version (at $at) turned verbose errors on"
+            else
+              echo "::error::five clicks on the version (at $at in window $wid) did not turn verbose errors on"; status=1
+              head -80 /tmp/a11y-taps.txt
+            fi
+          fi
+          kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
           exit $status
           SH
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" \
