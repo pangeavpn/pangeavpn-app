@@ -24,6 +24,7 @@ on:
       - 'scripts/verify-macos-package.mjs'
       - 'scripts/lib/**'
       - 'scripts/parity/**'
+      - 'scripts/a11y/macos-ax-survey.swift'
       - '.github/workflows/build-desktop-macos-native.yml'
   pull_request:
     branches: [master]
@@ -38,6 +39,7 @@ on:
       - 'scripts/verify-macos-package.mjs'
       - 'scripts/lib/**'
       - 'scripts/parity/**'
+      - 'scripts/a11y/macos-ax-survey.swift'
       - '.github/workflows/build-desktop-macos-native.yml'
   workflow_dispatch:
     inputs:
