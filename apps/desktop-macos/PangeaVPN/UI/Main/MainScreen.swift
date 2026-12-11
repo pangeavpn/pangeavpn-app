@@ -63,6 +63,7 @@ struct MainScreen: View {
 struct HeaderBar: View {
     let doc: UiDocument
     @Environment(\.look) private var look
+    @Environment(UiSession.self) private var session
 
     var body: some View {
         HStack(spacing: 10) {
@@ -71,10 +72,14 @@ struct HeaderBar: View {
                 // .brand-logo, role="img": the header's first element.
                 .domNamed(doc["appVersion"]?.parent?.findClass("brand-logo"))
             if let v = doc["appVersion"], v.shown {
-                NodeButton(v) { _ in
-                    CSSText(v.textContent, Fonts.bodyNS(10.4), look.p.textMuted.color)
-                }
-                .padding(.leading, 6)
+                // A <span> the page listens on (five clicks: verbose
+                // errors), not a button: text to a screen reader, as it
+                // was in the renderer and is in the other two shells, that
+                // takes clicks all the same.
+                CSSText(v.textContent, Fonts.bodyNS(10.4), look.p.textMuted.color)
+                    .contentShape(Rectangle())
+                    .onTapGesture { session.click(v) }
+                    .padding(.leading, 6)
             }
             Spacer(minLength: 0)
             HStack(spacing: 4) {
