@@ -116,6 +116,9 @@ class PangeaVpnService : VpnService() {
         config.dns.forEach { builder.addDnsServer(it) }
         builder.setMtu(config.mtu)
         builder.setBlocking(false)
+        // A VPN counts as metered unless it says otherwise, which makes every
+        // app treat Wi-Fi as mobile data. False means "as the network beneath".
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         applySplitTunnel(builder)
 
         val pfd = builder.establish() ?: error("VPN permission not granted")
