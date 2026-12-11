@@ -192,7 +192,22 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
 ; Both the installer and the uninstaller need it, so it is emitted once per
 ; side by PANGEA_APP_RUNNING_FUNCTIONS below.
 
+; Three things here differ from electron-builder's script, each a fault in it
+; that the Electron app happened not to meet:
+;
+; - PSModulePath is dropped first. An installer started from a PowerShell 7
+;   prompt inherits its module path, where Windows PowerShell (which this
+;   runs) finds PowerShell 7's modules and cannot load them: it was then
+;   judged unusable, and the fallback below could not close a tray app.
+;   Without the variable Windows PowerShell builds its own path.
+; - A match is counted through @(...). In Windows PowerShell a single
+;   CimInstance has no Count, so exactly one running process read as "not
+;   running". Electron always ran several; the native app is one process,
+;   and an install over it would have gone on without closing it.
+; - The fallback's forced kill passes /F. It never did, so an app that
+;   answers a close by hiding in the tray was never closed.
 !macro IS_POWERSHELL_AVAILABLE
+  System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
   nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"`
   Pop $0
   ${if} $0 == 0
@@ -207,7 +222,7 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
 
 !macro FIND_PROCESS _FILE _RETURN
   ${if} $IsPowerShellAvailable == 0
-    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "if ((Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }"`
+    nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "if (@(Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }"`
     Pop ${_RETURN}
   ${else}
     nsExec::Exec `"$CmdPath" /C tasklist /FI "IMAGENAME eq ${_FILE}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${_FILE}\""`
@@ -230,7 +245,7 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
   ${if} $IsPowerShellAvailable == 0
     nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR', 'CurrentCultureIgnoreCase')} | % { Stop-Process -Id $$_.ProcessId $0 }"`
   ${else}
-    nsExec::Exec `taskkill /IM "${_FILE}" /FI "PID ne $pid"`
+    nsExec::Exec `taskkill $0 /IM "${_FILE}" /FI "PID ne $pid"`
   ${endIf}
   Pop $0
 !macroend
