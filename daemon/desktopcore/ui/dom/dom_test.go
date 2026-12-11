@@ -85,3 +85,46 @@ func TestFlushSendsChangesAndRemovals(t *testing.T) {
 		t.Fatalf("removed %v lacks %d", p.Removed, first.NID)
 	}
 }
+
+// The page sets the same markup and the same children on every status poll.
+// That is not a change: no node is replaced and no patch goes out.
+func TestSettingTheSameChildrenPatchesNothing(t *testing.T) {
+	d, err := Parse(`<html><body><h2 id="h"></h2><p id="m"></p><span id="s"></span></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := d.GetElementByID("h")
+	build := func() []any {
+		strong := d.CreateElement("strong")
+		strong.SetTextContent("apart")
+		return []any{d.CreateTextNode("The world is "), strong, d.CreateTextNode("")}
+	}
+	h.SetChildren(build()...)
+	m := d.GetElementByID("m")
+	m.SetInnerHTML(`The world is <strong>apart</strong>`)
+	d.Flush()
+	first := h.ChildNodes()[0]
+
+	h.SetChildren(build()...)
+	m.SetInnerHTML(`The world is <strong>apart</strong>`)
+	d.GetElementByID("s").SetTextContent("")
+	d.GetElementByID("s").ReplaceChildren()
+	if p := d.Flush(); !p.Empty() {
+		t.Fatalf("the same children made a patch: %+v", p)
+	}
+	if h.ChildNodes()[0] != first {
+		t.Fatal("the same children replaced the nodes")
+	}
+
+	// Different words are a change.
+	m.SetInnerHTML(`The world is <strong>together</strong>`)
+	if p := d.Flush(); p.Empty() {
+		t.Fatal("new markup made no patch")
+	}
+	// A child that script has given a listener is not what markup makes.
+	m.ChildNodes()[1].AddEventListener("click", func(*Event) {})
+	m.SetInnerHTML(`The world is <strong>together</strong>`)
+	if p := d.Flush(); p.Empty() {
+		t.Fatal("markup over a child with a listener made no patch")
+	}
+}

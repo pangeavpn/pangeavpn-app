@@ -150,7 +150,9 @@ func (p *Presenter) setHeadline(state string) {
 	}
 	strong := p.create("strong")
 	strong.SetTextContent(p.t("hero.emphasis." + state))
-	p.heroHeadline.ReplaceChildren(p.doc.CreateTextNode(before), strong, p.doc.CreateTextNode(after))
+	// Every render sets it, once a second while the status is polled: the
+	// same words are not a change (dom.SetChildren).
+	p.heroHeadline.SetChildren(p.doc.CreateTextNode(before), strong, p.doc.CreateTextNode(after))
 }
 
 // inTransition: is the connection moving, either really or as far as the user can see?
