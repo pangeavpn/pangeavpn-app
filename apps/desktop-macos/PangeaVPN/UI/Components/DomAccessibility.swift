@@ -227,41 +227,41 @@ extension UiNode {
 /// hint, dimmed while the node is disabled, selected while its aria state
 /// says it is chosen. Pressing the stand-in is the DOM click. Nothing of
 /// the stand-in is drawn or laid out.
+///
+/// Which stand-in it is, is decided outside the representation, and each
+/// representation is one kind of view. One that chose inside itself (an
+/// if between the switch and the button) had the room its parent offered
+/// for its frame on macOS 26, not the control's: the header's 30px
+/// buttons were 128 and 225px wide to VoiceOver's cursor, past the
+/// window's edge. A node is a checkbox or is not for as long as it lives,
+/// so the choice never changes under a view.
 struct DomControl: ViewModifier {
     let node: UiNode?
     let active: Bool
     let press: () -> Void
 
     func body(content: Content) -> some View {
-        content.accessibilityRepresentation {
-            DomControlStandIn(node: node, active: active, press: press)
-        }
-    }
-}
-
-private struct DomControlStandIn: View {
-    let node: UiNode?
-    let active: Bool
-    let press: () -> Void
-
-    var body: some View {
         let name = node?.accessibleName ?? ""
         let hint = node?.accessibleDescription ?? ""
         if let on = node?.checked, node?.tag == "input" {
-            Toggle(isOn: Binding(get: { on }, set: { _ in press() })) {
-                Text(name)
+            content.accessibilityRepresentation {
+                Toggle(isOn: Binding(get: { on }, set: { _ in press() })) {
+                    Text(name)
+                }
+                .disabled(!active)
+                .accessibilityHint(Text(hint))
             }
-            .disabled(!active)
-            .accessibilityHint(Text(hint))
         } else {
             let chosen = node?.ariaChosen ?? false
             let traits: AccessibilityTraits = chosen ? .isSelected : []
-            Button(action: press) {
-                Text(name)
+            content.accessibilityRepresentation {
+                Button(action: press) {
+                    Text(name)
+                }
+                .disabled(!active)
+                .accessibilityAddTraits(traits)
+                .accessibilityHint(Text(hint))
             }
-            .disabled(!active)
-            .accessibilityAddTraits(traits)
-            .accessibilityHint(Text(hint))
         }
     }
 }
