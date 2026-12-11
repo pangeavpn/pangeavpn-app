@@ -247,6 +247,11 @@ jobs:
             echo "::group::the whole tree"
             head -120 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
+            "$OUT/ax-survey" "$pid" --label "$q" --all --navigation > "$OUT/ax-nav-$name.txt" 2>&1 || true
+            echo "in navigation order: $(tail -1 "$OUT/ax-nav-$name.txt")"
+            echo "::group::the tree in navigation order"
+            head -120 "$OUT/ax-nav-$name.txt"
+            echo "::endgroup::"
             kill $pid 2>/dev/null || true
             wait $pid 2>/dev/null || true
           done
