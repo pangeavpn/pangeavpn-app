@@ -217,6 +217,48 @@ jobs:
             sh scripts/parity/linux-parity.sh "$PWD/apps/desktop-linux/pangeavpn" parity ${INPUT_PREVIEWS:-$DEFAULT_PREVIEWS}
           cat parity/summary.md >> "$GITHUB_STEP_SUMMARY"
 
+      # Everything above runs with GTK_A11Y=none, where the shell's
+      # accessible roles are set but nothing reads them. Here the app runs
+      # on a session bus with the accessibility bus up, and a script reads
+      # its AT-SPI tree as a screen reader would: that the tree is there,
+      # which widgets have no name, and that GTK did not refuse what the
+      # shell set (gtkui/a11y.go).
+      - name: Accessibility tree
+        shell: bash
+        env:
+          GTK_A11Y: atspi
+          NO_AT_BRIDGE: '0'
+        run: |
+          apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi gir1.2-atspi-2.0 > /dev/null
+          cat > /tmp/a11y-run.sh <<'SH'
+          set -u
+          app="$1"; shift
+          status=0
+          for preview in "$@"; do
+            name="${preview%%=*}"; query="${preview#*=}"
+            "$app" "--ui-preview=$query" > "/tmp/a11y-$name.log" 2>&1 &
+            pid=$!
+            sleep 6
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::the app did not stay up with accessibility on ($name)"; status=1
+            fi
+            python3 scripts/a11y/linux-atspi-survey.py --label "$name" || status=1
+            kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+            # What GTK says when a role or a property is refused.
+            if grep -E "accessible-role|already has an accessible role|Gtk-CRITICAL|GLib-GObject-CRITICAL" "/tmp/a11y-$name.log"; then
+              echo "::error::GTK refused something the shell's accessibility set ($name)"; status=1
+            fi
+            grep -cE "WARNING|CRITICAL" "/tmp/a11y-$name.log" | sed "s/^/   warnings in the app's log: /"
+          done
+          exit $status
+          SH
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" \
+            bash /tmp/a11y-run.sh "$PWD/apps/desktop-linux/pangeavpn" \
+              'connected=state=CONNECTED' \
+              'signin=auth=0' \
+              'settings=state=CONNECTED&click=menuBtn,menuSettingsBtn' \
+              'picker=state=CONNECTED&click=serverPickerBtn'
+
       - name: Upload parity images
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
