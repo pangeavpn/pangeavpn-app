@@ -240,7 +240,7 @@ jobs:
             set -e
             cat "$OUT/ax-$name.txt"
             if [ "$status" != 0 ]; then
-              echo "::error::$q: an interactive element has no name, or the tree was not read"
+              echo "::error::$q: an element has no name or nothing to say, a frame runs past the window, or the tree was not read"
               failed=1
             fi
             # The whole tree, with where each element is, kept with the
