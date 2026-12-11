@@ -175,6 +175,11 @@ struct DriftMapView: View {
     @State private var from: DriftLook?
     @State private var to: DriftLook?
     @State private var started = Date.distantPast
+    /// A state transition is running: draw every frame. Otherwise the orbit
+    /// and the sign-in drift move under a pixel in a tenth of a second, and
+    /// drawing them at the display's rate kept an idle window at a tenth of
+    /// a core.
+    @State private var moving = false
 
     private var target: DriftLook {
         let p = look.p
@@ -202,7 +207,7 @@ struct DriftMapView: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(minimumInterval: moving ? nil : 0.1)) { timeline in
             let now = timeline.date
             let current = lookAt(now)
             Canvas { ctx, size in
@@ -218,6 +223,13 @@ struct DriftMapView: View {
             from = to == nil ? old : lookAt(now)
             to = next
             started = now
+            moving = true
+            // The slower of the two transitions takes 1.4s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if started == now {
+                    moving = false
+                }
+            }
         }
     }
 
