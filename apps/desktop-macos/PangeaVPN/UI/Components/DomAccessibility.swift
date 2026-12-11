@@ -266,6 +266,33 @@ struct DomControl: ViewModifier {
     }
 }
 
+// MARK: Out of reach
+
+/// What the page puts out of a screen reader's reach (aria-hidden, a
+/// layer under an aria-modal dialog, the closed menu) is hidden, and what
+/// it does not is left alone: nothing here is ever said to be not hidden.
+///
+/// accessibilityHidden(false) does not leave a view alone. It shows
+/// everything inside the view, whatever a view further in says, so the one
+/// false on the window's outer layer (no modal is open) brought back the
+/// closed menu's items, the map, the click-catchers and every layer under
+/// the settings or the picker. Read from the accessibility tree of the
+/// app and of a probe on macOS 15 and 26
+/// (scripts/a11y/macos-ax-survey.swift).
+struct DomAway: ViewModifier {
+    let away: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.accessibilityHidden(true, isEnabled: away)
+        } else {
+            // macOS 14 can only say nothing with another view tree, which
+            // would lose the view's state each time the flag changed.
+            content.accessibilityHidden(away)
+        }
+    }
+}
+
 // MARK: Groups
 
 /// A part of the page with a role of its own (role="dialog",
@@ -292,6 +319,12 @@ struct DomGroup: ViewModifier {
 }
 
 extension View {
+    /// Out of a screen reader's reach while away, and left as it is
+    /// otherwise: see DomAway. Never accessibilityHidden with a flag.
+    func domAway(_ away: Bool) -> some View {
+        modifier(DomAway(away: away))
+    }
+
     /// A control drawn from a node: see DomControl.
     func domControl(_ node: UiNode?, active: Bool, press: @escaping () -> Void) -> some View {
         modifier(DomControl(node: node, active: active, press: press))
@@ -313,7 +346,7 @@ extension View {
         return accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(name))
             .accessibilityAddTraits(traits)
-            .accessibilityHidden(name.isEmpty || (node?.ariaHidden ?? true))
+            .domAway(name.isEmpty || (node?.ariaHidden ?? true))
     }
 
     /// Text drawn from a node: a heading where the node is one (<h1> to

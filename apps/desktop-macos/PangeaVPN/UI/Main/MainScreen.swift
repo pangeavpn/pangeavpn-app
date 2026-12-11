@@ -648,12 +648,17 @@ struct GhostButton: View {
 /// .hero-message: fixed at left 14px, bottom 12px, max 260px, muted.
 struct HeroMessage: View {
     let doc: UiDocument
+    /// Under an overlay, and so out of a screen reader's reach. Said of
+    /// the text and not of this view, which is the window's size: a lone
+    /// element takes the frame of the view the flag is on.
+    var away = false
     @Environment(\.look) private var look
 
     var body: some View {
         let text = doc["uiMessage"]?.textContent ?? ""
         if !text.isEmpty {
             CSSText(text, Fonts.bodyNS(10.88), look.p.textMuted.color, lines: nil)
+                .domAway(away)
                 .frame(maxWidth: 260, alignment: .leading)
                 .padding(.leading, 14)
                 .padding(.bottom, 12)
