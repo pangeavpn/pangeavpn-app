@@ -673,6 +673,48 @@ jobs:
           fi
           echo "-- the app's log"
           grep -Ev "^.{20,30} (fonts|ink|frame): " "$log" | tail -40 || true
+
+          # The start a login makes: hidden, the app is up in the menu bar
+          # with no window on screen, and opening it again brings one up.
+          windows() { "$OUT/ax-survey" "$1" --label w 2>/dev/null | sed -n 's/^== w: \([0-9]*\) window(s).*/\1/p' | head -1 || true; }
+          "$APP/Contents/MacOS/PangeaVPN" --hidden > "$OUT/real-hidden.log" 2>&1 &
+          hidden=$!
+          for i in $(seq 1 30); do
+            sleep 1
+            grep -q "ui: screen sign-in" "$OUT/real-hidden.log" && break
+          done
+          sleep 3
+          if ! kill -0 $hidden 2>/dev/null; then
+            echo "::error::the app exited on a hidden start"; fail=1
+          else
+            count="$(windows $hidden)"
+            if [ "$count" = "0" ]; then
+              echo "a hidden start is running with no window on screen"
+            else
+              echo "::error::a hidden start has ${count:-an unread number of} window(s) on screen"; fail=1
+            fi
+            "$APP/Contents/MacOS/PangeaVPN" > "$OUT/real-reopen.log" 2>&1 &
+            reopen=$!
+            shown=""
+            for i in $(seq 1 20); do
+              sleep 1
+              if [ "$(windows $hidden)" = "1" ]; then shown=1; break; fi
+            done
+            if [ -n "$shown" ]; then
+              echo "opening it again brought its window up"
+            else
+              echo "::error::opening the app again did not bring the hidden app's window up in 20 s"; fail=1
+            fi
+            kill $reopen 2>/dev/null || true
+            kill $hidden 2>/dev/null || true
+            for i in $(seq 1 20); do
+              kill -0 $hidden 2>/dev/null || break
+              sleep 1
+            done
+            kill -9 $hidden 2>/dev/null || true
+          fi
+          echo "-- the hidden app's log"
+          grep -Ev "^.{20,30} (fonts|ink|frame): " "$OUT/real-hidden.log" | tail -20 || true
           [ -z "$fail" ]
 
       - name: Summary
