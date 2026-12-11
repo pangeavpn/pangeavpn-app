@@ -433,7 +433,7 @@ jobs:
       - name: The installed app, started for real, finds the daemon
         shell: bash
         run: |
-          sudo apt-get install -y --no-install-recommends dbus-daemon at-spi2-core python3-pyatspi gir1.2-atspi-2.0 > /dev/null
+          sudo apt-get install -y --no-install-recommends dbus-daemon at-spi2-core python3-pyatspi gir1.2-atspi-2.0 xdotool > /dev/null
           cat > "$RUNNER_TEMP/real.sh" <<'SH'
           set -u
           /opt/PangeaVPN/pangeavpn > "$RUNNER_TEMP/real.log" 2>&1 &
@@ -454,6 +454,42 @@ jobs:
           cat "$RUNNER_TEMP/real-tree.txt"
           kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
           echo "-- the app's log"; tail -n 30 "$RUNNER_TEMP/real.log"
+
+          # The start a login makes: with --hidden the app is up and its
+          # window is not mapped, and starting it again, as its launcher
+          # does, brings the window up and exits.
+          visible() { xdotool search --onlyvisible --name '^PangeaVPN$' 2>/dev/null | head -n 1; }
+          /opt/PangeaVPN/pangeavpn --hidden > "$RUNNER_TEMP/hidden.log" 2>&1 &
+          pid=$!
+          sleep 8
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::the app exited on a hidden start"; status=1
+          elif [ -n "$(visible)" ]; then
+            echo "::error::a hidden start showed its window"; status=1
+          else
+            echo "a hidden start is running and shows no window"
+          fi
+          /opt/PangeaVPN/pangeavpn > "$RUNNER_TEMP/second.log" 2>&1 &
+          second=$!
+          shown=""
+          for i in $(seq 1 20); do
+            sleep 1
+            if [ -n "$(visible)" ]; then shown=1; break; fi
+          done
+          if [ -n "$shown" ]; then
+            echo "a second start brought the window up"
+          else
+            echo "::error::a second start did not bring the hidden app's window up in 20 s"; status=1
+          fi
+          for i in $(seq 1 10); do
+            kill -0 "$second" 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 "$second" 2>/dev/null; then
+            echo "::error::the second start did not hand over and exit"; kill "$second"; status=1
+          fi
+          kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+          echo "-- the hidden app's log"; tail -n 15 "$RUNNER_TEMP/hidden.log"
           exit $status
           SH
           sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' env GTK_A11Y=atspi NO_AT_BRIDGE=0 RUNNER_TEMP='$RUNNER_TEMP' bash '$RUNNER_TEMP/real.sh'"
