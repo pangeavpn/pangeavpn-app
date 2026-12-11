@@ -2,6 +2,7 @@ package org.pangeavpn.core
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -40,9 +41,14 @@ class NetworkMonitor(context: Context) {
 
             override fun onAvailable(network: Network) = publish()
             override fun onLost(network: Network) = publish()
-            override fun onCapabilitiesChanged(
+
+            // The fingerprint is interfaces and their addresses, which only this
+            // reports. Capability changes are not watched: they fire on every
+            // signal-strength step and cannot move the key, since a network
+            // gaining or losing what the request asks for is available or lost.
+            override fun onLinkPropertiesChanged(
                 network: Network,
-                capabilities: NetworkCapabilities,
+                properties: LinkProperties,
             ) = publish()
         }
 
