@@ -924,8 +924,48 @@ function Test-InstalledApp {
   Stop-ProcessesUnder $script:InstallDir
 }
 
+# The native app, left running as a user's is: a preview window, which needs
+# no daemon and no account and stays up until it is closed. One process,
+# where the Electron app was several.
+function Start-NativeApp([string]$For) {
+  $dir = $script:InstallDir
+  $null = Start-Detached (Join-Path $dir 'PangeaVPN.exe') @('--preview=state=connected')
+  $null = Wait-Until { @(Get-ProcessesUnder $dir).Count -gt 0 } 30
+  Start-Sleep -Seconds 5
+  $running = @(Get-ProcessesUnder $dir)
+  Write-Host "running from ${dir}: $(Format-Processes $running)"
+  Assert-That ($running.Count -ge 1) "the native app is running, for $For to close"
+  return $running.Count
+}
+
+# An update, or a second run of the installer, installs over the native app
+# while it runs. The installer's check for a running app counted processes
+# in a way that missed exactly one, which is what the native app is.
+function Update-RunningApp {
+  if ($NoRunningApp) { return }
+  $dir = $script:InstallDir
+  Write-Step "Install $(Split-Path -Leaf $Installer) again, over the running native app"
+  $count = Start-NativeApp 'the installer'
+  Write-Host "`"$Installer`" /S"
+  $code = Wait-Exit (Start-Detached $Installer @('/S')) $Timeout.Upgrade 'the native installer'
+  Assert-That ($code -eq 0) 'the native installer exits with 0 over the running app' "$code (2: its script aborted, as when the app cannot be closed)"
+  $running = @(Get-ProcessesUnder $dir)
+  Assert-That ($running.Count -eq 0) "no process runs from $dir (it closed the app's $count and started none)" (Format-Processes $running)
+  Assert-MatchesStaged $dir
+  $entries = @(Get-UninstallEntries)
+  Assert-That ($entries.Count -eq 1) 'still one PangeaVPN entry in Apps & features' (Format-Entries $entries)
+  $up = Wait-Until { (Get-DaemonService).State -eq $ServiceRunning } $Timeout.ServiceRunning
+  Assert-That $up "the $ServiceName service is RUNNING again within $($Timeout.ServiceRunning) s" "state $((Get-DaemonService).State)"
+  Assert-Markers 'the second install'
+  Complete-Phase 'The install over the running native app'
+}
+
 function Uninstall-Native {
   $dir = $script:InstallDir
+  if (-not $NoRunningApp) {
+    Write-Step 'Start the native app, for the uninstall to close'
+    $null = Start-NativeApp 'the uninstaller'
+  }
   Write-Step 'Uninstall silently'
   $uninstall = Get-RegistryValues $UninstallKey
   $command = if ($null -ne $uninstall) { [string]$uninstall['QuietUninstallString'] } else { '' }
@@ -977,9 +1017,10 @@ try {
   Start-ElectronApp
   Install-Native
   Test-InstalledApp
+  Update-RunningApp
   Uninstall-Native
   Write-Host ''
-  Write-Host "PASS: Electron $BaselineVersion upgraded in place to $Version, started and uninstalled ($($script:Warnings.Count) warning(s))"
+  Write-Host "PASS: Electron $BaselineVersion upgraded in place to $Version, started, installed over itself while running and uninstalled ($($script:Warnings.Count) warning(s))"
 } catch {
   $exitCode = 1
   Write-Host ''
