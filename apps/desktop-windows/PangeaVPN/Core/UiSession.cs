@@ -35,6 +35,7 @@ public sealed class UiSession : IDisposable
     private readonly object gate = new();
     private readonly AutoResetEvent patched = new(false);
     private bool direct;
+    private int stopped;
 
     public UiDocument Document { get; } = new();
 
@@ -113,8 +114,22 @@ public sealed class UiSession : IDisposable
     {
         // Input is applied on the presenter's loop and answered by a patch,
         // so nothing waits for it here.
+        // After Dispose there is no presenter to take it: a view that is
+        // closing still reports a blur or a resize on its way out.
+        if (Volatile.Read(ref stopped) != 0)
+        {
+            return;
+        }
         _ = core.CallAsync("ui.event", ev).ContinueWith(
-            t => UiLog.Write($"ui.event failed: {t.Exception?.GetBaseException().Message}"),
+            t =>
+            {
+                // One sent just before Dispose finds no presenter either.
+                var message = t.Exception?.GetBaseException().Message;
+                if (Volatile.Read(ref stopped) == 0)
+                {
+                    UiLog.Write($"ui.event failed: {message}");
+                }
+            },
             TaskContinuationOptions.OnlyOnFaulted);
     }
 
@@ -167,6 +182,7 @@ public sealed class UiSession : IDisposable
 
     public void Dispose()
     {
+        Volatile.Write(ref stopped, 1);
         core.EventReceived -= OnCoreEvent;
         try
         {
