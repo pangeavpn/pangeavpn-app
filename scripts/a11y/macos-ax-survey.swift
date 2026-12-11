@@ -106,7 +106,12 @@ func axFrame(_ element: AXUIElement) -> String {
     guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else {
         return ""
     }
-    return "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
+    // An element that is nowhere has a null rectangle, whose origin is
+    // infinite: Int() of that traps.
+    func whole(_ number: CGFloat) -> String {
+        number.isFinite && abs(number) < 1e9 ? String(Int(number.rounded())) : "?"
+    }
+    return "\(whole(rect.origin.x)),\(whole(rect.origin.y)) \(whole(rect.size.width))x\(whole(rect.size.height))"
 }
 
 func oneLine(_ text: String) -> String {
