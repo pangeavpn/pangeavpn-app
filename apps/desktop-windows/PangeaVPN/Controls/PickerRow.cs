@@ -172,7 +172,7 @@ internal static class PickerRow
         // The fill is a percentage of the bar, from its start (the right under RTL).
         track.Child = new Border
         {
-            Width = 42 * load.Pct / 100.0,
+            Width = 42.0 * load.Pct / 100,
             CornerRadius = new CornerRadius(3),
             HorizontalAlignment = HorizontalAlignment.Left,
         }.ThemeBrush(Border.BackgroundProperty, load.Level switch { "high" => "Danger", "mid" => "Warning", _ => "Success" });

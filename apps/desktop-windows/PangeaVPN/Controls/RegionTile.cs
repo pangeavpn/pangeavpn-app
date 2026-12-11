@@ -229,7 +229,7 @@ public sealed class RegionTile : Button
         }.WithThemeBackground("Border");
         var fill = new Border
         {
-            Width = 34 * load.Pct / 100.0,
+            Width = 34.0 * load.Pct / 100,
             CornerRadius = new CornerRadius(3),
             HorizontalAlignment = HorizontalAlignment.Left,
         }.WithThemeBackground(load.Level switch { "high" => "Danger", "mid" => "Warning", _ => "Success" });

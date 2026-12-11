@@ -140,7 +140,7 @@ public sealed class ModalBackdrop : Grid
             wl--;
         }
         var wu = wl + 2;
-        var m = (int)Math.Round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+        var m = (int)Math.Round((12 * sigma * sigma - (double)n * wl * wl - 4.0 * n * wl - 3.0 * n) / (-4.0 * wl - 4));
         var tmp = new float[buf.Length];
         for (var i = 0; i < n; i++)
         {
@@ -152,7 +152,7 @@ public sealed class ModalBackdrop : Grid
 
     private static void BoxH(float[] src, float[] dst, int w, int h, int r)
     {
-        var inv = 1f / (2 * r + 1);
+        var inv = 1f / (2f * r + 1f);
         for (var y = 0; y < h; y++)
         {
             var row = y * w;
@@ -174,7 +174,7 @@ public sealed class ModalBackdrop : Grid
 
     private static void BoxV(float[] src, float[] dst, int w, int h, int r)
     {
-        var inv = 1f / (2 * r + 1);
+        var inv = 1f / (2f * r + 1f);
         for (var x = 0; x < w; x++)
         {
             for (var c = 0; c < 4; c++)
