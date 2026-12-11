@@ -96,6 +96,10 @@ struct CSSText: View {
                     .offset(y: above + font.ascender.rounded() + underlineOffset)
             }
         }
+        // A text with nothing in it (a status line not yet written) is
+        // room on the page, and nothing to stop at: the sign-in screen had
+        // an empty text under its button, the main screen another.
+        .domAway(text.allSatisfy { $0.isWhitespace })
     }
 }
 
