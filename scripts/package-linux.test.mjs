@@ -17,10 +17,17 @@ import {
   debVersion,
   desktopEntry,
   mergeDepends,
+  pacmanInstall,
+  pacmanVersion,
   parseShlibs,
+  pkgbuild,
   postinst,
   postrm,
   prerm,
+  rpmFileName,
+  rpmSpec,
+  serviceSetup,
+  serviceTeardown,
   validVersion
 } from "./package-linux.mjs";
 
@@ -168,4 +175,64 @@ test("a pre-release is older than its release to dpkg", () => {
   for (const v of ["0.8.3-rc.5", "0.8.3", "1.0.0-beta.1"]) {
     assert.ok(validVersion(debVersion(v)), v);
   }
+});
+
+test("every package sets the daemon up and takes it down with the same steps", () => {
+  const setup = serviceSetup();
+  const teardown = serviceTeardown();
+  assert.match(setup, /systemctl enable 'pangea-killswitch-boot\.service' 'pangea-daemon\.service'/);
+  assert.match(teardown, /--clear-killswitch/);
+  for (const text of [postinst(), rpmSpec({ version: "0.8.3", stage: "/stage" }), pacmanInstall()]) {
+    assert.ok(text.includes(setup));
+  }
+  for (const text of [prerm(), rpmSpec({ version: "0.8.3", stage: "/stage" }), pacmanInstall()]) {
+    assert.ok(text.includes(teardown));
+  }
+});
+
+test("the .rpm packs the staged tree, requires the toolkit by either distribution's name", () => {
+  const spec = rpmSpec({ version: "0.8.3-rc.5", stage: "/stage" });
+  assert.match(spec, /^Name: pangeavpn$/m);
+  // rpm orders a tilde as dpkg does.
+  assert.match(spec, /^Version: 0\.8\.3~rc\.5$/m);
+  assert.match(spec, /^Requires: \(gtk4 >= 4\.22 or libgtk-4-1 >= 4\.22\)$/m);
+  assert.match(spec, /^Requires: \(libadwaita >= 1\.9 or libadwaita-1-0 >= 1\.9\)$/m);
+  assert.match(spec, /^cp -a '\/stage'\/\. %\{buildroot\}\/$/m);
+  for (const file of ["/opt/PangeaVPN", "/usr/bin/pangeavpn", "/usr/lib/systemd/system/pangea-daemon.service", "/usr/lib/systemd/system/pangea-killswitch-boot.service"]) {
+    assert.ok(spec.split("\n").includes(file), file);
+  }
+  // The daemon is taken down on a real removal only: an upgrade runs the
+  // old package's %preun with 1.
+  const preun = spec.slice(spec.indexOf("%preun\n"), spec.indexOf("%postun\n"));
+  assert.match(preun, /^if \[ "\$1" = 0 \]; then$/m);
+  // Nothing is compiled or stripped, and no percent sign of a script is
+  // read as a macro.
+  assert.match(spec, /^%global debug_package %\{nil\}$/m);
+  const scripts = spec.slice(spec.indexOf("%post\n")).replace(/^%(post|preun|postun)$/gm, "");
+  assert.ok(!scripts.includes("%"));
+  assert.equal(rpmFileName("0.8.3", "amd64"), "PangeaVPN-0.8.3.x86_64.rpm");
+  assert.equal(rpmFileName("0.8.3", "arm64"), "PangeaVPN-0.8.3.aarch64.rpm");
+});
+
+test("the PKGBUILD takes the release's .deb apart, for the architectures it is given", () => {
+  const both = pkgbuild({ version: "0.8.3-rc.5", debs: { amd64: { sha256: "a".repeat(64) }, arm64: { sha256: "b".repeat(64) } } });
+  assert.match(both, /^pkgname=pangeavpn-bin$/m);
+  assert.match(both, /^pkgver=0\.8\.3rc\.5$/m);
+  assert.match(both, /^arch=\('x86_64' 'aarch64'\)$/m);
+  assert.match(both, /^provides=\('pangeavpn'\)$/m);
+  assert.match(both, /^install=pangeavpn\.install$/m);
+  assert.ok(both.includes('source_x86_64=("PangeaVPN_0.8.3-rc.5_amd64.deb::https://github.com/pangeavpn/pangeavpn-app/releases/download/v0.8.3-rc.5/PangeaVPN_0.8.3-rc.5_amd64.deb")'));
+  assert.ok(both.includes(`sha256sums_aarch64=('${"b".repeat(64)}')`));
+  assert.match(both, /'gtk4>=4\.22' 'libadwaita>=1\.9'/);
+  const one = pkgbuild({ version: "0.8.3", debs: { amd64: { sha256: "a".repeat(64) } } });
+  assert.match(one, /^arch=\('x86_64'\)$/m);
+  assert.ok(!one.includes("aarch64"));
+  const install = pacmanInstall();
+  for (const fn of ["post_install()", "post_upgrade()", "pre_remove()", "post_remove()"]) assert.ok(install.includes(fn), fn);
+});
+
+test("a pre-release is older than its release to pacman", () => {
+  // pacman allows no hyphen, and reads "3rc" as before "3".
+  assert.equal(pacmanVersion("0.8.3-rc.5"), "0.8.3rc.5");
+  assert.equal(pacmanVersion("0.8.3"), "0.8.3");
 });
