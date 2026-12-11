@@ -147,13 +147,17 @@ Installers:
   dev machine (ARM64).
 - **macOS:** the pkg without electron-builder (`npm run package:macos`, see
   [Packaging](#packaging)). The release workflow builds it; CI installs an
-  ad-hoc build over Electron 0.8.2 and launches it. The Developer ID and
-  notarization path has not run yet.
+  ad-hoc build over Electron 0.8.2 and launches it. The Developer ID path
+  runs when the release workflow is dispatched by hand (`publish_release`
+  off publishes nothing): both pkgs were signed, notarized ("Accepted"),
+  stapled and accepted by `spctl` as "Notarized Developer ID", and passed
+  the verify script, which holds them to the checks the daemon's updater
+  makes before it installs one. Pull request builds never sign.
 - **Linux:** `scripts/package-linux.mjs` (.deb and AppImage), built and
   installed in CI. The release workflow's `build-linux` job builds both for
   amd64 and arm64 with the release version and keeps them as workflow
-  artifacts; releases do not carry them, as before. That job has not run
-  yet (its arm64 leg uses a GitHub arm runner with the same container).
+  artifacts; releases do not carry them, as before. Both legs have run
+  (the arm64 one on a GitHub arm runner with the same container).
   `scripts/install-linux.sh` builds and installs the GTK app in place of
   the Electron AppImage; it has not been run on a Linux machine yet.
 
@@ -161,6 +165,29 @@ Linux's logic is in GTK-free packages tested on any OS; the GTK code is only
 type-checked off Linux (`go run ./tools/cgocheck ./...`) and is built,
 smoke-run and compared by its workflow. `internal/flow` restates each
 class's layout and `internal/stylesheet/*.css` its look.
+
+### When something goes wrong
+
+What a diagnostics report carries beyond what the Electron app's did, all
+redacted like the rest:
+
+- **`core-crash.log`**: the Go runtime's own account of a crash in the
+  core (a fatal error, an unrecovered panic, a fault in cgo), which
+  otherwise went to a stderr nobody has. A panic the UI loop recovered is
+  in the app log with its stack. At startup the app log says when the last
+  run ended in a crash.
+- **`ui.log`**: what each shell logs of itself (startup, what it could not
+  draw, an exception it lived through), at `<user state>/logs/ui.log` on
+  all three, kept within a megabyte.
+
+On Windows an exception nothing caught is logged and the window stays up
+(five within ten seconds still end the app), and a main process that does
+not start leaves a window rather than an unseen process holding the
+instance lock.
+
+The x64 Windows build runs on Windows on Arm, under emulation, with the Go
+runtime's asynchronous preemption off (`NativeMethods.Start`): with it on,
+the emulator ends the process while the core loads (golang/go#60996).
 
 ### Electron: what is removed and what is left
 
@@ -271,8 +298,10 @@ that the installed app runs `--host-selftest`.
 - macOS minimum goes from 12 to 14 so the iOS app's `@Observable` stores
   can be shared. The native pkg's Distribution allows macOS 14 and later
   (the app's `LSMinimumSystemVersion`), so on macOS 12 and 13 Installer
-  refuses it: a user there who updates in-app gets a failed install and
-  stays on the Electron app, and the updater offers the same release again.
+  refuses it, and the pkg's preinstall refuses as well, before it stops or
+  replaces anything: a user there who updates in-app gets a failed install
+  and stays on a working Electron app, and the updater offers the same
+  release again.
   Either keep 12 (drop `@Observable` on the Mac), or have the hub stop
   offering native releases to macOS 12/13 before the first one ships.
 - What is left of Electron: its build and packaging path is gone, and
