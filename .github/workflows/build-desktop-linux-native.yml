@@ -25,6 +25,8 @@ on:
       - 'scripts/parity/**'
       - 'scripts/a11y/linux-atspi-survey.py'
       - 'scripts/package-linux*'
+      - 'scripts/ci/linux-package-on.sh'
+      - 'scripts/ci/arch-package.sh'
       - 'scripts/install-linux.sh'
       - 'scripts/lib/pinned-download.mjs'
       - 'scripts/build-daemon.mjs'
@@ -40,6 +42,8 @@ on:
       - 'scripts/parity/**'
       - 'scripts/a11y/linux-atspi-survey.py'
       - 'scripts/package-linux*'
+      - 'scripts/ci/linux-package-on.sh'
+      - 'scripts/ci/arch-package.sh'
       - 'scripts/install-linux.sh'
       - 'scripts/lib/pinned-download.mjs'
       - 'scripts/build-daemon.mjs'
@@ -93,7 +97,7 @@ jobs:
             libgtk-4-dev libadwaita-1-dev libgirepository1.0-dev pkg-config \
             xvfb xauth xdotool x11-utils imagemagick dbus dbus-x11 \
             fonts-dejavu-core fonts-liberation fontconfig python3 python3-pil \
-            dpkg-dev file desktop-file-utils
+            dpkg-dev rpm file desktop-file-utils
           curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           apt-get install -y /tmp/chrome.deb
           # The container runs as root, where Chrome needs --no-sandbox.
@@ -342,19 +346,28 @@ jobs:
           path: apps/desktop-linux/pangeavpn
 
       # Packaging: the .deb and AppImage electron-builder made, now around
-      # the GTK binary (scripts/package-linux.mjs). It runs whether or not
-      # parity passed, once the binary built.
+      # the GTK binary, and the .rpm (scripts/package-linux.mjs). It runs
+      # whether or not parity passed, once the binary built.
       - name: Build the daemon
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/build-daemon.mjs
 
-      - name: Package the deb and AppImage
+      - name: Package the deb, rpm and AppImage
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           node --test scripts/package-linux.test.mjs
           node scripts/package-linux.mjs --app apps/desktop-linux/pangeavpn --daemon daemon/bin/daemon \
             --version "0.0.0-ci.${GITHUB_RUN_NUMBER}" --arch amd64 --out dist/linux
           ls -la dist/linux
+          # What the .rpm says of itself: its fields, what it requires (the
+          # toolkit by name, the binaries' libraries by rpmbuild) and its
+          # scripts. It is installed on Fedora, openSUSE and Arch below.
+          rpm=$(ls dist/linux/*.rpm)
+          rpm -qip "$rpm"
+          rpm -qp --requires "$rpm"
+          rpm -qlp "$rpm"
+          rpm -qp --requires "$rpm" | grep -F 'libgtk-4.so.1'
+          rpm -qp --requires "$rpm" | grep -F 'gtk4 >= 4.22'
 
       - name: Check the deb
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -395,13 +408,14 @@ jobs:
           ls -la squashfs-root squashfs-root/resources/daemon squashfs-root/resources/build
           test -x squashfs-root/AppRun && test -x squashfs-root/pangeavpn
 
-      - name: Upload the deb and AppImage
+      - name: Upload the deb, rpm and AppImage
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pangeavpn-linux-gtk-packages-amd64
           path: |
             dist/linux/*.deb
+            dist/linux/*.rpm
             dist/linux/*.AppImage
           if-no-files-found: error
 
@@ -489,6 +503,48 @@ jobs:
       - name: The daemon's log, if anything failed
         if: failure()
         run: sudo journalctl -u pangea-daemon -u pangea-killswitch-boot --no-pager -n 80 || true
+
+  # The other package managers, each on its own distribution in a container
+  # that runs systemd (scripts/ci/linux-package-on.sh): the .rpm through dnf
+  # on Fedora 44 and zypper on openSUSE Tumbleweed, and on Arch the package
+  # makepkg builds from the PKGBUILD the AUR is given, through pacman. The
+  # same checks as the .deb's above, and the app, which is built on Ubuntu,
+  # has to start on each one's GTK.
+  other-distributions:
+    name: The package on ${{ matrix.distro }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [fedora, opensuse, arch]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pangeavpn-linux-gtk-packages-amd64
+          path: dist
+
+      - name: Build the Arch package from the deb
+        if: matrix.distro == 'arch'
+        run: |
+          deb=$(ls dist/*_amd64.deb)
+          version=$(basename "$deb" | sed -E 's/^PangeaVPN_(.*)_amd64\.deb$/\1/')
+          node scripts/package-linux.mjs --pkgbuild dist/aur --version "$version" --deb "$deb"
+          cat dist/aur/PKGBUILD
+          scripts/ci/arch-package.sh dist/aur "$deb" dist/arch
+
+      - name: Install it, start it, remove it
+        run: |
+          case "${{ matrix.distro }}" in
+            arch) package=$(ls dist/arch/*.pkg.tar.zst) ;;
+            *) package=$(ls dist/*.rpm) ;;
+          esac
+          scripts/ci/linux-package-on.sh "${{ matrix.distro }}" "$package"
 
   # scripts/install-linux.sh is how a Linux user installs PangeaVPN from a
   # checkout: it builds the app and the daemon and installs them with the
