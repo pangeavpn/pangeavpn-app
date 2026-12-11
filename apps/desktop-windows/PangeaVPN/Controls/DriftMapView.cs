@@ -25,8 +25,6 @@ public sealed class DriftMapView : UserControl
     private readonly Canvas canvas = new() { Width = 800, Height = 800 };
     private readonly SolidColorBrush ink = new();
     private readonly List<(CompositeTransform Transform, double DX, double DY, double DR)> plates = [];
-    private readonly Storyboard orbitSpin = new() { RepeatBehavior = RepeatBehavior.Forever };
-    private Storyboard? loginDrift;
     private string state = "";
     private bool offline;
     private bool built;
@@ -82,10 +80,8 @@ public sealed class DriftMapView : UserControl
         var spin = new RotateTransform { CenterX = D(o, "cx"), CenterY = D(o, "cy") };
         orbit.RenderTransform = spin;
         canvas.Children.Add(orbit);
-        var turn = new DoubleAnimation { From = 0, To = 360, Duration = TimeSpan.FromMilliseconds(style.GetProperty("orbitPeriodMs").GetInt32()), EnableDependentAnimation = true };
-        Storyboard.SetTarget(turn, spin);
-        Storyboard.SetTargetProperty(turn, "Angle");
-        orbitSpin.Children.Add(turn);
+        var period = style.GetProperty("orbitPeriodMs").GetDouble();
+        Motion.Forever(this, ms => spin.Angle = 360 * (ms % period) / period);
 
         foreach (var f in m.GetProperty("fragments").EnumerateArray())
         {
@@ -136,7 +132,6 @@ public sealed class DriftMapView : UserControl
         rose.Children.Add(new Path { Data = new EllipseGeometry { Center = new Point(D(rdot, "cx"), D(rdot, "cy")), RadiusX = D(rdot, "r"), RadiusY = D(rdot, "r") }, Fill = ink });
         canvas.Children.Add(rose);
 
-        orbitSpin.Begin();
         if (LoginMode)
         {
             StartLoginDrift();
@@ -252,15 +247,17 @@ public sealed class DriftMapView : UserControl
     // infinite alternate, between 0.55 and 0.08 of each plate's drift.
     private void StartLoginDrift()
     {
-        var ease = new KeySpline { ControlPoint1 = new Point(0.45, 0), ControlPoint2 = new Point(0.55, 1) };
-        loginDrift = new Storyboard { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
-        foreach (var (t, dx, dy, dr) in plates)
+        Motion.Forever(this, ms =>
         {
-            loginDrift.Children.Add(Spline(t, "TranslateX", dx * 0.55, dx * 0.08, 9000, ease));
-            loginDrift.Children.Add(Spline(t, "TranslateY", dy * 0.55, dy * 0.08, 9000, ease));
-            loginDrift.Children.Add(Spline(t, "Rotation", dr * 0.55, dr * 0.08, 9000, ease));
-        }
-        loginDrift.Begin();
+            var t = ms % 18000 / 9000;
+            var k = 0.55 + (0.08 - 0.55) * Motion.Bezier(0.45, 0, 0.55, 1, t <= 1 ? t : 2 - t);
+            foreach (var (plate, dx, dy, dr) in plates)
+            {
+                plate.TranslateX = dx * k;
+                plate.TranslateY = dy * k;
+                plate.Rotation = dr * k;
+            }
+        });
     }
 
     private Storyboard? colorStory;

@@ -119,7 +119,20 @@ internal sealed partial class PresenterShell : IDisposable
                 session.WindowFocus();
             }
         };
-        window.VisibilityChanged += (_, e) => session.Visibility(!e.Visible);
+        window.VisibilityChanged += (_, e) =>
+        {
+            Motion.SetWindowMinimized(!e.Visible);
+            session.Visibility(!e.Visible);
+            Catch();
+        };
+        window.AppWindow.Changed += (sender, e) =>
+        {
+            if (e.DidVisibilityChange)
+            {
+                Motion.SetWindowHidden(!sender.IsVisible);
+                Catch();
+            }
+        };
         OnChanged(new UiChange([], [], []));
         if (clicks.Count > 0)
         {
@@ -168,16 +181,40 @@ internal sealed partial class PresenterShell : IDisposable
 
     private static string NameOf(string id) => char.ToUpperInvariant(id[0]) + id[1..];
 
+    // The page changed while the window was out of sight, and was not drawn.
+    private bool stale;
+
+    // Back in sight: draw what was skipped.
+    private void Catch()
+    {
+        if (stale && Motion.WindowShowing)
+        {
+            OnChanged(new UiChange([], [], []));
+        }
+    }
+
     private void OnChanged(UiChange change)
     {
         if (window is null)
         {
             return;
         }
+        // Each change redraws the views from the whole page, and a connected
+        // app's page changes every second (its timer). Hidden in the tray or
+        // minimized, which is where the app spends its life, that was a
+        // twentieth of a core spent drawing for nobody. The page is drawn
+        // once when the window is next shown. A change that asks the shell
+        // to do something is still drawn and carried out as it comes, and a
+        // screen reader is still told what a live region says.
+        var draw = Motion.WindowShowing || change.Requests.Count > 0;
+        stale = !draw;
         syncing = true;
         try
         {
-            Sync();
+            if (draw)
+            {
+                Sync();
+            }
             foreach (var a in live.Update(session.Document))
             {
                 Controls.AriaView.Announce(window.Content, a);
