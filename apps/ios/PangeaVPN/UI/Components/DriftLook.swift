@@ -51,6 +51,16 @@ struct DriftLook: Equatable {
     }
 }
 
+// The orbit turns four degrees a second, under a point a frame at this rate,
+// so only a tween between states is worth drawing on every display frame.
+enum DriftCadence {
+    static let orbitInterval = 1.0 / 30
+
+    static func minimumInterval(settling: Bool) -> Double? {
+        settling ? nil : orbitInterval
+    }
+}
+
 struct DriftTween {
     static let spreadDuration = 1.4
     static let tintDuration = 0.7
@@ -58,6 +68,11 @@ struct DriftTween {
     let from: DriftLook
     let to: DriftLook
     let start: Date
+
+    // Seconds until both the spread and the tint have landed; zero once they have.
+    func remaining(at date: Date) -> TimeInterval {
+        min(max(Self.spreadDuration - date.timeIntervalSince(start), 0), Self.spreadDuration)
+    }
 
     func look(at date: Date, animated: Bool = true) -> DriftLook {
         guard animated else { return to }
