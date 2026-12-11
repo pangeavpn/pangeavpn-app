@@ -9,14 +9,8 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.gitattributes'
-  pull_request:
-    branches: [ "master", "android" ]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - 'LICENSE'
-      - '.gitignore'
-      - '.gitattributes'
+  # Not on a pull request: eight analyses a push, one of them nine minutes
+  # on a macOS runner. What is merged is analysed on master, before any tag.
   schedule:
     # Weekly drift check, catches new CodeQL rules against unchanged code.
     - cron: '33 18 * * 0'
