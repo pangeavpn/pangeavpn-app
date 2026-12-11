@@ -85,7 +85,7 @@
                                     BorderThickness="1" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <c:VectorIcon x:Name="HeroPqIcon" Icon="postQuantum" Width="13" Height="13" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="HeroPqLabel" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
+                                    <TextBlock x:Name="HeroPqLabel" AutomationProperties.AccessibilityView="Raw" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
                                                CharacterSpacing="100" Margin="0,0,0.99,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
