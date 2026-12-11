@@ -191,28 +191,29 @@ func walk(_ element: AXUIElement, _ depth: Int) {
             // speaks as on or off; text is read out as it is.
             line += rawValue is NSNumber ? "  value \(value)" : "  value '\(oneLine(value))'"
         }
-        // The states VoiceOver speaks after the name.
+        // The states VoiceOver speaks after the name. A 0 counts only
+        // from an element that lists the attribute: the link inside a
+        // text answers 0 to anything it is asked, and would be collapsed,
+        // disabled and not hidden. (A 1 for AXSelected is taken as it
+        // comes: SwiftUI's elements answer it without listing it.)
+        var names: CFArray?
+        let listed = AXUIElementCopyAttributeNames(element, &names) == .success ? (names as? [String] ?? []) : []
         if axText(element, "AXSelected") == "1" {
             line += "  selected"
         }
-        let expanded = axText(element, "AXExpanded")
-        if !expanded.isEmpty {
-            line += expanded == "1" ? "  expanded" : "  collapsed"
+        if listed.contains("AXExpanded") {
+            line += axText(element, "AXExpanded") == "1" ? "  expanded" : "  collapsed"
         }
-        if axText(element, "AXEnabled") == "0" {
+        if listed.contains("AXEnabled"), axText(element, "AXEnabled") == "0" {
             line += "  disabled"
         }
         if showAll {
             line += "  [\(axFrame(element))]"
-            let hidden = axText(element, "AXHidden")
-            if !hidden.isEmpty {
-                line += "  hidden=\(hidden)"
+            if listed.contains("AXHidden") {
+                line += "  hidden=\(axText(element, "AXHidden"))"
             }
             if showAttributes {
-                var names: CFArray?
-                if AXUIElementCopyAttributeNames(element, &names) == .success, let list = names as? [String] {
-                    line += "  {\(list.joined(separator: " "))}"
-                }
+                line += "  {\(listed.joined(separator: " "))}"
             }
         }
         if isInteractive {
