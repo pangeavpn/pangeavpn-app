@@ -28,6 +28,16 @@ extension UiNode {
     /// An aria-* state that reads "true": aria("pressed"), aria("modal").
     func aria(_ state: String) -> Bool { attr("aria-" + state) == "true" }
 
+    /// A toggle button's state: aria-pressed, nil on an element that has
+    /// none and so is no toggle.
+    var ariaPressed: Bool? {
+        switch attr("aria-pressed") {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
+    }
+
     /// The one of its like that is chosen: aria-pressed (a toggle button),
     /// aria-checked (a role="radio" row or chip), aria-selected, or
     /// aria-current (the region in use, the settings section in view).
@@ -225,7 +235,7 @@ extension UiNode {
 /// of itself is a standard control standing in for it: a button, or a
 /// switch for a checkbox, with the node's name, its description as the
 /// hint, dimmed while the node is disabled, selected while its aria state
-/// says it is chosen. Pressing the stand-in is the DOM click. Nothing of
+/// says it is chosen; a button with aria-pressed is a switch too. Pressing the stand-in is the DOM click. Nothing of
 /// the stand-in is drawn or laid out.
 ///
 /// Which stand-in it is, is decided outside the representation, and each
@@ -243,7 +253,12 @@ struct DomControl: ViewModifier {
     func body(content: Content) -> some View {
         let name = node?.accessibleName ?? ""
         let hint = node?.accessibleDescription ?? ""
-        if let on = node?.checked, node?.tag == "input" {
+        // A checkbox, or a button the page says is pressed or not (the
+        // theme, multihop): on or off to VoiceOver, as the renderer's
+        // toggle button was. Unpressed, a plain button said nothing of
+        // being one.
+        let checkbox: Bool? = node?.tag == "input" ? node?.checked : nil
+        if let on = checkbox ?? node?.ariaPressed {
             content.accessibilityRepresentation {
                 Toggle(isOn: Binding(get: { on }, set: { _ in press() })) {
                     Text(name)
