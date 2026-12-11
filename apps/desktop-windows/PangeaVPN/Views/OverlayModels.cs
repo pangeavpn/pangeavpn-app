@@ -1,4 +1,5 @@
 using PangeaVPN.Controls;
+using PangeaVPN.Core;
 
 namespace PangeaVPN.Views;
 
@@ -7,6 +8,9 @@ public sealed record PickerNode(string Id, string? Badge, LoadInfo? Load)
 {
     /// <summary>The .region-node element's key in the presenter's tree.</summary>
     public string? DomKey { get; init; }
+
+    /// <summary>What the element says to a screen reader.</summary>
+    public AriaProps A11y { get; init; } = AriaProps.None;
 }
 
 /// <summary>A region row of the picker: buildRegionRow(region, true), plus its nodes when it has more than one.</summary>
@@ -14,6 +18,9 @@ public sealed record PickerRegion(RegionRow Row, IReadOnlyList<PickerNode> Nodes
 {
     /// <summary>The .region-expand element's key in the presenter's tree.</summary>
     public string? ExpandKey { get; init; }
+
+    /// <summary>What the .region-expand element says to a screen reader, but for aria-expanded: <see cref="Expanded"/> is that.</summary>
+    public AriaProps ExpandA11y { get; init; } = AriaProps.None;
 }
 
 /// <summary>A .region-group-heading and its rows ("Recent", "All regions", "Exit regions").</summary>
@@ -30,4 +37,7 @@ public sealed record EntryChip(string Key, string? Country, string Name, bool Se
 
     /// <summary>The chip element's key in the presenter's tree.</summary>
     public string? DomKey { get; init; }
+
+    /// <summary>What the chip's element says to a screen reader.</summary>
+    public AriaProps A11y { get; init; } = AriaProps.None;
 }

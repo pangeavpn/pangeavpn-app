@@ -48,11 +48,9 @@ public sealed partial class LoginView : UserControl
         LoginSubtitleText.Text = Strings.T("login.subtitle");
         LoginDashboardLinkText.Text = Strings.T("login.getToken");
         LoginTokenInput.PlaceholderText = Strings.T("login.tokenPlaceholder");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LoginTokenInput, Strings.T("login.tokenAriaLabel"));
         LoginScreenBtn.Content = Strings.T("login.signIn");
         BrowserSignInPairLabel.Text = Strings.T("login.browser.pairLabel");
         BrowserSignInCodeInput.PlaceholderText = Strings.T("login.browser.codePlaceholder");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BrowserSignInCodeInput, Strings.T("login.browser.codeAriaLabel"));
         ToolTipService.SetToolTip(LoginThemeToggleBtn, Strings.T("header.toggleTheme"));
         ToolTipService.SetToolTip(LoginSettingsBtn, Strings.T("settings.title"));
     }

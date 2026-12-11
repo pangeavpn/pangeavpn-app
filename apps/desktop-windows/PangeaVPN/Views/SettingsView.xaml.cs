@@ -434,7 +434,6 @@ public sealed partial class SettingsView : UserControl
             };
             var label = Strings.T("settings.appearance.color." + name);
             ToolTipService.SetToolTip(swatch, label);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(swatch, label);
             swatch.Click += (_, _) =>
             {
                 ThemeManager.SetAccent(name);
@@ -966,6 +965,36 @@ public sealed partial class SettingsView : UserControl
         AccountNumberCopyBtn.Visibility = Visibility.Collapsed;
         AccountNumberCopiedIcon.Visibility = Visibility.Collapsed;
         AccountNumberCopyIcon.Visibility = Visibility.Visible;
+    }
+
+    // ── For a screen reader ────────────────────────────────────
+
+    /// <summary>
+    /// The rows that have no id of their own, each told which element it
+    /// draws: the rail's items, the transport rows, the layout options and
+    /// the accent swatches. Those with an id the presenter's shell finds by
+    /// their name.
+    /// </summary>
+    public void Describe(UiDocument d)
+    {
+        // Tag is "class:key", the key what the element carries in a data- attribute.
+        static string Key(FrameworkElement el) => el.Tag is string tag ? tag[(tag.IndexOf(':') + 1)..] : "";
+        foreach (var item in navItems)
+        {
+            AriaView.Apply(item, d["settingsNav"]?.Find(n => n.Attr("data-settings-target") == Key(item)));
+        }
+        foreach (var row in transportRows)
+        {
+            AriaView.Apply(row, d["transportOptions"]?.Find(n => n.Attr("data-value") == Key(row)));
+        }
+        foreach (var option in regionOptions)
+        {
+            AriaView.Apply(option, d["regionStyleOptions"]?.Find(n => n.Attr("data-style") == Key(option)));
+        }
+        foreach (var swatch in swatches)
+        {
+            AriaView.Apply(swatch, d["accentSwatches"]?.Find(n => n.Attr("data-accent") == swatch.Accent));
+        }
     }
 
     // ── Open, close, the nav and the scroll spy ────────────────

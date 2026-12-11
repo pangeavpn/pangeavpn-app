@@ -24,14 +24,12 @@ public sealed record MainViewState
     public IReadOnlyList<string> FactKeys { get; init; } = [];
     public string PqLabel { get; init; } = "";
     public string PqTitle { get; init; } = "";
-    public string PqName { get; init; } = "";
     /// <summary>#heroSplit's label and title.</summary>
     public string SplitLabel { get; init; } = "";
     public string SplitTitle { get; init; } = "";
-    /// <summary>#heroInspect's label, title and aria-label (syncInspectedNotice).</summary>
+    /// <summary>#heroInspect's label and title (syncInspectedNotice).</summary>
     public string InspectLabel { get; init; } = "";
     public string InspectTitle { get; init; } = "";
-    public string InspectName { get; init; } = "";
     public string ServerLabel { get; init; } = "";
     public string PickerLabel { get; init; } = "";
     public string MultihopLabel { get; init; } = "";
@@ -301,18 +299,6 @@ public sealed partial class MainWindow : Window
         TitleTip(HeroPq, s.PqTitle);
         TitleTip(HeroSplit, s.SplitTitle);
         TitleTip(HeroInspect, s.InspectTitle);
-        // role="img" with an aria-label: the chip's name.
-        AccessibleName(HeroPq, s.PqName);
-        AccessibleName(HeroSplit, s.SplitTitle);
-        AccessibleName(HeroInspect, s.InspectName);
-    }
-
-    private static void AccessibleName(DependencyObject el, string name)
-    {
-        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(el) != name)
-        {
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(el, name);
-        }
     }
 
     // The title attribute: a tooltip, set only when it changes.

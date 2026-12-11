@@ -48,6 +48,8 @@ public sealed class PaintLayer : UserControl
         IsHitTestVisible = false;
         // CSS backgrounds don't mirror in RTL; neither does this layer.
         FlowDirection = FlowDirection.LeftToRight;
+        // A CSS background or shadow: nothing a screen reader is to stop on.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(image, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         Content = image;
         SizeChanged += (_, _) => Repaint();
         Loaded += (_, _) =>

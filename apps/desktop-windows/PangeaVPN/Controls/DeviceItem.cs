@@ -116,7 +116,6 @@ public sealed class DeviceItem : UserControl
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
         };
         input.ThemeBrush(Control.BackgroundProperty, "FieldBg").ThemeBrush(Control.BorderBrushProperty, "FieldBorder");
-        AutomationProperties.SetName(input, Strings.T("devices.renameLabel"));
         return input;
     }
 

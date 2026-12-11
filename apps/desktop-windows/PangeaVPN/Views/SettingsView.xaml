@@ -116,7 +116,7 @@
                         <TextBlock x:Name="AccountNumberValue" Style="{StaticResource ActionValueText}" CharacterSpacing="40" />
                     </StackPanel>
                     <!-- #manageSubLink: .settings-action as a row, gap 8px; the label and plan at either end. -->
-                    <Button x:Name="ManageSubLink" Style="{StaticResource SettingsActionButton}">
+                    <c:AriaButton x:Name="ManageSubLink" Style="{StaticResource SettingsActionButton}">
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -135,16 +135,16 @@
                             <c:VectorIcon Grid.Column="1" Tag="settings-account-sub-icon" Icon="externalLink" Width="13" Height="13"
                                           VerticalAlignment="Center" FlowDirection="LeftToRight" Foreground="{ThemeResource TextMuted}" />
                         </Grid>
-                    </Button>
+                    </c:AriaButton>
                 </StackPanel>
 
                 <!-- Connection method -->
                 <StackPanel x:Name="SecTransport" Style="{StaticResource SettingsSection}">
                     <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.transport.heading}" Style="{StaticResource SectionTitleText}" />
                     <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.transport.description}" Style="{StaticResource DescriptionText}" />
-                    <Button x:Name="TransportPickerBtn" Style="{StaticResource PickerButton}">
+                    <c:AriaButton x:Name="TransportPickerBtn" Style="{StaticResource PickerButton}">
                         <TextBlock x:Name="TransportPickerValue" LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
-                    </Button>
+                    </c:AriaButton>
                     <StackPanel Tag="settings-toggles" Margin="0,10,0,0">
                         <c:ToggleRow x:Name="TransportRaceRow" SwitchName="TransportRaceToggle"
                                      Title="{c:Tr Key=settings.transport.race.title}" Hint="{c:Tr Key=settings.transport.race.hint}" />
@@ -157,9 +157,9 @@
                 <StackPanel x:Name="SecProvisioning" Style="{StaticResource SettingsSection}">
                     <TextBlock Tag="settings-section-title" Text="{c:Tr Key=settings.provisioning.heading}" Style="{StaticResource SectionTitleText}" />
                     <TextBlock Tag="settings-description" Text="{c:Tr Key=settings.provisioning.description}" Style="{StaticResource DescriptionText}" />
-                    <Button x:Name="ProvisioningPickerBtn" Style="{StaticResource PickerButton}">
+                    <c:AriaButton x:Name="ProvisioningPickerBtn" Style="{StaticResource PickerButton}">
                         <TextBlock x:Name="ProvisioningPickerValue" LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
-                    </Button>
+                    </c:AriaButton>
                 </StackPanel>
 
                 <!-- Network -->
@@ -208,9 +208,9 @@
                         </StackPanel>
                         <StackPanel Tag="settings-field" Margin="0,12,0,0" Padding="10,6" Spacing="4">
                             <TextBlock x:Name="SplitTunnelAppsLabel" Text="{c:Tr Key=settings.splitTunnel.apps.title}" Style="{StaticResource FieldLabelText}" />
-                            <Button x:Name="SplitTunnelPickerBtn" Style="{StaticResource PickerButton}">
+                            <c:AriaButton x:Name="SplitTunnelPickerBtn" Style="{StaticResource PickerButton}">
                                 <TextBlock x:Name="SplitTunnelPickerValue" LineHeight="18" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
-                            </Button>
+                            </c:AriaButton>
                             <TextBlock x:Name="SplitTunnelAppsNote" Style="{StaticResource FieldHintText}" Visibility="Collapsed" />
                         </StackPanel>
                         <StackPanel Tag="settings-field" Margin="0,12,0,0" Padding="10,6" Spacing="4">
@@ -384,9 +384,9 @@
                     </StackPanel>
                     <StackPanel x:Name="SplitTunnelList" Tag="split-list" Spacing="6" />
                     <!-- .btn-ghost.split-browse: margin-top 10px, padding 7px 14px, 0.8rem -->
-                    <Button x:Name="SplitTunnelBrowseBtn" Style="{StaticResource SettingsGhostButton}" Margin="0,10,0,0" Padding="14,7" FontSize="12.8">
+                    <c:AriaButton x:Name="SplitTunnelBrowseBtn" Style="{StaticResource SettingsGhostButton}" Margin="0,10,0,0" Padding="14,7" FontSize="12.8">
                         <TextBlock Text="{c:Tr Key=settings.splitTunnel.apps.browse}" LineHeight="17" LineStackingStrategy="BlockLineHeight" />
-                    </Button>
+                    </c:AriaButton>
                     <StackPanel x:Name="SplitTunnelPaneHints" Tag="split-hints" Margin="0,12,0,0" Spacing="4" />
                 </StackPanel>
             </ScrollViewer>

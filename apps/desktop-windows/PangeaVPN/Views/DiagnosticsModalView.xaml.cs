@@ -23,7 +23,6 @@ public sealed partial class DiagnosticsModalView : UserControl
         AutomationProperties.SetLabeledBy(DiagnosticsNote, DiagnosticsNoteLabel);
         DiagnosticsCancelBtn.Content = Strings.T("diagnostics.cancel");
         DiagnosticsDoneBtn.Content = Strings.T("diagnostics.done");
-        AutomationProperties.SetName(DiagnosticsCloseBtn, Strings.T("settings.close"));
         AutomationProperties.SetLabeledBy(DiagnosticsModal, DiagnosticsTitle);
     }
 

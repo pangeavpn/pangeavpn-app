@@ -22,6 +22,8 @@ public sealed class ModalBackdrop : Grid
 
     public ModalBackdrop()
     {
+        // The page behind, blurred: a backdrop, not an image to read.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(snapshot, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         Children.Add(snapshot);
         Children.Add(new Rectangle { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(140, 0, 0, 0)) });
         // A click on the backdrop itself (not the card) dismisses, as the overlay's click handler does.

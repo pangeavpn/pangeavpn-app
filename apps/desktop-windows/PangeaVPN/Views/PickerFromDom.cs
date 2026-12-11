@@ -59,10 +59,13 @@ internal static class PickerFromDom
                 MainFromDom.Load(n.FindClass("server-picker-overlay-item-load")))
             {
                 DomKey = n.Key,
+                A11y = Aria.Of(n),
             }).ToList() ?? [],
             nodes is { Hidden: false })
         {
             ExpandKey = el.FindClass("region-expand")?.Key,
+            // The disclosure turns in place: its state is left to Expanded.
+            ExpandA11y = Aria.Of(el.FindClass("region-expand")) with { Expanded = AriaTri.Unset },
         };
     }
 
@@ -80,6 +83,7 @@ internal static class PickerFromDom
         {
             FlagSvg = row.FindClass("region-flag")?.SvgMarkup,
             DomKey = row.Key,
+            A11y = Aria.Of(row),
         };
 
     /// <summary>Whether each expandable region's nodes are shown, by its expand button's key.</summary>
@@ -101,7 +105,7 @@ internal static class PickerFromDom
             sb.Append('\u0001').Append(g.Heading);
             foreach (var r in g.Regions)
             {
-                sb.Append('\u0002').Append(r.Row).Append(r.ExpandKey);
+                sb.Append('\u0002').Append(r.Row).Append(r.ExpandKey).Append(r.ExpandA11y);
                 foreach (var n in r.Nodes)
                 {
                     sb.Append('\u0003').Append(n);

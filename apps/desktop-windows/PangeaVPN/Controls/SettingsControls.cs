@@ -55,6 +55,9 @@ public class StateRadio : RadioButton
 
     protected bool IsOver => over;
 
+    // The element it draws says whether it is a radio or a button with a state.
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new AriaRadioPeer(this);
+
     protected override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
@@ -267,6 +270,9 @@ public sealed class SwitchBox : ToggleButton
         Loaded += (_, _) => Sync(false);
     }
 
+    // An <input type="checkbox">, to a screen reader as well.
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new AriaSwitchPeer(this);
+
     protected override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
@@ -316,6 +322,7 @@ public sealed class SelectBox : Button
 {
     private readonly List<(string Value, string Label)> options = [];
     private string? selected;
+    private MenuFlyout? list;
 
     public SelectBox()
     {
@@ -338,6 +345,15 @@ public sealed class SelectBox : Button
     }
 
     public string SelectedLabel => options.FirstOrDefault(o => o.Value == selected).Label ?? "";
+
+    /// <summary>Whether its list of options is showing.</summary>
+    public bool IsOpen => list is not null;
+
+    /// <summary>Puts the list away, as Escape does.</summary>
+    public void Close() => list?.Hide();
+
+    // A <select>, to a screen reader: a combo box with its option as the value.
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new AriaSelectPeer(this);
 
     public void SetOptions(IEnumerable<(string Value, string Label)> items)
     {
@@ -369,6 +385,8 @@ public sealed class SelectBox : Button
             };
             menu.Items.Add(item);
         }
+        list = menu;
+        menu.Closed += (_, _) => list = null;
         menu.ShowAt(this);
     }
 

@@ -1,5 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using PangeaVPN.Controls;
 using PangeaVPN.Core;
@@ -17,9 +16,6 @@ public sealed partial class ServerPickerView : UserControl
     {
         InitializeComponent();
         ServerPickerOverlayTitle.Text = Strings.T("serverPicker.title");
-        AutomationProperties.SetName(ServerPickerOverlay, Strings.T("serverPicker.title"));
-        AutomationProperties.SetName(ServerPickerOverlayCloseBtn, Strings.T("settings.close"));
-        AutomationProperties.SetName(ServerPickerOverlayList, Strings.T("serverPicker.serversAriaLabel"));
         // padding: 14px 6px 22px 18px, physical sides.
         ServerPickerOverlayGroups.Margin = Ui.Phys(18, 14, 6, 22);
         hooks.Activated = (row, node) => RegionActivated?.Invoke(row, node);

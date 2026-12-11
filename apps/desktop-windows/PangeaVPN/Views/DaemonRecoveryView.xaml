@@ -69,15 +69,15 @@
                                LineHeight="17.17" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource TextMuted}" />
                 </Grid>
                 <!-- .daemon-recovery-button:disabled { cursor: wait } -->
-                <Button x:Name="DaemonRecoveryBtn" Style="{StaticResource RecoveryButton}" Margin="0,24,0,0" Click="OnRestart"
-                        c:CursorRoot.DisabledCursor="Wait">
+                <c:AriaButton x:Name="DaemonRecoveryBtn" Style="{StaticResource RecoveryButton}" Margin="0,24,0,0" Click="OnRestart"
+                              c:CursorRoot.DisabledCursor="Wait">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock x:Name="DaemonRecoveryButtonLabel" Tag="daemon-recovery-button-label"
                                    LineHeight="19" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" />
                         <c:Spinner x:Name="ButtonSpinner" Tag="daemon-recovery-spinner" Width="16" Height="16"
                                    VerticalAlignment="Center" Visibility="Collapsed" />
                     </StackPanel>
-                </Button>
+                </c:AriaButton>
                 <TextBlock x:Name="DaemonRecoveryMessage" Margin="0,12,0,0" HorizontalAlignment="Left" TextWrapping="Wrap"
                            FontFamily="{StaticResource BodyFont}" FontSize="11.84"
                            LineHeight="16.58" LineStackingStrategy="BlockLineHeight" Foreground="{ThemeResource Danger}" />

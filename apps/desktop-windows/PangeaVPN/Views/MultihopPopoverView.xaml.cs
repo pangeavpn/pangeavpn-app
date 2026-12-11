@@ -24,8 +24,6 @@ public sealed partial class MultihopPopoverView : UserControl
         InitializeComponent();
         MultihopEntryLabel.Text = Strings.Upper(Strings.T("multihop.entry"));
         MultihopEntryLabel.Tracked(0.15);
-        AutomationProperties.SetName(MultihopEntryPop, Strings.T("multihop.entry"));
-        AutomationProperties.SetName(MultihopEntryChips, Strings.T("multihop.entry"));
     }
 
     // Opened and closed by the presenter (#multihopEntryPop[hidden]): chips
@@ -93,7 +91,7 @@ public sealed partial class MultihopPopoverView : UserControl
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        var button = new Button
+        var button = new AriaButton
         {
             Style = (Style)Application.Current.Resources["MultihopChip"],
             Tag = "multihop-chip",
@@ -112,7 +110,7 @@ public sealed partial class MultihopPopoverView : UserControl
         {
             ToolTipService.SetToolTip(button, title);
         }
-        AutomationProperties.SetName(button, chip.Name);
+        AriaView.Apply(button, chip.A11y);
         AutomationProperties.SetAutomationId(button, "multihop-chip-" + (chip.Country is null ? "auto" : chip.Name));
         button.Click += (_, _) => ChipClicked?.Invoke(chip);
         return button;
