@@ -24,6 +24,7 @@ on:
       - 'apps/desktop/scripts/preview/**'
       - 'scripts/parity/**'
       - 'scripts/package-linux*'
+      - 'scripts/install-linux.sh'
       - 'scripts/lib/pinned-download.mjs'
       - 'scripts/build-daemon.mjs'
       - 'apps/desktop/build/PangeaVPN*.png'
@@ -37,6 +38,7 @@ on:
       - 'apps/desktop/scripts/preview/**'
       - 'scripts/parity/**'
       - 'scripts/package-linux*'
+      - 'scripts/install-linux.sh'
       - 'scripts/lib/pinned-download.mjs'
       - 'scripts/build-daemon.mjs'
       - 'apps/desktop/build/PangeaVPN*.png'
@@ -288,3 +290,150 @@ jobs:
             dist/linux/*.deb
             dist/linux/*.AppImage
           if-no-files-found: error
+
+  # scripts/install-linux.sh is how a Linux user installs PangeaVPN: it
+  # builds the app and the daemon from the checkout and installs them with
+  # the systemd service. It needs systemd and sudo, which the container
+  # above has not, so it runs on the runner itself (Ubuntu 26.04).
+  install-script:
+    name: install-linux.sh on Ubuntu 26.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop-linux/go.mod
+          cache: false
+
+      # The script builds with caches of its own under .cache/.
+      - name: Restore the script's build caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/go-build
+            .cache/go-mod
+          key: install-linux-${{ runner.os }}-${{ hashFiles('apps/desktop-linux/go.sum', 'daemon/go.sum') }}
+          restore-keys: |
+            install-linux-${{ runner.os }}-
+
+      - name: An Electron install for it to replace
+        run: |
+          # What an earlier version of the script left: the AppImage, and a
+          # launch-at-login entry that starts it.
+          sudo mkdir -p /opt/PangeaVPN
+          echo 'not an AppImage' | sudo tee /opt/PangeaVPN/PangeaVPN.AppImage > /dev/null
+          mkdir -p "$HOME/.config/autostart"
+          printf '[Desktop Entry]\nType=Application\nName=PangeaVPN\nExec="/opt/PangeaVPN/PangeaVPN.AppImage" --hidden\n' \
+            > "$HOME/.config/autostart/pangeavpn.desktop"
+
+      - name: Run the script
+        run: |
+          . /etc/os-release && echo "$PRETTY_NAME"
+          sudo apt-get update
+          ./scripts/install-linux.sh
+
+      - name: What it installed
+        run: |
+          set -x
+          test -x /opt/PangeaVPN/pangeavpn
+          for icon in PangeaVPN_linux.png PangeaVPN_connected_linux.png PangeaVPN.png PangeaVPN_connected.png; do
+            test -f "/opt/PangeaVPN/resources/build/$icon"
+          done
+          ldd /opt/PangeaVPN/pangeavpn | grep 'not found' && exit 1
+          # The Electron AppImage is gone and the login entry starts the app.
+          test ! -e /opt/PangeaVPN/PangeaVPN.AppImage
+          cat "$HOME/.config/autostart/pangeavpn.desktop"
+          grep -qx 'Exec=/opt/PangeaVPN/pangeavpn --hidden' "$HOME/.config/autostart/pangeavpn.desktop"
+          test "$(stat -c %U "$HOME/.config/autostart/pangeavpn.desktop")" = "$(id -un)"
+          # The menu entry and its icon.
+          sudo apt-get install -y --no-install-recommends desktop-file-utils xvfb xauth > /dev/null
+          desktop-file-validate /usr/share/applications/pangeavpn.desktop
+          grep -qx 'Exec=/opt/PangeaVPN/pangeavpn %U' /usr/share/applications/pangeavpn.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/pangeavpn.png
+          # The daemon: installed, enabled, running, answering, and the
+          # installing user may read its token through the group.
+          test -x /usr/local/bin/pangea-daemon
+          systemctl is-enabled pangea-daemon
+          systemctl is-enabled pangea-killswitch-boot
+          systemctl is-active pangea-daemon
+          id -nG "$(id -un)" | tr ' ' '\n' | grep -qx pangeavpn
+          for i in $(seq 1 30); do
+            curl -fsS --max-time 3 http://127.0.0.1:8787/ping && break
+            sleep 1
+          done
+          curl -fsS --max-time 3 http://127.0.0.1:8787/ping
+          # Nothing of the build is left owned by root in the checkout.
+          test -z "$(find . -user root -print -quit)"
+
+      - name: The installed app starts
+        run: |
+          # A preview needs no daemon and no account; it lays out its window
+          # and writes where everything landed.
+          xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" \
+            timeout -s INT 20 /opt/PangeaVPN/pangeavpn --ui-preview=state=CONNECTED --dump-layout="$RUNNER_TEMP/layout.json" \
+            > "$RUNNER_TEMP/app.log" 2>&1 || echo "exit $? (124: stopped by the timeout, as meant)"
+          tail -n 20 "$RUNNER_TEMP/app.log"
+          test -s "$RUNNER_TEMP/layout.json"
+          head -c 300 "$RUNNER_TEMP/layout.json"; echo
+
+      - name: Run it again, over the running app and daemon
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" /opt/PangeaVPN/pangeavpn --ui-preview=state=CONNECTED \
+            > "$RUNNER_TEMP/app2.log" 2>&1 &
+          sleep 6
+          pid="$(pgrep -x pangeavpn | head -n 1)"
+          test -n "$pid"
+          daemon_before="$(systemctl show -p MainPID --value pangea-daemon)"
+          ./scripts/install-linux.sh
+          # It closed the app and put the daemon back up, a new process.
+          if kill -0 "$pid" 2>/dev/null; then echo "::error::the running app ($pid) was not closed"; exit 1; fi
+          systemctl is-active pangea-daemon
+          test "$(systemctl show -p MainPID --value pangea-daemon)" != "$daemon_before"
+          for i in $(seq 1 30); do
+            curl -fsS --max-time 3 http://127.0.0.1:8787/ping && break
+            sleep 1
+          done
+          curl -fsS --max-time 3 http://127.0.0.1:8787/ping
+          test -x /opt/PangeaVPN/pangeavpn
+
+      - name: The daemon's log, if anything failed
+        if: failure()
+        run: |
+          systemctl status pangea-daemon --no-pager || true
+          sudo journalctl -u pangea-daemon --no-pager -n 80 || true
+
+  # On a distribution whose GTK is older than the bindings need, the script
+  # must say so before a long build fails in the middle of it.
+  install-script-old-gtk:
+    name: install-linux.sh refuses Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop-linux/go.mod
+          cache: false
+
+      - name: Run the script
+        run: |
+          . /etc/os-release && echo "$PRETTY_NAME"
+          sudo apt-get update
+          code=0
+          ./scripts/install-linux.sh > "$RUNNER_TEMP/install.log" 2>&1 || code=$?
+          tail -n 15 "$RUNNER_TEMP/install.log"
+          echo "exit $code"
+          test "$code" -ne 0
+          grep -q 'PangeaVPN needs GTK >= 4.22 and libadwaita >= 1.9' "$RUNNER_TEMP/install.log"
+          grep -q 'This system has GTK 4\.' "$RUNNER_TEMP/install.log"
+          # It stopped before building or installing anything.
+          test ! -e /opt/PangeaVPN/pangeavpn
+          test ! -e dist/linux/pangeavpn
+          test ! -e /usr/local/bin/pangea-daemon
