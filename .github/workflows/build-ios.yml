@@ -1,16 +1,34 @@
 name: Build iOS
 
+# Only for a change to what the iOS app is built from: the app, the Go
+# core, the strings it is generated from. A desktop change builds no iOS app.
 on:
   push:
     branches:
       - ios
       - android
       - master
+    paths:
+      - 'apps/ios/**'
+      - 'daemon/**'
+      - 'apps/desktop/src/renderer/i18n/**'
+      - 'scripts/gen-ios-strings*'
+      - 'scripts/ios-strings/**'
+      - 'scripts/ios-motion-sync*'
+      - '.github/workflows/build-ios.yml'
   pull_request:
     branches:
       - ios
       - android
       - master
+    paths:
+      - 'apps/ios/**'
+      - 'daemon/**'
+      - 'apps/desktop/src/renderer/i18n/**'
+      - 'scripts/gen-ios-strings*'
+      - 'scripts/ios-strings/**'
+      - 'scripts/ios-motion-sync*'
+      - '.github/workflows/build-ios.yml'
   workflow_dispatch:
 
 concurrency:
@@ -267,6 +285,9 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
   # Every screen on three iPhone sizes and an iPad, one runner each in parallel (in turn took half an hour).
+  # A pull request renders the iPhone 17 Pro only, the one with the motion
+  # check: four macOS runners a push kept every other macOS job waiting. A
+  # push to a branch and a manual run render all four.
   # Fetch them all with: gh run download <run-id> -p 'ios-screens-*'
   screens:
     name: Screen gallery (${{ matrix.slug }})
@@ -276,19 +297,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - device: iPhone SE (3rd generation)
-            slug: se
-            motion: false
-          - device: iPhone 17 Pro
-            slug: 17-pro
-            motion: true
-          - device: iPhone 17 Pro Max
-            slug: 17-pro-max
-            motion: false
-          - device: iPad Pro 13-inch (M4)
-            slug: ipad
-            motion: false
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"device":"iPhone 17 Pro","slug":"17-pro","motion":true}]'
+          || '[{"device":"iPhone SE (3rd generation)","slug":"se","motion":false},{"device":"iPhone 17 Pro","slug":"17-pro","motion":true},{"device":"iPhone 17 Pro Max","slug":"17-pro-max","motion":false},{"device":"iPad Pro 13-inch (M4)","slug":"ipad","motion":false}]') }}
     env:
       GALLERY_DEVICE: ${{ matrix.device }}
     steps:
