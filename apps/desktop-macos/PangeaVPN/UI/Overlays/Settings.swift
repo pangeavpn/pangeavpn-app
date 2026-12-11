@@ -345,7 +345,7 @@ struct SettingsBlock: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(n.elements.filter { $0.tag == "li" }, id: \.nid) { li in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\u{2022}").foregroundStyle(p.textMuted.color)
+                            Text("\u{2022}").foregroundStyle(p.textMuted.color).domInLayer()
                             CSSText(li.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
                         }
                     }
@@ -746,6 +746,7 @@ struct SelectMenu: View {
         // the value, under the select's own name.
         .accessibilityLabel(Text(select.accessibleName))
         .accessibilityValue(Text(current?.textContent ?? ""))
+        .domInLayer()
     }
 }
 

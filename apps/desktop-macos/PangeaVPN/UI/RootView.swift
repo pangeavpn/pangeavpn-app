@@ -61,10 +61,10 @@ struct Screens: View {
 
                 if let main = doc.body?.elements.first(where: { $0.tag == "main" && $0.has("shell") }), main.shown {
                     MainScreen(doc: doc)
-                        .domAway(overlaid)
+                        .domLayerAway(overlaid)
                     if let expired = doc["expiredScreen"], expired.shown {
                         ExpiredScreen(doc: doc, screen: expired)
-                            .domAway(overlaid)
+                            .domLayerAway(overlaid)
                     }
                     HeroMessage(doc: doc, away: overlaid)
                     if doc["menuDropdown"]?.has("open") == true {
@@ -91,11 +91,11 @@ struct Screens: View {
 
                 if let login = doc["loginScreen"], login.shown {
                     LoginView(doc: doc, screen: login)
-                        .domAway(overlaid)
+                        .domLayerAway(overlaid)
                 }
                 if let limit = doc["deviceLimitScreen"], limit.shown {
                     DeviceLimitScreen(doc: doc)
-                        .domAway(overlaid)
+                        .domLayerAway(overlaid)
                 }
                 if let loading = doc["loadingScreen"], loading.shown {
                     LoadingScreen(doc: doc)
@@ -112,7 +112,7 @@ struct Screens: View {
             // and text and the map's glow came out as solid blocks.
             .blur(radius: modals.isEmpty ? 0 : 6)
             .animation(.easeInOut(duration: 0.2), value: modals.isEmpty)
-            .domAway(modalOver)
+            .domLayerAway(modalOver)
 
             ForEach(modals, id: \.nid) { modal in
                 ModalOverlay(doc: doc, overlay: modal)

@@ -155,7 +155,7 @@ struct LoginChooser: View {
             if let or = doc["loginChooser"]?.findClass("login-or") {
                 LoginOr(text: or.textContent)
                     // .login-or is aria-hidden: a rule between two ways in.
-                    .domAway(or.ariaHidden)
+                    .domLayerAway(or.ariaHidden)
             }
             if let subtitle = doc["loginChooser"]?.findClass("login-subtitle") {
                 LoginSubtitle(node: subtitle)
@@ -381,6 +381,7 @@ struct LoginSubtitle: View {
             .lineSpacing(max(0, extra - 1))
             .padding(.top, above)
             .padding(.bottom, extra - above)
+            .domInLayer()
             .environment(\.openURL, OpenURLAction { url in
                 if url == Self.linkURL, let link {
                     session.click(link)

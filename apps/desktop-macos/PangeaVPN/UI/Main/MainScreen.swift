@@ -663,7 +663,7 @@ struct HeroMessage: View {
         let text = doc["uiMessage"]?.textContent ?? ""
         if !text.isEmpty {
             CSSText(text, Fonts.bodyNS(10.88), look.p.textMuted.color, lines: nil)
-                .domAway(away)
+                .domLayerAway(away)
                 .frame(maxWidth: 260, alignment: .leading)
                 .padding(.leading, 14)
                 .padding(.bottom, 12)
