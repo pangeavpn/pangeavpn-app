@@ -2,8 +2,8 @@ package profile
 
 import "testing"
 
-// The behaviour is specified by src/shared/cdnProfile.test.ts, run against
-// this package by apps/desktop/conformance; these cover what it leaves out.
+// src/shared/cdnProfile.test.ts, which specified the behaviour, is gone;
+// these cover only what it left out.
 func TestBuildCDNProfile(t *testing.T) {
 	got := BuildCDNProfile(CDNServerInfo{RemoteHost: " 198.51.100.9 ", RemoteIP: "edge.example", UUID: "u", Path: "  ", ECH: " AEX= ", TargetPort: 51821})
 	want := CDNProfileBlock{RemoteHost: "198.51.100.9", RemotePort: 443, UUID: "u", Path: "/", TargetPort: 51821, ECHConfig: "AEX="}

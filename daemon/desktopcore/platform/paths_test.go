@@ -25,9 +25,9 @@ func only(want ...string) func(string) bool {
 	}
 }
 
-// The candidate list itself is checked by the unchanged daemonTokenPaths.test.ts
-// (apps/desktop/conformance), and every function here was diffed against the
-// TS on a matrix of hosts. These pin the platformPaths.ts decisions.
+// The candidate list itself was checked by daemonTokenPaths.test.ts, now
+// removed, and every function here was diffed against the TS on a matrix of
+// hosts. These pin the platformPaths.ts decisions.
 func TestTheTokenPathFollowsWhoOwnsTheDaemon(t *testing.T) {
 	const installed = "/Applications/PangeaVPN.app/Contents/MacOS/PangeaVPN"
 	macData := "/Users/u/Library/Application Support"

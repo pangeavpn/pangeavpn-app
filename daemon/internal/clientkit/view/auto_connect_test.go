@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// The old TS test runs against this type through the conformance replay;
-// this drives it directly, as a front end would, to pin the backoff ladder
-// the TS test does not reach.
+// This drives the type directly, as a front end would, to pin the backoff
+// ladder the old TS test, now removed, did not reach.
 func TestAutoConnectBacksOffAndCapsAtAMinute(t *testing.T) {
 	now := 1_000_000.0
 	attempts := 0

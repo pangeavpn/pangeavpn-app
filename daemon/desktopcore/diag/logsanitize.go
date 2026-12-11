@@ -1,8 +1,7 @@
 // Package diag holds the desktop core's diagnostics: log sanitising, the
 // redaction of reports bound for the hub, collecting and uploading those
-// reports, and the host snapshot. Ported from apps/desktop/src/main; the old
-// TS tests run against it unchanged through apps/desktop/conformance, so
-// behaviour, including on odd input, must stay identical.
+// reports, and the host snapshot. Ported from apps/desktop/src/main and held
+// to the old TS tests, odd input included, before those tests were removed.
 package diag
 
 import "github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"

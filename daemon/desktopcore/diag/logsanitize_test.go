@@ -7,8 +7,8 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 )
 
-// The full behaviour is pinned by src/main/logSanitize.test.ts through the
-// conformance run; this keeps `go test` honest on its own.
+// src/main/logSanitize.test.ts pinned the full behaviour and is gone; these
+// cases are what tests it now.
 func TestSanitizeLog(t *testing.T) {
 	for _, c := range []struct {
 		in   any

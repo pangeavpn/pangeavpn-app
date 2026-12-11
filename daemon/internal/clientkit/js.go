@@ -1,9 +1,9 @@
 // Package clientkit holds the desktop client's pure logic, ported from
-// apps/desktop/src/shared and the renderer's helpers. The Electron tests
-// run against it unchanged (apps/desktop/conformance), so every function
-// keeps its TypeScript behaviour, including on untrusted input. Functions
-// that took `unknown` take `any` holding what encoding/json produces (nil,
-// bool, float64, string, []any, map[string]any) or Undefined.
+// apps/desktop/src/shared and the renderer's helpers. It was held to the
+// Electron tests before they were removed, so every function keeps its
+// TypeScript behaviour, including on untrusted input. Functions that took
+// `unknown` take `any` holding what encoding/json produces (nil, bool,
+// float64, string, []any, map[string]any) or Undefined.
 package clientkit
 
 import (

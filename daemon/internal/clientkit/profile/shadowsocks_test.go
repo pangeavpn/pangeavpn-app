@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// The builder is specified by src/shared/shadowsocksProfile.test.ts, run
-// against this package by apps/desktop/conformance. Nothing tests the shape
-// check there, so it is covered here.
+// src/shared/shadowsocksProfile.test.ts, which specified the builder, is
+// gone. Nothing there tested the shape check, so it is covered here.
 func TestIsShadowsocksServerInfo(t *testing.T) {
 	good := func() map[string]any {
 		return map[string]any{"remotePort": 8488.0, "method": "aes-128-gcm", "password": "p"}

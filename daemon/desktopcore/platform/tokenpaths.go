@@ -2,8 +2,8 @@ package platform
 
 import "runtime"
 
-// A port of apps/desktop/src/main/daemonTokenPaths.ts. The old TS test runs
-// against it through apps/desktop/conformance.
+// A port of apps/desktop/src/main/daemonTokenPaths.ts, held to that module's
+// test before the test was removed.
 
 // pathSep is Node's path.sep on the machine running the code.
 func pathSep() string {

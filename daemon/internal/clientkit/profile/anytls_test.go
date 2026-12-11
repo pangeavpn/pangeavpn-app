@@ -2,8 +2,8 @@ package profile
 
 import "testing"
 
-// The behaviour is specified by src/shared/anytlsProfile.test.ts, run
-// against this package by apps/desktop/conformance; these cover the Go API.
+// src/shared/anytlsProfile.test.ts, which specified the behaviour, is gone;
+// these cover the Go API.
 func TestBuildAnyTLSProfile(t *testing.T) {
 	for _, c := range []struct {
 		in   AnyTLSServerInfo

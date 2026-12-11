@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// src/shared/tuicProfile.ts has no test file, so the conformance run cannot
-// cover it. Each want below is what the TS buildTUICProfile returns for the
-// same input, as JSON.stringify prints it (key order and absent keys included).
+// src/shared/tuicProfile.ts never had a test file. Each want below is what
+// the TS buildTUICProfile returned for the same input, as JSON.stringify
+// printed it (key order and absent keys included).
 func TestBuildTUICProfileMatchesTS(t *testing.T) {
 	for _, c := range []struct{ in, nodeIP, want string }{
 		{`{"remoteHost":"tuic.node.example.com","remotePort":8443,"uuid":"u-1","password":"hunter2"}`, "192.0.2.10",

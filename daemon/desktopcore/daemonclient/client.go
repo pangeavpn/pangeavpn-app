@@ -1,8 +1,7 @@
 // Package daemonclient is a port of apps/desktop/src/main/daemonClient.ts.
-// Behaviour — timeouts, token fall-through, error kinds and messages, one
-// socket per request — must stay identical: the old daemonClient.test.ts runs
-// against this through apps/desktop/conformance. desktopcore re-exports it
-// under its old names.
+// Its timeouts, token fall-through, error kinds and messages, and one socket
+// per request were held to that module's tests before they were removed.
+// desktopcore re-exports it under its old names.
 package daemonclient
 
 import (

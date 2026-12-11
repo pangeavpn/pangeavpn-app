@@ -1,8 +1,8 @@
 // Package splittunnel is the client side of the daemon's split tunnelling:
 // reading its config and rejections, parsing the ranges field, comparing
 // app rules per OS, and the one writer that posts changes back. Port of
-// apps/desktop/src/shared/splitTunnel.ts; the Electron tests run against it
-// unchanged (apps/desktop/conformance).
+// apps/desktop/src/shared/splitTunnel.ts, held to the Electron tests before
+// they were removed.
 package splittunnel
 
 import (

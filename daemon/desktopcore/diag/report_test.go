@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// The full behaviour is pinned by src/main/diagnosticsReport.test.ts through
-// the conformance run; these are spot checks against the TS module's output.
+// src/main/diagnosticsReport.test.ts pinned the full behaviour and is gone;
+// these are spot checks against the TS module's output.
 func TestCollectDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "app.log"), []byte("connect failed for 8.8.8.8\n"), 0o600); err != nil {

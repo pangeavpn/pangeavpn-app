@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The behaviour is specified by src/shared/tectonicProfile.test.ts, run
-// against this package by apps/desktop/conformance; these cover the Go API.
+// src/shared/tectonicProfile.test.ts, which specified the behaviour, is gone;
+// these cover the Go API.
 func TestSplitNode(t *testing.T) {
 	for in, want := range map[string]NodeAddress{
 		"h":              {Host: "h"},
