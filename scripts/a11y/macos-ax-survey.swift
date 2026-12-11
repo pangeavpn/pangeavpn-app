@@ -191,6 +191,17 @@ func walk(_ element: AXUIElement, _ depth: Int) {
             // speaks as on or off; text is read out as it is.
             line += rawValue is NSNumber ? "  value \(value)" : "  value '\(oneLine(value))'"
         }
+        // The states VoiceOver speaks after the name.
+        if axText(element, "AXSelected") == "1" {
+            line += "  selected"
+        }
+        let expanded = axText(element, "AXExpanded")
+        if !expanded.isEmpty {
+            line += expanded == "1" ? "  expanded" : "  collapsed"
+        }
+        if axText(element, "AXEnabled") == "0" {
+            line += "  disabled"
+        }
         if showAll {
             line += "  [\(axFrame(element))]"
             let hidden = axText(element, "AXHidden")
