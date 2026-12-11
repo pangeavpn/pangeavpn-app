@@ -302,7 +302,7 @@ public partial class App : Application
         {
             return;
         }
-        presenter = new Shell.PresenterShell(core!, ui, null);
+        presenter = new Shell.PresenterShell(core!, ui, null, host);
         BuildWindow();
         presenter.LinkRequested += url => host?.RequestOpen(url);
         presenter.Attach(window!);

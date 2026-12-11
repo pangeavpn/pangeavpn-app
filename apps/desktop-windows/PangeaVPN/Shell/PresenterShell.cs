@@ -45,7 +45,11 @@ internal sealed partial class PresenterShell : IDisposable
     /// theme and the accent, which the window is built in; <see cref="Attach"/>
     /// then binds the window.
     /// </summary>
-    public PresenterShell(CoreClient core, Microsoft.UI.Dispatching.DispatcherQueue ui, string? preview)
+    /// <param name="host">
+    /// The host main.ts drives, when there is one: its calls are answered
+    /// while this waits for the first tree, which waits on them.
+    /// </param>
+    public PresenterShell(CoreClient core, Microsoft.UI.Dispatching.DispatcherQueue ui, string? preview, HostService? host = null)
     {
         session = new UiSession(core, ui);
         this.ui = new UiActions(session);
@@ -69,7 +73,8 @@ internal sealed partial class PresenterShell : IDisposable
         }
         // initLocale runs once getLocale answers; index.html has lang="en"
         // already, so its dir is the sign.
-        session.Start(preview, d => d.Root?.Attr("dir") is { Length: > 0 });
+        session.Start(preview, d => d.Root?.Attr("dir") is { Length: > 0 },
+            wake: host?.CallWaiting, meanwhile: host is null ? null : host.RunWaitingCalls);
     }
 
     /// <summary>html[lang]: the locale index.ts activated.</summary>
