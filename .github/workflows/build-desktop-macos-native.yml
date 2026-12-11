@@ -267,13 +267,13 @@ jobs:
             echo "::group::the whole tree"
             head -150 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
-            # The same elements, a group or a scroll area with no name
-            # apart: either holds other views, so it cannot hide itself (a
-            # named group only loses its name), and SwiftUI keeps one with
-            # nothing in it in the tree.
+            # The same elements, a group, a grid or a scroll area with no
+            # name apart: each holds other views, so it cannot hide itself
+            # (a named group only loses its name), and SwiftUI keeps one
+            # with nothing in it in the tree.
             read_screen "$q" "$name-legacy" 1 || true
-            listed() { grep -Ev "elements in it$|: [0-9]+ elements, " "$1"; }
-            elements() { grep -E "^ *AX" "$1" | grep -Evc "^ *AX(Group|ScrollArea)  ''" || true; }
+            listed() { grep -Ev "elements in it$|: [0-9]+ elements, |^   roles in the tree: " "$1"; }
+            elements() { grep -E "^ *AX" "$1" | grep -Evc "^ *AX(Group|ScrollArea|OpaqueProviderGroup)(/[A-Za-z]+)?  ''" || true; }
             if ! diff <(listed "$OUT/ax-$name.txt") <(listed "$OUT/ax-$name-legacy.txt") > "$OUT/ax-$name-legacy.diff" \
               || [ "$(elements "$OUT/ax-tree-$name.txt")" != "$(elements "$OUT/ax-tree-$name-legacy.txt")" ]; then
               echo "::error::$q: hidden as macOS 14 hides, the tree is not the same ($(elements "$OUT/ax-tree-$name.txt") elements, $(elements "$OUT/ax-tree-$name-legacy.txt") that way)"
