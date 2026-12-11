@@ -969,6 +969,19 @@ function Get-AppScreen([System.Diagnostics.Process]$Process) {
   }
 }
 
+# The daemon answers within a few polls and the loading screen gives way to
+# sign-in; the recovery screen takes some 50 s of failed ones.
+function Assert-ReachesDaemon([System.Diagnostics.Process]$Process) {
+  $null = Wait-Until { $script:screenNow = Get-AppScreen $Process; $script:screenNow -in 'sign-in', 'main', 'recovery' } 90 2000
+  $screen = $script:screenNow
+  Write-Host "the window shows: $screen"
+  if ($screen -like 'unread*' -or $screen -like 'other*' -or $screen -eq 'no window') {
+    Write-Warn "could not tell which screen the app shows ($screen)"
+  } else {
+    Assert-That ($screen -ne 'recovery') "the app reaches the $ServiceName service (it shows sign-in, not service recovery)" $screen
+  }
+}
+
 # The installed app as a user starts it: no preview and no mock, the real
 # main process against the service this installer has just set up. Every
 # other start in this test is a preview, which needs neither. It must start
@@ -993,17 +1006,7 @@ function Test-RealStart {
   $process.Refresh()
   Assert-That (-not $process.HasExited) 'it is still running' "exit code $(if ($process.HasExited) { $process.ExitCode })"
 
-  # The daemon answers within a few polls and the loading screen gives way
-  # to sign-in; the recovery screen takes some 50 s of failed ones.
-  $screen = ''
-  $null = Wait-Until { $script:screenNow = Get-AppScreen $process; $script:screenNow -in 'sign-in', 'main', 'recovery' } 90 2000
-  $screen = $script:screenNow
-  Write-Host "the window shows: $screen"
-  if ($screen -like 'unread*' -or $screen -like 'other*' -or $screen -eq 'no window') {
-    Write-Warn "could not tell which screen the app shows ($screen)"
-  } else {
-    Assert-That ($screen -ne 'recovery') 'the app reaches the PangeaDaemon service (it shows sign-in, not service recovery)' $screen
-  }
+  Assert-ReachesDaemon $process
 
   # A second start hands over to the first and exits.
   $logged = @(Get-UiLogLines).Count
@@ -1016,6 +1019,37 @@ function Test-RealStart {
   $running = @(Get-ProcessesUnder $dir)
   Assert-That ($running.Count -eq 1) 'one process runs from the install directory' (Format-Processes $running)
   Complete-Phase 'Starting the installed app for real'
+}
+
+# A service that is not running when the app starts (stopped by hand, or
+# left down by something that went wrong) is started by the app, with no
+# prompt: the installer lets a user start it. The app must then come up on
+# sign-in, not on service recovery. It is left running, as Test-RealStart
+# left it.
+function Test-StoppedService {
+  if ($NoRunningApp) { return }
+  $dir = $script:InstallDir
+  Write-Step "Start the app with the $ServiceName service stopped"
+  Stop-ProcessesUnder $dir
+  $null = Wait-Until { @(Get-ProcessesUnder $dir).Count -eq 0 } 30
+  $stop = (& sc.exe stop $ServiceName 2>&1 | Out-String).Trim()
+  $stopped = Wait-Until { (Get-DaemonService).State -eq 1 } 60
+  Assert-That $stopped "the $ServiceName service stops when asked" "state $((Get-DaemonService).State); sc stop said: $($stop -replace '\s+', ' ')"
+  $before = (Get-DaemonService).ProcessId
+
+  $logged = @(Get-UiLogLines).Count
+  $process = Start-Detached (Join-Path $dir 'PangeaVPN.exe') @()
+  $up = Wait-Until { (Get-DaemonService).State -eq $ServiceRunning } $Timeout.ServiceRunning
+  $service = Get-DaemonService
+  Assert-That $up "the app starts the service: it is RUNNING within $($Timeout.ServiceRunning) s" "state $($service.State)"
+  Write-Host "the service's process: $before before, $($service.ProcessId) now"
+  Assert-ReachesDaemon $process
+  $lines = @(Get-UiLogLines | Select-Object -Skip $logged)
+  $lines | ForEach-Object { Write-Host "  ui.log: $_" }
+  Assert-That (-not ($lines -match 'unhandled|launch failed|did not start|app\.ready failed')) 'ui.log has no failure in it'
+  $process.Refresh()
+  Assert-That (-not $process.HasExited) 'the app is still running' "exit code $(if ($process.HasExited) { $process.ExitCode })"
+  Complete-Phase 'Starting the app with the service stopped'
 }
 
 # The native app, left running as a user's is: the real app when the service
@@ -1115,6 +1149,7 @@ try {
   Install-Native
   Test-InstalledApp
   Test-RealStart
+  Test-StoppedService
   Update-RunningApp
   Uninstall-Native
   Write-Host ''
