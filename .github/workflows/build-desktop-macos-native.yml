@@ -215,43 +215,80 @@ jobs:
       # with (AXUIElement): the tree is there, every interactive element in
       # it has a name, nothing in it is silent (a thing the app hides and
       # the tree still has, or an empty text) and no control's frame runs
-      # past the window. The same screens the Linux and Windows surveys
-      # read, one of them in Spanish.
+      # past the window. The screens the Linux and Windows surveys read,
+      # one of them in Spanish, and four more with one layer over another
+      # (a card over the main screen, the settings over sign-in and over
+      # the expired screen).
+      #
+      # Each is read twice. macOS 14 has no way to hide a layer and say
+      # nothing otherwise, so there every element hides itself with its
+      # layer (DomAccessibility.swift, Out of reach), and no runner has
+      # macOS 14: PANGEAVPN_AX_LEGACY_HIDING=1 is that way on this macOS,
+      # and it must leave the same elements.
       - name: Accessibility tree
         run: |
           APP="$APP_DIR/build/Release/PangeaVPN.app"
           swiftc -O scripts/a11y/macos-ax-survey.swift -o "$OUT/ax-survey"
           failed=0
+          # read_screen <query> <name> <legacy 0|1>: the strict survey in
+          # ax-<name>.txt, the whole tree in ax-tree-<name>.txt.
+          read_screen() {
+            PANGEAVPN_AX_LEGACY_HIDING="$3" "$APP/Contents/MacOS/PangeaVPN" --ui-preview="$1" --quit-after=60 > "$OUT/ax-$2.log" 2>&1 &
+            local pid=$!
+            # Clicks go out 0.7s apart after load.
+            sleep $((5 + $(echo "$1" | grep -o ',' | wc -l | tr -d ' ') + 1))
+            local status=0
+            "$OUT/ax-survey" "$pid" --label "$1" --strict --min-interactive 2 > "$OUT/ax-$2.txt" 2>&1 || status=$?
+            "$OUT/ax-survey" "$pid" --label "$1" --all > "$OUT/ax-tree-$2.txt" 2>&1 || true
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
+            return $status
+          }
           for q in \
             "auth=0" \
             "state=CONNECTED" \
             "state=CONNECTED&click=menuBtn" \
             "state=CONNECTED&click=menuBtn,menuSettingsBtn" \
             "state=CONNECTED&click=serverPickerBtn" \
-            "state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn"; do
+            "state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn" \
+            "state=CONNECTED&click=menuBtn,menuDevicesBtn" \
+            "update=available" \
+            "auth=0&click=loginSettingsBtn" \
+            "sub=expired&click=menuBtn,menuSettingsBtn"; do
             name=$(echo "$q" | tr '=&,' '-__')
-            "$APP/Contents/MacOS/PangeaVPN" --ui-preview="$q" --quit-after=60 > "$OUT/ax-$name.log" 2>&1 &
-            pid=$!
-            # Clicks go out 0.7s apart after load.
-            sleep $((5 + $(echo "$q" | grep -o ',' | wc -l | tr -d ' ') + 1))
-            set +e
-            "$OUT/ax-survey" "$pid" --label "$q" --strict --min-interactive 2 > "$OUT/ax-$name.txt" 2>&1
-            status=$?
-            set -e
-            cat "$OUT/ax-$name.txt"
-            if [ "$status" != 0 ]; then
+            if ! read_screen "$q" "$name" 0; then
               echo "::error::$q: an element has no name or nothing to say, a frame runs past the window, or the tree was not read"
               failed=1
             fi
+            cat "$OUT/ax-$name.txt"
             # The whole tree, with where each element is, kept with the
             # results.
-            "$OUT/ax-survey" "$pid" --label "$q" --all > "$OUT/ax-tree-$name.txt" 2>&1 || true
             echo "::group::the whole tree"
             head -150 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
-            kill $pid 2>/dev/null || true
-            wait $pid 2>/dev/null || true
+            read_screen "$q" "$name-legacy" 1 || true
+            if ! diff "$OUT/ax-$name.txt" "$OUT/ax-$name-legacy.txt" > "$OUT/ax-$name-legacy.diff"; then
+              echo "::error::$q: hidden as macOS 14 hides, the tree is not the same"
+              cat "$OUT/ax-$name-legacy.diff"
+              echo "::group::the whole tree, hidden as macOS 14 hides"
+              head -150 "$OUT/ax-tree-$name-legacy.txt"
+              echo "::endgroup::"
+              failed=1
+            fi
           done
+          # A button that opens something says whether it is open, and the
+          # version is a text, as in the renderer.
+          said() {
+            if ! grep -Eq "$2" "$OUT/$1"; then
+              echo "::error::$1 has no line matching: $2"
+              failed=1
+            fi
+          }
+          said ax-state-CONNECTED.txt "AXPopUpButton +'Menu' +collapsed"
+          said ax-state-CONNECTED_click-menuBtn.txt "AXPopUpButton +'Menu' +expanded"
+          said ax-state-CONNECTED.txt "AXPopUpButton +'All regions 1 more' +collapsed"
+          said ax-state-CONNECTED_click-menuBtn_menuSettingsBtn.txt "AXPopUpButton +'Automatic \(recommended\)' +collapsed"
+          said ax-tree-state-CONNECTED.txt "AXStaticText .*'v0\.0\.0-preview'"
           [ "$failed" = 0 ]
 
       - name: Start the renderer preview
@@ -369,6 +406,31 @@ jobs:
           fi
           kill $pid 2>/dev/null || true
           wait $pid 2>/dev/null || true
+
+      # The version's five clicks, made with the pointer: the page listens
+      # on that text (verbose errors, and the logs under the stage, on or
+      # off). After the parity run, which this would put a toast and the
+      # logs into.
+      - name: Clicks on the version
+        run: |
+          APP="$APP_DIR/build/Release/PangeaVPN.app"
+          "$APP/Contents/MacOS/PangeaVPN" --ui-preview="state=CONNECTED" --quit-after=60 > "$OUT/ax-taps.log" 2>&1 &
+          pid=$!
+          sleep 6
+          # Six: the first click on a window that is not in front may only
+          # bring it there, and five within 1.5s of each other are enough.
+          "$OUT/ax-survey" "$pid" --click "v0.0.0-preview" --times 6 | tail -1
+          sleep 1
+          "$OUT/ax-survey" "$pid" --label taps --all > "$OUT/ax-tree-taps.txt" 2>&1 || true
+          kill $pid 2>/dev/null || true
+          wait $pid 2>/dev/null || true
+          if grep -q "Verbose errors enabled" "$OUT/ax-tree-taps.txt"; then
+            echo "clicks on the version turned verbose errors on"
+          else
+            cat "$OUT/ax-tree-taps.txt"
+            echo "::error::clicks on the version did not turn verbose errors on"
+            exit 1
+          fi
 
       - name: Collect logs
         if: always()
