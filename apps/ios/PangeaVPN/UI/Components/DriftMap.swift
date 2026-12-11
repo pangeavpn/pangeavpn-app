@@ -72,6 +72,8 @@ struct DriftMap: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tween: DriftTween
+    // True while a tween runs, the only time the map needs the display's full frame rate.
+    @State private var settling = false
 
     init(state: TunnelState) {
         self.state = state
@@ -80,7 +82,8 @@ struct DriftMap: View {
     }
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        let cadence = DriftCadence.minimumInterval(settling: settling)
+        TimelineView(.animation(minimumInterval: cadence, paused: reduceMotion)) { context in
             Canvas { gc, size in
                 let look = tween.look(at: context.date, animated: !reduceMotion)
                 let orbit = reduceMotion ? 0 : orbitAngle(at: context.date)
@@ -95,7 +98,17 @@ struct DriftMap: View {
                 to: DriftLook.target(for: next),
                 start: now
             )
+            settling = !reduceMotion
         }
+        .task(id: tween.start) { @MainActor in await settle() }
+    }
+
+    // A newer tween cancels this wait and starts its own, so the map stays at full rate between them.
+    private func settle() async {
+        let left = tween.remaining(at: Date())
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        guard !Task.isCancelled else { return }
+        settling = false
     }
 
     private func orbitAngle(at date: Date) -> Double {

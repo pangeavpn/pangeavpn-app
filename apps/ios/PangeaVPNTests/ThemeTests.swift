@@ -121,4 +121,22 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(tween.look(at: start.addingTimeInterval(2), animated: true), DriftLook.target(for: .connected))
         XCTAssertEqual(tween.look(at: start, animated: false), DriftLook.target(for: .connected))
     }
+
+    func testTweenReportsHowLongItStillRuns() {
+        let start = Date()
+        let look = DriftLook.target(for: .connected)
+        let tween = DriftTween(from: look, to: look, start: start)
+        XCTAssertEqual(tween.remaining(at: start), DriftTween.spreadDuration, accuracy: 1e-9)
+        XCTAssertEqual(tween.remaining(at: start.addingTimeInterval(1)), 0.4, accuracy: 1e-9)
+        XCTAssertEqual(tween.remaining(at: start.addingTimeInterval(5)), 0)
+        // The map's first tween starts in the distant past, and a clock set back must not hold it.
+        XCTAssertEqual(DriftTween(from: look, to: look, start: .distantPast).remaining(at: start), 0)
+        XCTAssertEqual(tween.remaining(at: start.addingTimeInterval(-60)), DriftTween.spreadDuration)
+        XCTAssertGreaterThanOrEqual(DriftTween.spreadDuration, DriftTween.tintDuration)
+    }
+
+    func testOnlyATweenDrawsOnEveryFrame() {
+        XCTAssertNil(DriftCadence.minimumInterval(settling: true))
+        XCTAssertEqual(DriftCadence.minimumInterval(settling: false), 1.0 / 30)
+    }
 }

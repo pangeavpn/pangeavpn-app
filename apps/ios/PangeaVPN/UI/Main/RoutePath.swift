@@ -101,6 +101,8 @@ private struct RouteLink: View {
 
     private static let cycle = 3.2
     private static let width: CGFloat = 22
+    // The packet moves a third of a point a frame at this rate, so the display's full rate adds nothing.
+    private static let frameInterval = 1.0 / 30
 
     init(live: Bool, offset: Double) {
         self.live = live
@@ -108,7 +110,7 @@ private struct RouteLink: View {
     }
 
     var body: some View {
-        TimelineView(.animation(paused: !live || reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: Self.frameInterval, paused: !live || reduceMotion)) { context in
             Canvas { gc, size in
                 drawLink(gc, size: size, live: live,
                          pulse: live && !reduceMotion ? pulse(at: context.date) : nil)
