@@ -13,7 +13,7 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
                                          back to the shell       sealed v2 envelope ─> hub
 ```
 
-| Electron today | Native |
+| Electron (gone from the repository) | Native |
 | --- | --- |
 | `src/renderer/index.ts` (the UI's logic) | `daemon/desktopcore/ui`: a line-for-line port over a mini-DOM parsed from `index.html`. Shells render it by element id. |
 | `src/renderer` look (`index.html`, `styles.css`) | One native view tree per platform: `apps/desktop-windows`, `apps/desktop-macos`, `apps/desktop-linux`. Each element is named after its id (`settingsBtn` → `SettingsBtn`). |
@@ -29,12 +29,13 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
    against the renderer with `scripts/parity` (box positions within half a
    pixel, and pixel diffs down to the anti-aliasing floor). See
    `scripts/parity/README.md` for the workflow and what it has taught.
-2. **Old tests are the spec, and they are not edited to make new code pass.**
-   `npm run test:conformance` (apps/desktop) runs the old `*.test.ts` files
-   unchanged against Go. A resolve hook swaps each ported module for an
-   adapter that forwards to `daemon/cmd/pangeacore-conformance`. Where no
-   TS test exists (index.ts, pangeaApiClient.ts), the port is proven
-   differentially against the TypeScript running on the same inputs.
+2. **The Go was ported under the Electron app's own tests.** While the
+   port was made, `npm run test:conformance` ran the old `*.test.ts` files
+   unchanged against Go, and where no TS test existed (index.ts, main.ts,
+   pangeaApiClient.ts) the port was proven differentially against the
+   TypeScript running on the same inputs. Those tests, the harness and the
+   Electron sources left the repository once the port was whole; the
+   recordings of the differential runs stay, and the Go tests replay them.
 3. **Logic lives in Go, not in each UI.** The shells draw what the presenter
    says and send back what the user did. They hold no rules of their own.
 4. **Port from the TypeScript, not from `daemon/mobile`.** The mobile ports
@@ -43,12 +44,15 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
    behaviour. JavaScript semantics the TS relied on (String(), toLowerCase,
    number formatting, UTF-8 decoding) are reproduced by the `JS*` helpers
    in clientkit.
-5. Each ported module gets an entry in `apps/desktop/conformance/ported/`
-   and a commit of its own.
 
 ## Status
 
-### Ported and passing their old tests through conformance
+### Ported under their old tests
+
+Each of these passed its TypeScript module's tests, unchanged, before
+those tests were removed. What tests them now is the Go tests beside them,
+which for some (the CDN and Shadowsocks profiles, the token path list, the
+log sanitizer) are a few cases where the old file had many.
 
 - **`src/shared`**: all of it (ipLiteral, mtu, dns, the endpoint and profile
   builders, hub hosts/creds/methods, fronted endpoints, deadDropBlob,
@@ -74,13 +78,13 @@ privileged Go daemon (`daemon/`) stays exactly as it is.
 - **`main.ts`** → `daemon/desktopcore/mainproc`, function by function under
   main.ts's names. The shell starts it with the core method `app.ready`
   once its HostService answers (`desktopcore/mainprocess.go`); tests and
-  `--preview` never start it. `mainproc/testdata/differential/record.mjs`
-  runs the real main.ts under Node against recording fakes of Electron and
-  of every module that reaches outside the process, and
-  `mainproc/differential_test.go` replays the same scenarios against Go:
-  every host call, dependency call, push, IPC reply, console line and file
-  written must match. Re-record after changing main.ts:
-  `node --no-warnings --import ./daemon/desktopcore/mainproc/testdata/differential/register.mjs daemon/desktopcore/mainproc/testdata/differential/record.mjs`.
+  `--preview` never start it. A recorder ran the real main.ts under Node
+  against recording fakes of Electron and of every module that reaches
+  outside the process, and `mainproc/differential_test.go` replays the
+  same scenarios against Go: every host call, dependency call, push, IPC
+  reply, console line and file written must match. main.ts and the
+  recorder are gone, so `testdata/differential/fixtures.json` is what
+  main.ts did, for good.
 
 ### Also ported
 
@@ -319,28 +323,33 @@ the emulator ends the process while the core loads (golang/go#60996).
 
 ### Electron: what is removed and what is left
 
-- Removed: everything that built or shipped the Electron app. That is
-  `scripts/build-bin/` and the `build-bin*` npm scripts, the desktop
-  package's `pack` script and electron-builder config, the
-  `electron-builder`, `electron-updater` and `app-builder-bin`
-  dependencies, `scripts/verify-windows-installer.mjs`, and the Electron
-  AppImage build in `scripts/install-linux.sh`.
-- Left: `apps/desktop` itself. It is still the reference the parity oracle
-  renders and the home of the tests `npm test` and `test:conformance` run.
-  `electron` stays a devDependency for its types and for `npm run dev`,
-  which runs the reference app. Icons, installer art and the macOS pkg
-  scripts in `apps/desktop/build` are read by the native packaging.
-  Nothing that ships is built from the TypeScript.
-
-### Not started
-
-- Removing `apps/desktop` from the repository (see Open decisions).
+- Removed: the Electron app. First everything that built or shipped it
+  (`scripts/build-bin/`, electron-builder and its config, `electron-updater`,
+  `scripts/verify-windows-installer.mjs`, the Electron AppImage build in
+  `scripts/install-linux.sh`), then the program itself: its main process
+  (`apps/desktop/src/main`), the shared modules only that used, its tests
+  and the conformance harness that ran them against Go, the recorders of
+  the differential fixtures, `npm run dev` and the `electron` dependency.
+  No package in the repository depends on Electron, and nothing installed
+  ever held a file of it.
+- Left in `apps/desktop`, none of it Electron:
+  - `src/renderer`: the page (HTML, CSS, its script and the locale files).
+    A browser draws it for the parity oracle, the Go core embeds its
+    strings, markup and drawings (`npm test` checks the copies are
+    current), and the Android and iOS strings are generated from its
+    locales. `src/main/i18n` holds the strings of the tray and the
+    notifications for the same export.
+  - `build`: icons, installer art and the macOS pkg scripts the native
+    packaging reads. `package.json` carries the version the packaging
+    scripts read.
+- Still naming Electron, because users have it installed: the installers
+  and `scripts/install-linux.sh`, which upgrade an Electron install in
+  place and clear what it left, and the CI jobs that test that upgrade.
 
 ## Building
 
 ```
 node scripts/build-core.mjs --arch arm64   # pangeacore.dll (Windows) / libpangeacore.a (macOS)
-cd apps/desktop && npm run test:conformance
 cd daemon && go test ./desktopcore/... ./internal/clientkit/...
 ```
 
@@ -433,12 +442,10 @@ that the installed app runs `--host-selftest`.
   release again.
   Either keep 12 (drop `@Observable` on the Mac), or have the hub stop
   offering native releases to macOS 12/13 before the first one ships.
-- What is left of Electron: its build and packaging path is gone, and
-  `apps/desktop` stays for now as the reference and test suite, with
-  `electron` as a devDependency (Node stays a build dependency: the
-  oracle, conformance, the i18n and vector exports, the packaging
-  scripts). Still open: whether the tests are moved to Go so that
-  `apps/desktop` and Node can go too.
+- Node stays a build dependency (the oracle, the i18n and vector exports,
+  the packaging scripts), and `apps/desktop` keeps the reference page under
+  its old name. Still open: whether the page and its locales move somewhere
+  named for what they are now.
 - macOS preview runs log font metrics, the text measuring card
   (`--ink-grid`) and where the settings views land (`parityFrame`). They
   cost nothing outside a preview; keep them until parity is signed off, or
