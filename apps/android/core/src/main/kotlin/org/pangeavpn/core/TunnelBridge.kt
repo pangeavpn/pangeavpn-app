@@ -6,11 +6,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -39,7 +39,15 @@ object TunnelBridge : StatusSink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _status = MutableStateFlow(TunnelStatus())
+    /** Every state change as the core pushes it. The byte counters in it only
+     *  move while [liveStatus] is being collected. */
     val status: StateFlow<TunnelStatus> = _status.asStateFlow()
+
+    private val watchers = MutableStateFlow(0)
+
+    /** [status] with moving counters. Collecting it keeps the core polled, so
+     *  collect only while the numbers are on show. */
+    val liveStatus: Flow<TunnelStatus> = status.counted(watchers)
 
     /** Set by the running [PangeaVpnService] so control-plane dials bypass the TUN. */
     @Volatile var protector: (Long) -> Boolean = { true }
@@ -78,14 +86,14 @@ object TunnelBridge : StatusSink {
             json.decodeFromString(Mobile.setHubMethod(method, enabled))
         }
 
+    /** The poll only feeds the counters: state changes are pushed. With the
+     *  screen off nothing reads them, so the process is not woken to fetch them. */
     private fun startPolling() {
         scope.launch {
-            while (isActive) {
-                delay(POLL_INTERVAL_MS)
-                if (_status.value.state == ConnState.CONNECTED) {
-                    runCatchingCancellable { refreshState() }
-                }
+            val wanted = combine(watchers, status) { count, current ->
+                count > 0 && current.state == ConnState.CONNECTED
             }
+            pollWhile(wanted, POLL_INTERVAL_MS) { runCatchingCancellable { refreshState() } }
         }
     }
 
@@ -165,7 +173,13 @@ object TunnelBridge : StatusSink {
         Mobile.stop()
     }
 
-    suspend fun refreshState(): Unit = withContext(Dispatchers.IO) {
-        _status.value = json.decodeFromString(Mobile.state())
+    /** A status pushed while the read was in flight is newer than the read, and
+     *  wins: the last poll before polling rests must not undo a disconnect. */
+    suspend fun refreshState() {
+        withContext(Dispatchers.IO) {
+            val before = _status.value
+            val polled: TunnelStatus = json.decodeFromString(Mobile.state())
+            _status.compareAndSet(before, polled)
+        }
     }
 }

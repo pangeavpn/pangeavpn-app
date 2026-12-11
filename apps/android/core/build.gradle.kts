@@ -42,4 +42,5 @@ dependencies {
     // Built-in Kotlin does not infer kotlin-test's JUnit flavour the way kotlin-android did,
     // so name it: without it kotlin.test.Test is unresolved.
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.coroutines.test)
 }

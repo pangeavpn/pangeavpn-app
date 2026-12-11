@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +35,9 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val status: StateFlow<TunnelStatus> = TunnelBridge.status
+
+    /** [status] with moving byte counters; a screen collects it only while it is on show. */
+    val liveStatus: Flow<TunnelStatus> = TunnelBridge.liveStatus
 
     private val _uiState = MutableStateFlow(ConnectionUiState())
     val uiState: StateFlow<ConnectionUiState> = _uiState.asStateFlow()
