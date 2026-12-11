@@ -143,8 +143,13 @@ Installers:
 
 - **Windows:** native NSIS that upgrades over the Electron install
   (`npm run package:windows`). The release workflow (build-desktop.yml)
-  builds it. It has been installed by hand over the Electron install on a
-  dev machine (ARM64).
+  builds it and, for x64, runs `scripts/ci/windows-upgrade-test.ps1` on
+  the runner: it installs the released Electron 0.8.2, starts it, installs
+  the native installer silently over it, checks the files, the registry,
+  the service and the shortcuts, starts the installed app and its host
+  self-test, installs once more over the running native app, and
+  uninstalls while it runs. It has also been installed by hand over the
+  Electron install on a dev machine (ARM64).
 - **macOS:** the pkg without electron-builder (`npm run package:macos`, see
   [Packaging](#packaging)). The release workflow builds it; CI installs an
   ad-hoc build over Electron 0.8.2 and launches it. The Developer ID path
@@ -242,7 +247,8 @@ updater and an existing install see no difference.
   --version <v>`: a .deb that keeps the Electron package's name and
   /opt/PangeaVPN layout so it upgrades it in place, depending on GTK 4.22 and
   libadwaita 1.9 instead of Electron's libraries, and an AppImage that does
-  not bundle GTK. CI builds both, installs and removes the .deb in its
+  not bundle GTK. A pre-release's Version field is written with a tilde
+  (`0.8.3~rc.5`), so the release is an upgrade from its candidates. CI builds both, installs and removes the .deb in its
   container. Neither installs the daemon's systemd service, which
   scripts/install-linux.sh still sets up, as with Electron. That script
   builds the GTK app and installs it as a plain binary in the .deb's
