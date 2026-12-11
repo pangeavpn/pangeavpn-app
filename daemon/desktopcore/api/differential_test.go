@@ -1,16 +1,15 @@
 package api
 
-// The differential proof of the port. testdata/differential/record.mjs drove
-// the TS PangeaApiClient through every scenario in scenarios.mjs against a
-// fake network and recorded, in order, every request it sent (decrypted),
-// every daemon, proxy and dead-drop call, every hook, every log line and
-// every result. This test plays the same scenarios, with the same rules
-// engine, against the Go Client and requires the same record.
+// The differential proof of the port. A recorder drove the Electron app's
+// TS PangeaApiClient through every scenario against a fake network and
+// recorded, in order, every request it sent (decrypted), every daemon, proxy
+// and dead-drop call, every hook, every log line and every result. This test
+// plays the same scenarios, with the same rules engine, against the Go
+// Client and requires the same record.
 //
-// Re-record after changing the TS client or the scenarios:
-//
-//	node --import ./daemon/desktopcore/api/testdata/differential/register.mjs \
-//	     daemon/desktopcore/api/testdata/differential/record.mjs
+// The TS client and its recorder left the repository with the Electron app,
+// so fixtures.json is what that client did, for good: a scenario is added
+// here by hand now, with what the Go Client should do.
 
 import (
 	"bytes"

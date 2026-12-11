@@ -1,9 +1,9 @@
 package mainproc
 
-// The differential replay: testdata/differential/record.mjs ran the real
-// main.ts under Node against recording fakes of Electron and of every module
-// that reaches outside the process, and wrote what it did in each scenario
-// to fixtures.json. This test plays the same scenarios against the Go port,
+// The differential replay: a recorder ran the Electron app's real main.ts
+// under Node against recording fakes of Electron and of every module that
+// reaches outside the process, and wrote what it did in each scenario to
+// fixtures.json. This test plays the same scenarios against the Go port,
 // with fakes that answer exactly as the recorder's stubs did, and requires
 // the same record: every host call, every dependency call with its
 // arguments, every push to the renderer, every IPC reply, every console
@@ -30,10 +30,9 @@ package mainproc
 //   - a daemon status always carries killSwitchActive (internal/state
 //     sends it), except where a scenario leaves it out on purpose.
 //
-// Regenerate the fixtures after changing main.ts or the scenarios:
-//
-//	node --no-warnings --import ./daemon/desktopcore/mainproc/testdata/differential/register.mjs \
-//	     daemon/desktopcore/mainproc/testdata/differential/record.mjs
+// main.ts and its recorder left the repository with the Electron app, so
+// fixtures.json is what main.ts did, for good: a scenario is added here by
+// hand now, with what the Go port should do.
 
 import (
 	"bytes"
