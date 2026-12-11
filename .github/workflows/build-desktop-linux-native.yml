@@ -422,6 +422,42 @@ jobs:
           test -s "$RUNNER_TEMP/layout.json"
           head -c 300 "$RUNNER_TEMP/layout.json"; echo
 
+      # Every start above is a preview, which needs no daemon. This is the
+      # app as a user starts it, against the service the script has just
+      # set up: it must come up and show sign-in, which it only reaches
+      # once the daemon has answered it; the recovery screen is what it
+      # shows when the daemon has not. Read from its accessibility tree.
+      # The script's closing note holds here too: the group it added is not
+      # this session's yet, so sg starts the app with it, as the next login
+      # will.
+      - name: The installed app, started for real, finds the daemon
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus-daemon at-spi2-core python3-pyatspi gir1.2-atspi-2.0 > /dev/null
+          cat > "$RUNNER_TEMP/real.sh" <<'SH'
+          set -u
+          /opt/PangeaVPN/pangeavpn > "$RUNNER_TEMP/real.log" 2>&1 &
+          pid=$!
+          status=1
+          for i in $(seq 1 40); do
+            sleep 3
+            if ! kill -0 "$pid" 2>/dev/null; then echo "::error::the app exited"; break; fi
+            python3 scripts/a11y/linux-atspi-survey.py --label real --wait 3 > "$RUNNER_TEMP/real-tree.txt" 2>&1 || true
+            if grep -q "'Account number'" "$RUNNER_TEMP/real-tree.txt"; then
+              echo "the app shows sign-in: it reached the daemon"; status=0; break
+            fi
+            if grep -qi "restart service" "$RUNNER_TEMP/real-tree.txt"; then
+              echo "::error::the app shows the service recovery screen: it did not reach the daemon"; break
+            fi
+          done
+          [ "$status" = 0 ] || echo "::error::the app did not reach its sign-in screen"
+          cat "$RUNNER_TEMP/real-tree.txt"
+          kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+          echo "-- the app's log"; tail -n 30 "$RUNNER_TEMP/real.log"
+          exit $status
+          SH
+          sg pangeavpn -c "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -dpi 96' env GTK_A11Y=atspi NO_AT_BRIDGE=0 RUNNER_TEMP='$RUNNER_TEMP' bash '$RUNNER_TEMP/real.sh'"
+
       - name: Run it again, over the running app and daemon
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24 -dpi 96" /opt/PangeaVPN/pangeavpn --ui-preview=state=CONNECTED \
