@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""What a screen reader meets in the Linux app.
+
+Walks the AT-SPI tree of a running PangeaVPN (GTK_A11Y=atspi, on a session
+bus with the accessibility bus up) and prints every interactive widget with
+its role, name, description and states, the unnamed ones first.
+
+  linux-atspi-survey.py [--app pangeavpn] [--wait 20] [--label settings]
+
+Exit status: 0 when the app was found (unnamed widgets are listed and
+counted, and reported as GitHub warnings), 2 when no such app is on the
+accessibility bus, which means the shell's accessibility never started.
+"""
+import argparse
+import sys
+import time
+
+import pyatspi
+
+INTERACTIVE = {
+    "push button", "toggle button", "check box", "radio button", "switch",
+    "entry", "text", "password text", "combo box", "link", "menu item",
+    "check menu item", "radio menu item", "list item", "page tab", "slider",
+    "spin button",
+}
+STATES = {
+    pyatspi.STATE_CHECKED: "checked",
+    pyatspi.STATE_PRESSED: "pressed",
+    pyatspi.STATE_EXPANDED: "expanded",
+    pyatspi.STATE_SELECTED: "selected",
+    pyatspi.STATE_BUSY: "busy",
+    pyatspi.STATE_INVALID_ENTRY: "invalid",
+    pyatspi.STATE_MODAL: "modal",
+}
+
+
+def find_app(name):
+    desktop = pyatspi.Registry.getDesktop(0)
+    seen = []
+    for i in range(desktop.childCount):
+        try:
+            app = desktop.getChildAtIndex(i)
+        except Exception:  # an app that left while we looked
+            continue
+        if app is None:
+            continue
+        seen.append(app.name or "")
+        if (app.name or "").lower() == name.lower():
+            return app, seen
+    return None, seen
+
+
+def walk(acc, depth, out):
+    try:
+        role = acc.getRoleName()
+        name = acc.name or ""
+        description = acc.description or ""
+        state = acc.getState()
+        states = [label for key, label in STATES.items() if state.contains(key)]
+        showing = state.contains(pyatspi.STATE_SHOWING)
+        count = acc.childCount
+    except Exception:
+        return
+    out.append((depth, role, name, description, states, showing))
+    for i in range(count):
+        try:
+            child = acc.getChildAtIndex(i)
+        except Exception:
+            continue
+        if child is not None:
+            walk(child, depth + 1, out)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--app", default="pangeavpn")
+    parser.add_argument("--wait", type=float, default=20)
+    parser.add_argument("--label", default="")
+    parser.add_argument("--tree", action="store_true", help="print the whole tree too")
+    args = parser.parse_args()
+
+    deadline = time.time() + args.wait
+    app, seen = find_app(args.app)
+    while app is None and time.time() < deadline:
+        time.sleep(0.5)
+        app, seen = find_app(args.app)
+    title = args.label or args.app
+    if app is None:
+        print(f"== {title}: no application named {args.app!r} on the accessibility bus (there: {seen})")
+        return 2
+
+    nodes = []
+    walk(app, 0, nodes)
+    if args.tree:
+        for depth, role, name, description, states, showing in nodes:
+            flags = (" [" + ",".join(states) + "]") if states else ""
+            hidden = "" if showing else " (not showing)"
+            print(f"{'  ' * depth}{role}: {name!r}{flags}{hidden}")
+
+    interactive = [n for n in nodes if n[1] in INTERACTIVE and n[5]]
+    unnamed = [n for n in interactive if len(n[2].strip()) <= 1]
+    roles = sorted({n[1] for n in nodes})
+    print(f"== {title}: {len(nodes)} accessibles, {len(interactive)} interactive and showing, {len(unnamed)} unnamed")
+    print(f"   roles in the tree: {', '.join(roles)}")
+    for _, role, name, description, states, _ in unnamed:
+        print(f"     UNNAMED {role:<14} name={name!r} description={description!r}")
+    for _, role, name, description, states, _ in interactive:
+        if len(name.strip()) > 1:
+            flags = (" [" + ",".join(states) + "]") if states else ""
+            more = f"  ({description[:60]})" if description else ""
+            print(f"     {role:<14} {name[:70]!r}{flags}{more}")
+    if unnamed:
+        print(f"::warning::linux accessibility ({title}): {len(unnamed)} interactive widget(s) without a name")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
