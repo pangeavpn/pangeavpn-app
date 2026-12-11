@@ -316,6 +316,7 @@ internal sealed partial class PresenterShell
             {
                 FlagSvg = c.FindClass("multihop-chip-flag")?.SvgMarkup,
                 DomKey = c.Key,
+                A11y = Aria.Of(c),
             };
         }).ToList() ?? [];
         var hint = d["multihopEntryHint"];

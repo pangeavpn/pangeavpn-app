@@ -25,13 +25,15 @@ public sealed class UiActions(UiSession session)
         controls.TryGetValue(nid, out var weak) && weak.TryGetTarget(out var c) ? c : null;
 
     /// <summary>
-    /// A text box for an input element: its text is the element's value,
-    /// typing goes back as input events and focus as a focus event.
+    /// A text box for an input element: its text is the element's value
+    /// and its accessible name the element's, typing goes back as input
+    /// events and focus as a focus event.
     /// </summary>
     public void BindField(UiNode node, TextBox box)
     {
         var nid = node.Nid;
         Bind(node, box);
+        Controls.AriaView.Apply(box, node);
         box.Text = node.Value ?? "";
         box.TextChanged += (_, _) =>
         {
@@ -43,11 +45,12 @@ public sealed class UiActions(UiSession session)
         box.GotFocus += (_, _) => session.Focus(session.Document.ByNid(nid));
     }
 
-    /// <summary>A button for a button element: its click goes back, its state and title are the element's.</summary>
+    /// <summary>A button for a button element: its click goes back, its state, title and accessible name are the element's.</summary>
     public void BindButton(UiNode node, ButtonBase button)
     {
         var nid = node.Nid;
         Bind(node, button);
+        Controls.AriaView.Apply(button, node);
         button.IsEnabled = !node.Disabled;
         button.Visibility = node.Hidden ? Visibility.Collapsed : Visibility.Visible;
         if (node.Attr("title") is { Length: > 0 } title)

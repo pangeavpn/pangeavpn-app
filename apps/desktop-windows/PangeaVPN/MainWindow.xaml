@@ -38,13 +38,13 @@
                            FontFamily="{StaticResource BodyFont}" FontSize="10.4" Foreground="{ThemeResource TextMuted}" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <!-- applyTheme() replaces the SVG with a text glyph: sun in dark, moon in light. -->
-                    <Button x:Name="ThemeToggleBtn" Style="{StaticResource IconButton}"
-                            FontFamily="Segoe UI Symbol" FontSize="13.333">
+                    <c:AriaButton x:Name="ThemeToggleBtn" Style="{StaticResource IconButton}"
+                                  FontFamily="Segoe UI Symbol" FontSize="13.333">
                         <TextBlock x:Name="ThemeGlyph" />
-                    </Button>
-                    <Button x:Name="MenuBtn" Style="{StaticResource IconButton}">
+                    </c:AriaButton>
+                    <c:AriaButton x:Name="MenuBtn" Style="{StaticResource IconButton}">
                         <c:VectorIcon Icon="menu" Width="17" Height="17" />
-                    </Button>
+                    </c:AriaButton>
                 </StackPanel>
             </Grid>
 
@@ -138,7 +138,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="ServerPickerBtn" Style="{StaticResource RegionMoreButton}" Height="28">
+                            <c:AriaButton x:Name="ServerPickerBtn" Style="{StaticResource RegionMoreButton}" Height="28">
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="25" />
@@ -151,11 +151,12 @@
                                     <TextBlock x:Name="RegionMoreCount" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                FontFamily="{StaticResource MonoFont}" FontSize="10.56" Foreground="{ThemeResource TextSecondary}" />
                                 </Grid>
-                            </Button>
+                            </c:AriaButton>
                             <ToggleButton x:Name="MultihopBtn" Grid.Column="1" Style="{StaticResource MultihopToggle}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <c:VectorIcon Icon="multihop" Width="16" Height="16" />
-                                    <TextBlock x:Name="MultihopLabel" VerticalAlignment="Center" />
+                                    <!-- The button's own name: not read apart from it. -->
+                                    <TextBlock x:Name="MultihopLabel" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 </StackPanel>
                             </ToggleButton>
                             <Button x:Name="ServerRotateBtn" Grid.Column="2" Style="{StaticResource IconButton}">
@@ -178,7 +179,7 @@
                     Visibility="Collapsed" UseLayoutRounding="False">
                 <StackPanel>
                     <!-- .collapse-toggle: padding 2px 0, 0.85rem/600, the arrow (1rem, muted) at the end -->
-                    <Button x:Name="LogsToggle" Tag="collapse-toggle" Style="{StaticResource CollapseToggle}">
+                    <c:AriaButton x:Name="LogsToggle" Tag="collapse-toggle" Style="{StaticResource CollapseToggle}">
                         <Grid>
                             <TextBlock x:Name="LogsTitle" VerticalAlignment="Center" FontFamily="{StaticResource BodyFont}"
                                        FontSize="13.6" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimary}" />
@@ -191,7 +192,7 @@
                                 </TextBlock.RenderTransform>
                             </TextBlock>
                         </Grid>
-                    </Button>
+                    </c:AriaButton>
                     <!-- .collapse-content, open: padding-top 12px -->
                     <StackPanel x:Name="LogsSectionContent" Padding="0,12,0,0" Visibility="Collapsed">
                         <!-- .logs-actions: wrapping row, gap 6px, margin-bottom 8px; .btn-ghost at 0.78rem, padding 6px 10px -->

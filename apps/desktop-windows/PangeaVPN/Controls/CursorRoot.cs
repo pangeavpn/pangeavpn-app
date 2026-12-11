@@ -57,6 +57,9 @@ public sealed class CursorRoot : Grid
         PointerExited += (_, _) => last = null;
     }
 
+    // To a screen reader, the layers the page has not taken away (AriaView.SetAway).
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new LayersPeer(this);
+
     public static CssCursor GetCursor(DependencyObject d) => (CssCursor)d.GetValue(CursorProperty);
 
     public static void SetCursor(DependencyObject d, CssCursor value) => d.SetValue(CursorProperty, value);

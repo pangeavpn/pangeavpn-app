@@ -21,7 +21,6 @@ public sealed partial class UpdateModalView : UserControl
         UpdateTitle.DisplayScript();
         UpdateCurrentVersion.GenericMono();
         UpdateLatestVersion.GenericMono();
-        AutomationProperties.SetName(UpdateCloseBtn, Strings.T("settings.close"));
         AutomationProperties.SetLabeledBy(UpdateOverlay, UpdateTitle);
     }
 

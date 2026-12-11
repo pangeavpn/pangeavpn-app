@@ -103,7 +103,11 @@ internal sealed partial class PresenterShell : IDisposable
                 };
             }
             BindOverlays(root);
-            root.Loaded += (_, _) => Wire(root);
+            root.Loaded += (_, _) =>
+            {
+                Wire(root);
+                Describe(session.Document);
+            };
             root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: false);
         }
         window.Activated += (_, e) =>
@@ -228,6 +232,101 @@ internal sealed partial class PresenterShell : IDisposable
         {
             Wire(root);
             WireRegionTiles(root);
+            Describe(d);
+            // A layer or a settings pane shown for the first time has its
+            // controls in the tree once it is laid out: wire and describe
+            // them then, not a patch later.
+            var showing = Views.SettingsFromDom.OpenSubpane(d) + string.Concat(
+                (root as Panel)?.Children.Select(c => c.Visibility == Visibility.Visible ? '1' : '0') ?? []);
+            if (showing != shown)
+            {
+                shown = showing;
+                window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    Wire(root);
+                    Describe(session.Document);
+                });
+            }
+        }
+    }
+
+    // ── For a screen reader ────────────────────────────────────
+
+    // The layers and the settings pane showing at the last patch.
+    private string? shown;
+
+    // The elements index.html gives a class and no id, by the control that
+    // draws each: its name, or the class it carries as its tag.
+    private static readonly (string Name, string? Scope, string Class)[] Classed =
+    [
+        ("brandLogo", null, "brand-logo"),
+        ("loginBrand", "loginScreen", "login-brand"),
+        ("loginOrText", "loginChooser", "login-or"),
+        ("logsToggle", "logsSection", "collapse-toggle"),
+        ("daemon-recovery-brand", "daemonRecoveryScreen", "daemon-recovery-brand"),
+        ("recoveryCode", "daemonRecoveryScreen", "daemon-recovery-code"),
+    ];
+
+    private static readonly HashSet<string> ClassedTags = [.. Classed.Select(c => c.Name)];
+
+    // The window's layers (the children of its root), by the element each draws.
+    private static readonly (string Id, string[] Layers)[] Layers =
+    [
+        ("loadingScreen", ["loadingView"]),
+        ("daemonRecoveryScreen", ["daemonRecoveryView"]),
+        ("toastContainer", ["toastContainer"]),
+        ("loginScreen", ["login"]),
+        ("deviceLimitScreen", ["deviceLimitView"]),
+        ("devicesModal", ["devicesView"]),
+        ("diagnosticsModal", ["diagnosticsView"]),
+        ("updateOverlay", ["updateView"]),
+        ("settingsOverlay", ["settingsView"]),
+        ("serverPickerOverlay", ["serverPicker"]),
+    ];
+
+    // <main class="shell">: the header and its menu, the stage, the logs, and what lies over the stage.
+    private static readonly string[] ShellLayers = ["shellScroll", "expiredView", "uiMessage", "headerMenu", "multihopPopover"];
+
+    /// <summary>
+    /// Tells UI Automation what the page told Chromium's accessibility
+    /// tree. A control named after an element id is that element: its
+    /// name, description, role and states are read off it (Aria), as are
+    /// those of the few elements found by class and of the settings rows
+    /// with no id. And a layer the page has hidden, made inert under an
+    /// overlay or aria-hidden is left out while the shell still draws it.
+    /// </summary>
+    private void Describe(UiDocument d)
+    {
+        foreach (var (id, el) in named)
+        {
+            if (d[id] is { } node)
+            {
+                AriaView.Apply(el, node);
+            }
+        }
+        foreach (var (name, scope, cls) in Classed)
+        {
+            if (named.TryGetValue(name, out var el))
+            {
+                AriaView.Apply(el, (scope is null ? d.Root : d[scope])?.FindClass(cls));
+            }
+        }
+        settings?.Describe(d);
+
+        void Away(UiNode? node, string[] layers)
+        {
+            foreach (var layer in layers)
+            {
+                if (named.TryGetValue(layer, out var el))
+                {
+                    AriaView.SetAway(el, Aria.Away(node));
+                }
+            }
+        }
+        Away(d.Body?.Elements.FirstOrDefault(n => n.Has("shell")), ShellLayers);
+        foreach (var (id, layers) in Layers)
+        {
+            Away(d[id], layers);
         }
     }
 
@@ -441,6 +540,12 @@ internal sealed partial class PresenterShell : IDisposable
                         break;
                 }
             }
+            else if (child is FrameworkElement { Tag: string tag } drawn && string.IsNullOrEmpty(drawn.Name)
+                && ClassedTags.Contains(tag))
+            {
+                // No name of its own: Describe finds it by the class it has for a tag.
+                named.TryAdd(tag, drawn);
+            }
             Wire(child);
         }
     }
@@ -499,6 +604,8 @@ internal sealed partial class PresenterShell : IDisposable
         var tiles = slots.Children.OfType<RegionTile>().ToList();
         for (var i = 0; i < tiles.Count && i < rows.Count; i++)
         {
+            // Its name and its states (aria-current, the entry slot's aria-expanded), which change with no new tile.
+            AriaView.Apply(tiles[i], rows[i]);
             if (wired.Add(tiles[i]))
             {
                 var key = rows[i].Key;

@@ -35,6 +35,9 @@ public sealed record RegionRow(
 
     /// <summary>.is-missing: the entry region has no server left; its name turns to the warning colour.</summary>
     public bool Missing { get; init; }
+
+    /// <summary>What the row's element says to a screen reader, where the row is rebuilt when that changes (the picker).</summary>
+    public AriaProps A11y { get; init; } = AriaProps.None;
 }
 
 /// <summary>buildLoadIndicator(): a clamped, rounded percentage and its level.</summary>
@@ -62,7 +65,6 @@ public sealed class RegionTile : Button
         VerticalContentAlignment = VerticalAlignment.Stretch;
         Template = BareTemplate();
         Tag = "region-row";
-        AutomationProperties.SetName(this, row.Name);
         AutomationProperties.SetAutomationId(this, "region-tile-" + row.Key);
 
         // .region-row: padding 12px, radius 14px, surface over a subtle hairline.
@@ -209,6 +211,9 @@ public sealed class RegionTile : Button
     }
 
     public RegionRow Row { get; }
+
+    // A region's <button>: its states (aria-current, aria-expanded on the entry slot) with it.
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new AriaButtonPeer(this);
 
     // Tiles' load sits absolutely at top 12px / end 12px: a column of the
     // 34x4 bar over the percentage, aligned to the end, gap 4px.

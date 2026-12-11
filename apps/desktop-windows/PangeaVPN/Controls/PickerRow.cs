@@ -40,14 +40,14 @@ internal static class PickerRow
     /// <summary>.region-row: padding 13px 12px, gap 12px, radius 11px.</summary>
     private static Button Row(RegionRow r, bool inWrap, Hooks hooks)
     {
-        var button = new Button
+        var button = new AriaButton
         {
             Style = (Style)Application.Current.Resources["CardButton"],
             Padding = new Thickness(12, 13, 12, 13),
             Tag = "region-row",
             IsEnabled = !r.Disabled,
         };
-        AutomationProperties.SetName(button, r.Name);
+        AriaView.Apply(button, r.A11y);
         AutomationProperties.SetAutomationId(button, "region-row-" + r.Key);
         if (inWrap)
         {
@@ -254,7 +254,7 @@ internal static class PickerRow
         var rotate = new RotateTransform { Angle = region.Expanded ? 180 : 0 };
         chevron.RenderTransform = rotate;
         chevron.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        var expand = new Button
+        var expand = new AriaButton
         {
             Style = (Style)Application.Current.Resources["RegionExpandButton"],
             Content = chevron,
@@ -262,7 +262,10 @@ internal static class PickerRow
             // border-left is physical: under RTL the chevron sits at the wrap's left edge.
             BorderThickness = Ui.Phys(1, 0, 0, 0),
         };
-        AutomationProperties.SetName(expand, Strings.T("region.showServers", "region", region.Row.Name));
+        // aria-expanded follows the disclosure as it turns.
+        void Describe(bool open) =>
+            AriaView.Apply(expand, region.ExpandA11y with { Expanded = open ? AriaTri.True : AriaTri.False });
+        Describe(region.Expanded);
         AutomationProperties.SetAutomationId(expand, "region-expand-" + region.Row.Key);
         Grid.SetColumn(expand, 1);
         head.Children.Add(expand);
@@ -287,6 +290,7 @@ internal static class PickerRow
                 return;
             }
             nodes.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            Describe(open);
             // transform 0.2s cubic-bezier(0.32, 0.72, 0, 1)
             var anim = new DoubleAnimationUsingKeyFrames();
             anim.KeyFrames.Add(new SplineDoubleKeyFrame
@@ -359,13 +363,13 @@ internal static class PickerRow
             Grid.SetColumn(cells[i].Item1, i);
             grid.Children.Add(cells[i].Item1);
         }
-        var button = new Button
+        var button = new AriaButton
         {
             Style = (Style)Application.Current.Resources["RegionNodeButton"],
             Content = grid,
             Tag = "region-node",
         };
-        AutomationProperties.SetName(button, node.Id);
+        AriaView.Apply(button, node.A11y);
         AutomationProperties.SetAutomationId(button, "region-node-" + node.Id);
         button.Click += (_, _) => hooks.Activated?.Invoke(region, node);
         return button;

@@ -1,5 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using PangeaVPN.Controls;
@@ -16,8 +15,6 @@ public sealed partial class DevicesModalView : UserControl
         DevicesModalTitle.Text = Strings.T("devices.title");
         DevicesModalTitle.DisplayScript();
         DevicesModalSubtitle.Text = Strings.T("devices.subtitle");
-        AutomationProperties.SetName(DevicesModal, Strings.T("devices.title"));
-        AutomationProperties.SetName(DevicesModalCloseBtn, Strings.T("settings.close"));
     }
 
     // Opened, closed and filled by the presenter (.update-overlay.visible).
