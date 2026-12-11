@@ -27,6 +27,25 @@ internal static class AriaView
 
     private static readonly ConditionalWeakTable<DependencyObject, Held> Elements = new();
 
+    /// <summary>
+    /// Speaks what a live region of the page gained (<see cref="AriaLive"/>),
+    /// as a UI Automation notification from the window's content: polite
+    /// text waits its turn, assertive text interrupts. Without a peer
+    /// nothing is listening, and nothing is raised.
+    /// </summary>
+    public static void Announce(UIElement? root, AriaAnnouncement a)
+    {
+        if (root is null || a.Text.Length == 0 || FrameworkElementAutomationPeer.FromElement(root) is not { } peer)
+        {
+            return;
+        }
+        peer.RaiseNotificationEvent(
+            AutomationNotificationKind.Other,
+            a.Assertive ? AutomationNotificationProcessing.ImportantAll : AutomationNotificationProcessing.All,
+            a.Text,
+            "PangeaVPN.Live");
+    }
+
     /// <summary>What the control was last told it is.</summary>
     public static AriaProps Of(DependencyObject el) => Elements.TryGetValue(el, out var held) ? held.Props : AriaProps.None;
 

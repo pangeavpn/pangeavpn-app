@@ -21,6 +21,8 @@ internal sealed partial class PresenterShell : IDisposable
 {
     private MainWindow window = null!;
     private readonly UiSession session;
+    // The page's live regions: what they gain is spoken (AriaView.Announce).
+    private readonly AriaLive live = new();
     private readonly Queue<string> clicks = new();
     private readonly HashSet<FrameworkElement> wired = [];
     // Every named element under the window, user controls' own included, by element id.
@@ -176,6 +178,10 @@ internal sealed partial class PresenterShell : IDisposable
         try
         {
             Sync();
+            foreach (var a in live.Update(session.Document))
+            {
+                Controls.AriaView.Announce(window.Content, a);
+            }
             foreach (var r in change.Requests)
             {
                 Carry(r);
