@@ -164,12 +164,49 @@ Installers:
   artifacts; releases do not carry them, as before. Both legs have run
   (the arm64 one on a GitHub arm runner with the same container).
   `scripts/install-linux.sh` builds and installs the GTK app in place of
-  the Electron AppImage; it has not been run on a Linux machine yet.
+  the Electron AppImage. The native workflow runs it on Ubuntu 26.04 over
+  a stand-in Electron AppImage and autostart entry: it checks the binary,
+  the icons, the desktop entry, the autostart entry it repoints, the
+  group, both services and the daemon's answer, starts the installed app,
+  then runs the script again over the running app and daemon. On Ubuntu
+  24.04 it checks that the script refuses the older GTK and installs
+  nothing.
 
 Linux's logic is in GTK-free packages tested on any OS; the GTK code is only
 type-checked off Linux (`go run ./tools/cgocheck ./...`) and is built,
 smoke-run and compared by its workflow. `internal/flow` restates each
 class's layout and `internal/stylesheet/*.css` its look.
+
+### What a screen reader meets
+
+Each shell tells its platform's accessibility API what the page told
+Chromium: an element's role, name, description and states (pressed,
+checked, expanded, selected), what its live regions gain, and what is
+hidden or inert. The rules are the accessible-name computation, restated
+once per shell with no toolkit in it (Linux `internal/a11y`, macOS
+`DomAccessibility.swift`, Windows `Core/Aria.cs` and `Core/AriaLive.cs`); a
+view only says which element it draws. So every name is the page's own, in
+the user's language, and none is written in a shell.
+
+- **Windows:** `scripts/a11y/windows-uia-survey.ps1` reads UI Automation's
+  control view for a list of previews and fails on an interactive control
+  without a name: none across 22 previews (299 before the pass). Live
+  regions arrive as UI Automation notifications, polite or interrupting;
+  a client listening on the window received the connection state and the
+  sign-in error. With the settings, the picker, sign-in or the recovery
+  screen up, what is behind is out of the tree.
+- **Linux:** the native workflow runs four previews on a session bus with
+  the accessibility bus up, and `scripts/a11y/linux-atspi-survey.py` walks
+  the AT-SPI tree: the app must stay up, GTK must not have refused a role
+  or a property, and every interactive widget is listed with its name and
+  states, an unnamed one as a warning. A layer the page makes inert or
+  hides carries GTK's hidden state, which takes it out of the tree.
+- **macOS:** the same reading, applied through SwiftUI's accessibility
+  modifiers, with announcements for live regions. It is compiled and run
+  in CI; nothing reads its tree there.
+
+Nobody has yet used any of the three with Narrator, Orca or VoiceOver: the
+above is what the accessibility APIs report, not how it sounds.
 
 ### When something goes wrong
 
