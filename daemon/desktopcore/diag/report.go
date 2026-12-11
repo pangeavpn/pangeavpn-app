@@ -91,6 +91,9 @@ type Sources struct {
 	// last crashed (CoreCrashLogName in LogDir, and the run before it). The
 	// Electron app had no such file; its report had Crashpad's dumps.
 	CoreCrashLogs bool
+	// ShellLogPath adds the shell's own log (ShellLogName): what the native
+	// window layer logged, which the core's log does not hold.
+	ShellLogPath string
 	// NetworkSurvey is the daemon's survey of how this network treats each
 	// name our routes dial.
 	NetworkSurvey func(ctx context.Context) (string, error)
@@ -317,6 +320,9 @@ func fileSection(name, filePath string) Section {
 	return newSection(name, RedactDiagnostics(text))
 }
 
+// ShellLogName is the log each native shell keeps of itself.
+const ShellLogName = "ui.log"
+
 // CoreCrashLogName is where the Go runtime writes a crash of the app's core
 // (an unrecovered panic, a fatal error), beside the app's log.
 const CoreCrashLogName = "core-crash.log"
@@ -474,6 +480,9 @@ func CollectDiagnostics(ctx context.Context, sources Sources) (*Payload, error) 
 		fileSection("app.log", filepath.Join(sources.LogDir, sources.LogFileName)),
 		fileSection("app.log.1", filepath.Join(sources.LogDir, sources.LogFileName+".1")),
 		crashSection(sources.CrashDumpsDir),
+	}
+	if sources.ShellLogPath != "" {
+		sections = append(sections, fileSection(ShellLogName, sources.ShellLogPath))
 	}
 	if sources.CoreCrashLogs {
 		sections = append(sections, coreCrashSection(sources.LogDir))
