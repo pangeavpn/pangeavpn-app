@@ -1,14 +1,31 @@
 name: Build Android
 
+# Only for a change to what the Android apps are built from: the apps, the
+# Go core, the strings they are generated from. A desktop change builds no
+# Android app.
 on:
   push:
     branches:
       - android
       - master
+    paths:
+      - 'apps/android/**'
+      - 'daemon/**'
+      - 'apps/desktop/src/renderer/i18n/**'
+      - 'scripts/gen-android-strings.mjs'
+      - 'scripts/fetch-naive-android.mjs'
+      - '.github/workflows/build-android.yml'
   pull_request:
     branches:
       - android
       - master
+    paths:
+      - 'apps/android/**'
+      - 'daemon/**'
+      - 'apps/desktop/src/renderer/i18n/**'
+      - 'scripts/gen-android-strings.mjs'
+      - 'scripts/fetch-naive-android.mjs'
+      - '.github/workflows/build-android.yml'
   workflow_dispatch:
     inputs:
       naive_run_id:
