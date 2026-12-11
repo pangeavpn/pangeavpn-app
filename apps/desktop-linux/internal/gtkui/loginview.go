@@ -193,6 +193,7 @@ func newLoginView(s *Shell) *loginView {
 	s.wireClick(v.settings, "loginSettingsBtn")
 	tools.Append(v.settings)
 	v.root.AddOverlay(tools)
+	s.acc.bindLogin(v, word, orRow)
 	return v
 }
 

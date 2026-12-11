@@ -50,6 +50,7 @@ func newMenuView(s *Shell) *menuView {
 		}
 	})
 	s.root.AddController(press)
+	s.acc.bindMenu(v)
 	return v
 }
 

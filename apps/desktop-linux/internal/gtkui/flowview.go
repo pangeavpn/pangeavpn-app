@@ -33,6 +33,8 @@ type flowView struct {
 	// sent is the layout last reported to the presenter, by nid.
 	sent       map[int64]ui.Geometry
 	geomQueued bool
+	// acc reads what each element says to assistive technology (a11y.go).
+	acc accReader
 }
 
 // container is a box or grid a flow widget is packed in.
@@ -73,6 +75,9 @@ type flowWidget struct {
 	// scrollTop its content was not yet tall enough for (-1: none).
 	sw      *gtk.ScrolledWindow
 	wantTop float64
+
+	// acc is what the widget's accessible side was last told (a11y.go).
+	acc flowAcc
 }
 
 func newFlowView(s *Shell) *flowView {
@@ -101,16 +106,21 @@ func (f *flowView) detach(w *flowWidget) {
 
 // render returns the widget for it, built or updated.
 func (f *flowView) render(it flow.Item) gtk.Widgetter {
+	acc := f.accessible(it.NID)
 	w := f.nodes[it.NID]
-	if w == nil || w.sig != it.Sig() {
+	// A widget takes its accessible role once, so another role is another
+	// widget, as another kind is.
+	if w == nil || w.sig != it.Sig() || w.acc.role != acc.Role {
 		if w != nil {
 			f.detach(w)
 		}
 		w = f.build(it)
+		w.setRole(acc.Role)
 		f.nodes[it.NID] = w
 	}
 	w.seen = f.gen
 	f.update(w, it)
+	w.accessible(acc)
 	return w.outer
 }
 
