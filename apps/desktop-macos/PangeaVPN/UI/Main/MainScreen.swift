@@ -252,6 +252,12 @@ struct HeroState: View {
                     HeroChip(node: split, labelClass: "hero-split-label", ink: look.accent, iconSize: 12,
                              tracking: 0.06, background: .glow, borderMix: 0.38)
                 }
+                // .hero-split.hero-inspect: the split chip in the warning colour.
+                if let inspect = doc["heroInspect"], inspect.shown {
+                    HeroChip(node: inspect, labelClass: "hero-split-label", ink: look.p.warning, iconSize: 12,
+                             tracking: 0.06, background: .tint, borderMix: 0.38)
+                        .help(inspect.attr("title") ?? "")
+                }
             }
             HeroHeadline(node: doc["heroHeadline"])
             // One line, always: a long error scrolls inside the strip.
@@ -287,9 +293,11 @@ struct HeroDot: View {
     }
 }
 
-/// .hero-pq / .hero-split: an 18px pill with an icon and a tracked label.
+/// .hero-pq / .hero-split / .hero-inspect: an 18px pill with an icon and a
+/// tracked label. Its fill is the ink's gradient (16% to 4%), the accent's
+/// glow, or the ink at 14% (.hero-inspect's color-mix).
 struct HeroChip: View {
-    enum Fill { case gradient, glow }
+    enum Fill { case gradient, glow, tint }
     let node: UiNode
     let labelClass: String
     let ink: RGBA
@@ -301,6 +309,7 @@ struct HeroChip: View {
 
     var body: some View {
         let size: CGFloat = 9.92
+        let flat: Color = background == .tint ? ink.alpha(0.14).color : look.accentGlow.color
         HStack(spacing: 4) {
             NodeIcon(node: node, size: iconSize, color: ink.color)
             CSSText(node.findClass(labelClass)?.textContent ?? "", Fonts.bodyNS(size, .bold), ink.color, tracking: size * tracking)
@@ -312,7 +321,7 @@ struct HeroChip: View {
             Capsule().fill(background == .gradient
                 ? AnyShapeStyle(LinearGradient(colors: [ink.alpha(0.16).color, ink.alpha(0.04).color],
                                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                : AnyShapeStyle(look.accentGlow.color))
+                : AnyShapeStyle(flat))
         )
         .overlay(Capsule().strokeBorder(ink.alpha(borderMix).color, lineWidth: 1))
     }
