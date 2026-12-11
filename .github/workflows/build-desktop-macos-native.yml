@@ -568,12 +568,11 @@ jobs:
 
       # The launch above is the host self-test, which shows no real screen.
       # This is the app as a user starts it, against the daemon the pkg has
-      # just installed: its main process must start, and its window reach
+      # just installed: its main process must start, and it must reach
       # sign-in, which it shows only once the daemon has answered (the
-      # service recovery screen is what it shows when it has not). The
-      # window is read through the accessibility API, as VoiceOver reads
-      # it; where the runner does not allow that, it is a warning. Started
-      # again, the app must hand over to the one running.
+      # service recovery screen is what it shows when it has not). The app
+      # logs each screen it shows. Started again, it must hand over to the
+      # one running.
       - name: Start the installed app as a user does
         run: |
           APP=/Applications/PangeaVPN.app
@@ -581,69 +580,67 @@ jobs:
           fail=""
           "$APP/Contents/MacOS/PangeaVPN" > "$log" 2>&1 &
           pid=$!
-          started=""
-          for i in $(seq 1 30); do
+          screen=""
+          for i in $(seq 1 120); do
             sleep 1
             kill -0 $pid 2>/dev/null || break
-            if grep -q "app: main process started" "$log"; then started=1; break; fi
+            if grep -q "ui: screen sign-in" "$log"; then screen="sign-in"; break; fi
+            if grep -q "ui: screen recovery" "$log"; then screen="recovery"; break; fi
           done
           if ! kill -0 $pid 2>/dev/null; then
             tail -40 "$log"; echo "::error::the app exited on a real start"; exit 1
           fi
-          if [ -z "$started" ]; then
-            tail -40 "$log"; kill $pid; echo "::error::the main process did not start within 30 s"; exit 1
+          if grep -q "app: main process started" "$log"; then
+            echo "the main process started"
+          else
+            echo "::error::the main process did not start"; fail=1
           fi
-          echo "the main process started"
+          grep "ui: screen " "$log" || true
+          case "$screen" in
+            sign-in) echo "the app shows sign-in: it reached the daemon" ;;
+            recovery) echo "::error::the app shows the service recovery screen: it did not reach the daemon"; fail=1 ;;
+            *) echo "::error::the app reached neither sign-in nor service recovery in 120 s"; fail=1 ;;
+          esac
 
+          # What VoiceOver would be given, for the record: the runner may
+          # not let System Events read another app's window, so nothing
+          # here fails the step.
           cat > "$OUT/ax.applescript" <<'AS'
           on run argv
             set thePid to (item 1 of argv) as integer
             tell application "System Events"
               tell (first process whose unix id is thePid)
-                set out to ""
-                repeat with e in (entire contents of window 1)
-                  try
-                    set r to role of e
-                    set d to ""
+                set out to "windows: " & (count of windows) & linefeed
+                repeat with w in windows
+                  set out to out & "window: " & (name of w as text) & ", " & (count of (entire contents of w)) & " elements" & linefeed
+                  repeat with e in (entire contents of w)
                     try
-                      set d to description of e
+                      set r to role of e
+                      set d to ""
+                      try
+                        set d to description of e
+                      end try
+                      set n to ""
+                      try
+                        set n to name of e as text
+                      end try
+                      set out to out & r & tab & d & tab & n & linefeed
                     end try
-                    set n to ""
-                    try
-                      set n to name of e as text
-                    end try
-                    set out to out & r & tab & d & tab & n & linefeed
-                  end try
+                  end repeat
                 end repeat
                 return out
               end tell
             end tell
           end run
           AS
-          screen=""
-          for i in $(seq 1 30); do
-            sleep 3
-            kill -0 $pid 2>/dev/null || break
-            # At most 25 s a read: a permission prompt nobody answers must
-            # not hold the step. A refusal is not going to change.
-            if ! perl -e 'alarm 25; exec @ARGV' osascript "$OUT/ax.applescript" "$pid" > "$OUT/ax.txt" 2> "$OUT/ax.err"; then
-              if grep -Eqi "not allowed|not authori[sz]ed|assistive|-1743|-1719|-25211" "$OUT/ax.err"; then break; fi
-              continue
-            fi
-            if grep -q "Account number" "$OUT/ax.txt"; then screen="sign-in"; break; fi
-            if grep -qi "Restart service" "$OUT/ax.txt"; then screen="recovery"; break; fi
-          done
-          echo "the window shows: ${screen:-unread}"
-          if [ -s "$OUT/ax.txt" ]; then
+          # At most 25 s: a permission prompt nobody answers must not hold
+          # the step.
+          if perl -e 'alarm 25; exec @ARGV' osascript "$OUT/ax.applescript" "$pid" > "$OUT/ax.txt" 2> "$OUT/ax.err"; then
             echo "-- what the accessibility API reports (role, description, name)"
             grep -Ev "^(AXGroup|AXStaticText|AXImage|AXScrollArea|AXUnknown)" "$OUT/ax.txt" | head -40 || true
-            echo "-- $(wc -l < "$OUT/ax.txt" | tr -d ' ') elements in all"
+          else
+            echo "-- the accessibility API was not readable here: $(head -c 300 "$OUT/ax.err" | tr '\n' ' ')"
           fi
-          case "$screen" in
-            sign-in) echo "the app reached the daemon" ;;
-            recovery) echo "::error::the app shows the service recovery screen: it did not reach the daemon"; fail=1 ;;
-            *) echo "::warning::could not read the app's window through the accessibility API: $(head -c 300 "$OUT/ax.err" 2>/dev/null | tr '\n' ' ')" ;;
-          esac
 
           # A second start hands over to the first and exits.
           "$APP/Contents/MacOS/PangeaVPN" > "$OUT/real-second.log" 2>&1 &
