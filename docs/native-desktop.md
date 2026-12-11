@@ -155,7 +155,8 @@ Installers:
   and still reaches sign-in. It installs
   once more over that running app, and uninstalls while it runs. A second
   job runs the whole test on a Windows on Arm runner, for the arm64
-  installer and for the x64 one under emulation. The installer, a 32-bit
+  installer and for the x64 one under emulation (half an hour, so on
+  master, a tag or a manual run, not on a pull request). The installer, a 32-bit
   program, takes PowerShell from `Sysnative`: the x86 one it would
   otherwise start is emulated on Arm, at 70 seconds a start on that
   runner, which made an install 12 minutes. It has also been installed by
@@ -255,7 +256,8 @@ the user's language, and none is written in a shell.
     (a text, a control, a field, a named image) hides itself: a false on
     an element shows nothing it should not. No runner has macOS 14, so
     `PANGEAVPN_AX_LEGACY_HIDING=1` takes that way on any macOS and CI
-    reads every preview a second time with it: the same elements, but for
+    reads the four previews with a hidden layer a second time with it: the
+    same elements, but for
     a group, a grid or a scroll area in a hidden layer (the settings'
     own under a card), which holds other views and so stays, with no
     name and nothing in it. What macOS 14 itself does with all this has
@@ -270,6 +272,27 @@ the user's language, and none is written in a shell.
 
 Nobody has yet used any of the three with Narrator, Orca or VoiceOver: the
 above is what the accessibility APIs report, not how it sounds.
+
+### What CI runs, and when
+
+A pull request runs only what its change could break, so that a push is
+answered in minutes:
+
+| Changed | Runs on the pull request |
+|---|---|
+| `apps/desktop-macos` | build-desktop-macos-native.yml: build, self-test, accessibility, parity; pkg installed over Electron |
+| `apps/desktop-linux` | build-desktop-linux-native.yml: vet, test, parity, accessibility, deb and AppImage; install-linux.sh |
+| `apps/desktop-windows`, `apps/desktop`, `packages`, `scripts` | build-desktop.yml: the tests on three systems, the Windows x64 installer, its smoke run, accessible names and the upgrade over Electron |
+| `apps/desktop/src/renderer` | all three of the above: it is what the previews are compared with |
+| `daemon` | all three, and the Android and iOS builds, which share the Go core |
+| `apps/android`, `apps/ios` | their own workflow only (iOS renders one device's gallery) |
+| docs only | nothing |
+
+Left to a push to master, a tag and a manual run (`gh workflow run
+<file> --ref <branch>` runs any of them on a branch): the Windows on Arm
+upgrade tests, the arm64 Windows installer, the signed macOS pkgs and the
+Linux packages of build-desktop.yml, the other three iOS galleries, and
+CodeQL (also weekly).
 
 ### When something goes wrong
 
