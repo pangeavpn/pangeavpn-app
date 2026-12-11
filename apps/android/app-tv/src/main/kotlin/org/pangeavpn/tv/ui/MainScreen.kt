@@ -35,9 +35,10 @@ import org.pangeavpn.core.Region
 import org.pangeavpn.core.groupRegions
 import org.pangeavpn.core.model.ConnState
 import org.pangeavpn.core.model.TunnelStatus
+import org.pangeavpn.core.nodeFor
 import org.pangeavpn.core.pickNode
-import org.pangeavpn.core.regionLoad
 import org.pangeavpn.core.regionOfServer
+import org.pangeavpn.core.shownServerId
 import org.pangeavpn.core.viewmodel.ConnectionViewModel
 import org.pangeavpn.core.viewmodel.SettingsViewModel
 import org.pangeavpn.tv.BuildConfig
@@ -71,8 +72,9 @@ fun MainScreen(connectionViewModel: ConnectionViewModel, settingsViewModel: Sett
     LaunchedEffect(Unit) { connectFocusRequester.requestFocus() }
 
     val regions = remember(uiState.servers) { groupRegions(uiState.servers) }
-    val selectedRegionKey = remember(regions, uiState.selectedServerId) {
-        uiState.selectedServerId?.let { regionOfServer(regions, it) }?.key
+    val shownId = shownServerId(uiState.selectedServerId, status.state == ConnState.CONNECTED, status.serverId)
+    val selectedRegionKey = remember(regions, shownId) {
+        shownId?.let { regionOfServer(regions, it) }?.key
     }
 
     Box(
@@ -111,6 +113,7 @@ fun MainScreen(connectionViewModel: ConnectionViewModel, settingsViewModel: Sett
                     status = status,
                     regions = regions,
                     selectedRegionKey = selectedRegionKey,
+                    shownId = shownId,
                     connectFocusRequester = connectFocusRequester,
                     onRegionClick = { region ->
                         val node = pickNode(region)
@@ -146,6 +149,7 @@ private fun HeroPanel(
     status: TunnelStatus,
     regions: List<Region>,
     selectedRegionKey: String?,
+    shownId: String?,
     connectFocusRequester: FocusRequester,
     onRegionClick: (Region) -> Unit,
     onConnectClick: () -> Unit,
@@ -191,9 +195,9 @@ private fun HeroPanel(
                     ServerRow(
                         name = region.name,
                         country = region.country,
-                        load = regionLoad(region),
+                        load = nodeFor(region, shownId).load,
                         selected = region.key == selectedRegionKey,
-                        subtitle = pickNode(region).id,
+                        subtitle = nodeFor(region, shownId).id,
                         onClick = { onRegionClick(region) },
                     )
                 }

@@ -35,10 +35,11 @@ import androidx.compose.ui.unit.dp
 import org.pangeavpn.app.BuildConfig
 import org.pangeavpn.core.groupRegions
 import org.pangeavpn.core.model.ConnState
+import org.pangeavpn.core.nodeFor
 import org.pangeavpn.core.pickNode
-import org.pangeavpn.core.regionLoad
 import org.pangeavpn.core.regionOfServer
 import org.pangeavpn.core.regionSlots
+import org.pangeavpn.core.shownServerId
 import org.pangeavpn.core.viewmodel.ConnectionViewModel
 import org.pangeavpn.ui.R
 import org.pangeavpn.ui.components.AllRegionsRow
@@ -78,8 +79,9 @@ fun MainScreen(
     val sheetState = rememberModalBottomSheetState()
 
     val regions = remember(uiState.servers) { groupRegions(uiState.servers) }
-    val selectedRegionKey = remember(regions, uiState.selectedServerId) {
-        uiState.selectedServerId?.let { regionOfServer(regions, it) }?.key
+    val shownId = shownServerId(uiState.selectedServerId, status.state == ConnState.CONNECTED, status.serverId)
+    val selectedRegionKey = remember(regions, shownId) {
+        shownId?.let { regionOfServer(regions, it) }?.key
     }
     val slots = remember(regions, selectedRegionKey) { regionSlots(regions, selectedRegionKey) }
 
@@ -148,9 +150,9 @@ fun MainScreen(
                             ServerRow(
                                 name = region.name,
                                 country = region.country,
-                                load = regionLoad(region),
+                                load = nodeFor(region, shownId).load,
                                 selected = region.key == selectedRegionKey,
-                                subtitle = pickNode(region).id,
+                                subtitle = nodeFor(region, shownId).id,
                                 onClick = { connectionViewModel.selectServer(pickNode(region).id) },
                             )
                         }
@@ -209,9 +211,9 @@ fun MainScreen(
                         ServerRow(
                             name = region.name,
                             country = region.country,
-                            load = regionLoad(region),
+                            load = nodeFor(region, shownId).load,
                             selected = region.key == selectedRegionKey,
-                            subtitle = pickNode(region).id,
+                            subtitle = nodeFor(region, shownId).id,
                             onClick = {
                                 connectionViewModel.selectServer(pickNode(region).id)
                                 showServerSheet = false
