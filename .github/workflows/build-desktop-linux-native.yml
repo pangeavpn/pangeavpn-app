@@ -132,10 +132,27 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: apps/desktop-linux/go.mod
-          cache: true
-          cache-dependency-path: |
-            apps/desktop-linux/go.sum
-            daemon/go.sum
+          cache: false
+
+      # setup-go's own cache is saved once a key, by whichever job ends
+      # first, a failed one too: this job met one with no compiled GTK
+      # binding in it every time, and vet took eleven minutes compiling
+      # gotk4 again. This one is saved after the build, by a run that got
+      # that far.
+      - name: Where Go keeps its caches
+        id: gocache
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Go caches
+        id: gorestore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: linux-native-go-${{ hashFiles('apps/desktop-linux/go.sum', 'daemon/go.sum') }}
 
       - name: Vet
         working-directory: apps/desktop-linux
@@ -156,6 +173,15 @@ jobs:
           go build -trimpath -buildvcs=false -ldflags "-X main.version=0.0.0-ci.${GITHUB_RUN_NUMBER}" -o pangeavpn .
           ls -la pangeavpn
           ldd pangeavpn | grep -E 'gtk|adwaita|X11' || true
+
+      - name: Save the Go caches
+        if: steps.gorestore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: linux-native-go-${{ hashFiles('apps/desktop-linux/go.sum', 'daemon/go.sum') }}
 
       - name: Smoke run
         working-directory: apps/desktop-linux
