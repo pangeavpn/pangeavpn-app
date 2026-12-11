@@ -60,6 +60,12 @@ type Shell struct {
 	fields    map[string]*field
 	focusedID string
 
+	// acc tells the hand-built views' widgets what their elements say to
+	// assistive technology; live follows the document's live regions
+	// (a11y.go).
+	acc  accBinder
+	live liveRegions
+
 	// onKey is the host's window.key hook (set by the host).
 	onKey func(key string, ctrl, shift, alt, meta bool)
 }
@@ -85,6 +91,7 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	s.menu = newMenuView(s)
 	s.login = newLoginView(s)
 	s.loading = newLoadingView()
+	s.acc.bind(s.loading.title, "loadingScreen h1")
 	// styles.css's z-indexes: the shell (1) with its message (5) and menu
 	// (100), the sign-in screen (900), loading (1000); the flow screens
 	// slot in between by theirs.
@@ -160,6 +167,8 @@ func (s *Shell) changed(c uitree.Change) {
 	s.menu.update(d)
 	s.login.update(d)
 	s.updateScreens(d)
+	s.acc.apply(d)
+	s.announce(s.live.Update(d, c.Replaced))
 	if s.painter != nil {
 		m := views.MainOf(d)
 		now := time.Now()

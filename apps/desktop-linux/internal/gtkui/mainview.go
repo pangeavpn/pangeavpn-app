@@ -255,6 +255,7 @@ func newMainView(s *Shell) *mainView {
 	v.message.SetHAlign(gtk.AlignStart)
 	v.message.SetVAlign(gtk.AlignEnd)
 	v.message.SetCanTarget(false)
+	s.acc.bindMain(v, header, tools)
 	return v
 }
 
@@ -373,6 +374,8 @@ type tile struct {
 	badge     *gtk.Label
 	role      *gtk.Label
 	nid       int64
+	// What the button and the flag were last told for a screen reader.
+	acc, flagAcc tileAcc
 }
 
 func (v *mainView) newTile() *tile {
@@ -436,6 +439,8 @@ func (v *mainView) updateRegions(regions []views.Region, multihop bool) {
 	for len(v.tiles) < len(regions) {
 		t := v.newTile()
 		i := len(v.tiles)
+		// Its row's accessible roles, before it is in the window.
+		v.s.acc.bindTile(t, v.s.sess.Document(), regions[i].NID)
 		v.regions.Attach(t.btn, i%2, i/2, 1, 1)
 		v.tiles = append(v.tiles, t)
 	}
@@ -449,6 +454,7 @@ func (v *mainView) updateRegions(regions []views.Region, multihop bool) {
 		t.nid = r.NID
 		t.btn.SetSensitive(!r.Disabled)
 		t.btn.SetTooltipText(r.Title)
+		v.s.acc.bindTile(t, v.s.sess.Document(), r.NID)
 		setClass(t.btn, "current", r.Current)
 		t.flag.set(r.Flag)
 		setText(t.name, r.Name)
