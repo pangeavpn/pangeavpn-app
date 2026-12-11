@@ -198,6 +198,45 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The same upgrade on Windows on Arm, with the installers the job above
+  # built: the arm64 one over the Electron arm64 install, as an Arm PC's user
+  # makes it, and the x64 one, which Windows also runs there under emulation.
+  # The x64 app once died while loading the core on such a machine
+  # (NativeMethods.Start), which no x64 runner can show.
+  windows-arm:
+    name: Windows on Arm (arm64, and x64 emulated)
+    runs-on: windows-11-arm
+    needs: build-windows
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pangeavpn-windows-installers
+          path: installers
+
+      - name: Upgrade over the Electron install (arm64)
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Get-ChildItem -Recurse installers -Filter *.exe | ForEach-Object { $_.FullName }
+          $installer = (Get-ChildItem -Recurse installers -Filter 'PangeaVPN-Setup-*-arm64.exe' | Select-Object -First 1).FullName
+          ./scripts/ci/windows-upgrade-test.ps1 -Installer $installer -Arch arm64
+
+      - name: Upgrade over the Electron install (x64, emulated)
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $installer = (Get-ChildItem -Recurse installers -Filter 'PangeaVPN-Setup-*-x64.exe' | Select-Object -First 1).FullName
+          ./scripts/ci/windows-upgrade-test.ps1 -Installer $installer -Arch x64
+
   build-mac:
     name: macOS (arm64 + x64)
     runs-on: macos-latest

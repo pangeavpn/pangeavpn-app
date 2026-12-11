@@ -951,7 +951,9 @@ function Update-RunningApp {
   Assert-That ($code -eq 0) 'the native installer exits with 0 over the running app' "$code (2: its script aborted, as when the app cannot be closed)"
   $running = @(Get-ProcessesUnder $dir)
   Assert-That ($running.Count -eq 0) "no process runs from $dir (it closed the app's $count and started none)" (Format-Processes $running)
-  Assert-MatchesStaged $dir
+  if ($StagedDir) {
+    Assert-MatchesStaged $dir
+  }
   $entries = @(Get-UninstallEntries)
   Assert-That ($entries.Count -eq 1) 'still one PangeaVPN entry in Apps & features' (Format-Entries $entries)
   $up = Wait-Until { (Get-DaemonService).State -eq $ServiceRunning } $Timeout.ServiceRunning
