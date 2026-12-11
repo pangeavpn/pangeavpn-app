@@ -297,9 +297,11 @@ Section "install" INSTALL_SECTION_ID
   ; Whatever of the Electron runtime its uninstaller did not take with it.
   !insertmacro PangeaRemoveElectronFiles
 
+  !insertmacro PANGEA_EXTRACT_BEGIN
   SetOutPath $INSTDIR
   File /oname=uninstallerIcon.ico "${INSTALLER_ICON}"
   File /r "${APP_DIR}\*.*"
+  !insertmacro PANGEA_EXTRACT_END
   WriteUninstaller "$INSTDIR\${UNINSTALL_FILENAME}"
 
   !insertmacro registryAddInstallInfo

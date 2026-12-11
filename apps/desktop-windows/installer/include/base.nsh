@@ -319,3 +319,41 @@ Var IsPowerShellAvailable ; 0 = available, 1 = not available
     ${endIf}
   FunctionEnd
 !macroend
+
+; --- Replacing files that may still be in use --------------------------------
+; A silent NSIS install that cannot open a file for writing skips it, goes on
+; and exits 0: an update over a file something still holds would leave two
+; versions mixed together and call it a success. electron-builder met this
+; with a retry loop around its archive; this does the same for File.
+;
+; (Whether the executable can be written is not asked beforehand: an update
+; first runs the old version's uninstaller, which moves the old files out by
+; renaming them, and that works on an executable still running. Asking would
+; only add a way to fail.)
+
+; Around the File commands. Silent, a file that could not be written sends
+; the whole extraction round again, after closing whatever of the app came
+; back, up to five times; then the install ends with exit code 2 instead of
+; reporting a half-replaced app as installed. With its window up NSIS asks
+; about each file itself (Abort, Retry, Ignore), and that answer stands.
+!macro PANGEA_EXTRACT_BEGIN
+  StrCpy $R8 0
+  pangea_extract_again:
+  ClearErrors
+!macroend
+
+!macro PANGEA_EXTRACT_END
+  ${If} ${Errors}
+  ${AndIf} ${Silent}
+    IntOp $R8 $R8 + 1
+    ${If} $R8 <= 5
+      DetailPrint "$(appClosing)"
+      !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1
+      Sleep 2000
+      Goto pangea_extract_again
+    ${EndIf}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ClearErrors
+!macroend
