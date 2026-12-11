@@ -243,7 +243,7 @@ jobs:
             fi
             # The whole tree, with where each element is, kept with the
             # results.
-            "$OUT/ax-survey" "$pid" --label "$q" --all > "$OUT/ax-tree-$name.txt" 2>&1 || true
+            "$OUT/ax-survey" "$pid" --label "$q" --all --attributes > "$OUT/ax-tree-$name.txt" 2>&1 || true
             echo "::group::the whole tree"
             head -120 "$OUT/ax-tree-$name.txt"
             echo "::endgroup::"
