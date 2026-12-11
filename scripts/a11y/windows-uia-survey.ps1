@@ -28,6 +28,13 @@
   A preview with fewer interactive controls than this fails too (0): where
   the tree could not be read, nothing is unnamed either.
 
+.PARAMETER PointerClick
+  The AutomationId of an element to click with the pointer before the tree
+  is read, -PointerClicks times, 0.2s apart: what a preview's click= cannot
+  show, since that goes straight to the page. It moves the real pointer and
+  clicks where the element says it is, so it is for a runner's desktop, not
+  one somebody is working at.
+
 .PARAMETER Wait
   Seconds to let a preview settle before reading it (5). daemon=down shows
   its recovery screen only once enough status polls have failed: -Wait 50.
@@ -38,10 +45,19 @@ param(
   [switch]$All,
   [switch]$Raw,
   [int]$Wait = 5,
-  [int]$MinInteractive = 0
+  [int]$MinInteractive = 0,
+  [string]$PointerClick = '',
+  [int]$PointerClicks = 1
 )
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
+if ($PointerClick) {
+  Add-Type -Namespace Survey -Name Pointer -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
+'@
+}
 $kinds = 'Button','CheckBox','ComboBox','Edit','Hyperlink','ListItem','MenuItem','RadioButton','TabItem','Slider','SplitButton'
 $view = if ($Raw) { [System.Windows.Automation.Condition]::TrueCondition } else { [System.Windows.Automation.Automation]::ControlViewCondition }
 
@@ -71,6 +87,24 @@ foreach ($q in $Queries) {
     # A preview's click=a,b,… runs one click every 700ms once the window is up.
     $clicks = if ($q -match '(^|&)click=([^&]*)') { @($Matches[2].Split(',')).Count } else { 0 }
     Start-Sleep -Milliseconds ($Wait * 1000 + [Math]::Max(0, $clicks - 4) * 700)
+    if ($PointerClick) {
+      $byId = New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $PointerClick)
+      $aim = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byId)
+      if (-not $aim) { "== $q : no element with the id $PointerClick to click"; $failed++; continue }
+      $box = $aim.Current.BoundingRectangle
+      $x = [int]($box.X + $box.Width / 2); $y = [int]($box.Y + $box.Height / 2)
+      [Survey.Pointer]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+      [Survey.Pointer]::SetCursorPos($x, $y) | Out-Null
+      Start-Sleep -Milliseconds 300
+      for ($i = 0; $i -lt $PointerClicks; $i++) {
+        [Survey.Pointer]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)   # left button down
+        Start-Sleep -Milliseconds 40
+        [Survey.Pointer]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)   # and up
+        Start-Sleep -Milliseconds 200
+      }
+      Start-Sleep -Milliseconds 1200
+      "     the pointer clicked $PointerClick $PointerClicks time(s) at $x,$y"
+    }
     $rows = foreach ($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $view)) {
       try {
         $c = $e.Current; $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
