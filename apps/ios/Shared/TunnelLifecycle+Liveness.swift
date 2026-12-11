@@ -32,31 +32,35 @@ extension TunnelLifecycle {
         beginRecovery(after: 0)
     }
 
-    func scheduleLivenessTick() {
+    func scheduleLivenessTick(after delay: TimeInterval = LivenessPolicy.checkInterval) {
         livenessTimer?.cancel()
-        livenessTimer = ticker.after(LivenessPolicy.checkInterval) { [weak self] in self?.livenessTick() }
+        livenessTimer = ticker.after(delay) { [weak self] in self?.livenessTick() }
     }
 
-    func checkLiveness(reason: String) {
-        guard phase == .running else { return }
+    // Answers how long the next routine look can wait.
+    @discardableResult
+    func checkLiveness(reason: String) -> TimeInterval {
+        guard phase == .running else { return LivenessPolicy.checkInterval }
         let handshake = core.state().lastHandshake
         let wallNow = wallClock()
         let verdict = liveness.verdict(lastHandshake: handshake, wallNow: wallNow, now: ticker.now)
         guard verdict == .stale else {
             let shown = String(describing: verdict)
-            return log.debug("liveness \(reason, privacy: .public): \(shown, privacy: .public)")
+            log.debug("liveness \(reason, privacy: .public): \(shown, privacy: .public)")
+            return LivenessPolicy.wait(after: verdict, lastHandshake: handshake, wallNow: wallNow)
         }
         let age = Int(wallNow - TimeInterval(handshake))
         log.info("no handshake for \(age, privacy: .public)s (\(reason, privacy: .public)), reconnecting")
         beginRecovery(after: 0)
+        return LivenessPolicy.checkInterval
     }
 
     private func livenessTick() {
         livenessTimer = nil
         guard phase == .running else { return }
         logMemory("liveness check")
-        checkLiveness(reason: "tick")
+        let wait = checkLiveness(reason: "tick")
         guard phase == .running else { return }
-        scheduleLivenessTick()
+        scheduleLivenessTick(after: wait)
     }
 }
