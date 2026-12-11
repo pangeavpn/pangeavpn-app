@@ -61,13 +61,12 @@ struct Screens: View {
 
                 if let main = doc.body?.elements.first(where: { $0.tag == "main" && $0.has("shell") }), main.shown {
                     MainScreen(doc: doc)
-                        .accessibilityHidden(overlaid)
+                        .domAway(overlaid)
                     if let expired = doc["expiredScreen"], expired.shown {
                         ExpiredScreen(doc: doc, screen: expired)
-                            .accessibilityHidden(overlaid)
+                            .domAway(overlaid)
                     }
-                    HeroMessage(doc: doc)
-                        .accessibilityHidden(overlaid)
+                    HeroMessage(doc: doc, away: overlaid)
                     if doc["menuDropdown"]?.has("open") == true {
                         // index.ts closes the menu on a document click outside
                         // it; the click lands on <body>.
@@ -92,11 +91,11 @@ struct Screens: View {
 
                 if let login = doc["loginScreen"], login.shown {
                     LoginView(doc: doc, screen: login)
-                        .accessibilityHidden(overlaid)
+                        .domAway(overlaid)
                 }
                 if let limit = doc["deviceLimitScreen"], limit.shown {
                     DeviceLimitScreen(doc: doc)
-                        .accessibilityHidden(overlaid)
+                        .domAway(overlaid)
                 }
                 if let loading = doc["loadingScreen"], loading.shown {
                     LoadingScreen(doc: doc)
@@ -113,7 +112,7 @@ struct Screens: View {
             // and text and the map's glow came out as solid blocks.
             .blur(radius: modals.isEmpty ? 0 : 6)
             .animation(.easeInOut(duration: 0.2), value: modals.isEmpty)
-            .accessibilityHidden(modalOver)
+            .domAway(modalOver)
 
             ForEach(modals, id: \.nid) { modal in
                 ModalOverlay(doc: doc, overlay: modal)

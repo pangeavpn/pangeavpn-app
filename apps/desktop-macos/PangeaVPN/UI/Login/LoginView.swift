@@ -155,7 +155,7 @@ struct LoginChooser: View {
             if let or = doc["loginChooser"]?.findClass("login-or") {
                 LoginOr(text: or.textContent)
                     // .login-or is aria-hidden: a rule between two ways in.
-                    .accessibilityHidden(or.ariaHidden)
+                    .domAway(or.ariaHidden)
             }
             if let subtitle = doc["loginChooser"]?.findClass("login-subtitle") {
                 LoginSubtitle(node: subtitle)

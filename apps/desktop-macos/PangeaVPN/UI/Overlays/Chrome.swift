@@ -56,6 +56,10 @@ struct MenuDropdown: View {
                 MenuItemRow(item: item)
             }
         }
+        // Closed, it is still here, only clear: not to a screen reader.
+        // Said of the items' own stack: a lone item takes the frame of
+        // the view the flag is on.
+        .domAway(!open)
         .padding(4)
         .frame(minWidth: 180, alignment: .leading)
         .fixedSize()
@@ -68,8 +72,6 @@ struct MenuDropdown: View {
         .offset(y: open ? 0 : -8)
         .allowsHitTesting(open)
         .animation(.easeInOut(duration: 0.15), value: open)
-        // Closed, it is still here, only clear: not to a screen reader.
-        .accessibilityHidden(!open)
     }
 }
 
