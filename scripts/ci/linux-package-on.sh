@@ -23,21 +23,21 @@ box="pangea-$distro"
 case "$distro" in
   fedora)
     image=fedora:44
-    prepare='dnf -y install systemd sudo curl procps-ng xorg-x11-server-Xvfb'
+    prepare='dnf -y install systemd sudo procps-ng xorg-x11-server-Xvfb xorg-x11-xauth'
     install="dnf -y install /pkg/$(basename "$package")"
     reinstall="dnf -y reinstall /pkg/$(basename "$package")"
     remove='dnf -y remove pangeavpn'
     ;;
   opensuse)
     image=opensuse/tumbleweed
-    prepare='zypper -n install systemd sudo curl procps xorg-x11-server-Xvfb xvfb-run shadow'
+    prepare='zypper -n install systemd sudo curl procps xorg-x11-server-Xvfb xvfb-run xauth shadow'
     install="zypper -n install --allow-unsigned-rpm /pkg/$(basename "$package")"
     reinstall="zypper -n install --force --allow-unsigned-rpm /pkg/$(basename "$package")"
     remove='zypper -n remove pangeavpn'
     ;;
   arch)
     image=archlinux:latest
-    prepare='pacman -Syu --noconfirm --needed sudo curl procps-ng xorg-server-xvfb'
+    prepare='pacman -Syu --noconfirm --needed sudo curl procps-ng xorg-server-xvfb xorg-xauth'
     install="pacman -U --noconfirm /pkg/$(basename "$package")"
     reinstall="$install"
     remove='pacman -R --noconfirm pangeavpn-bin'
