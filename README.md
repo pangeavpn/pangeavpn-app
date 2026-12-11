@@ -109,7 +109,7 @@ It's open source under the same licence: [pangeavpn/Tectonic](https://github.com
 | **Hub access when blocked** | Cached IP, DNS-over-HTTPS, REALITY, Shadowsocks and a CDN relay, then a signed dead drop if every known address has been burned |
 | **8 languages** | Including Persian, Arabic, Chinese, Russian and Ukrainian |
 | **Native desktop** | Compact taskbar popover, dark and light themes, system tray, auto-start at login |
-| **Real installers** | NSIS on Windows, a signed and notarized `.pkg` that sets up launchd on macOS, a `.deb` that sets up the systemd service on Linux |
+| **Real installers** | NSIS on Windows, a signed and notarized `.pkg` that sets up launchd on macOS, a `.deb`, an `.rpm` and an Arch package that set up the systemd service on Linux |
 
 ## Languages
 
@@ -125,24 +125,31 @@ Download from [pangeavpn.org/download](https://pangeavpn.org/download) or the [R
 |---|---|---|
 | Windows 10/11 (x64, arm64) | `Setup.exe` (NSIS) | Installs `PangeaDaemon` as a Windows service, so you aren't prompted every time you connect |
 | macOS (Intel, Apple Silicon) | `.pkg` | Signed and notarized. Installs the app and registers the launchd daemon, so there are no password prompts at runtime |
-| Linux (x64, arm64) | `.deb` | For Ubuntu 26.04 and other Debian-family systems with GTK 4.22 and libadwaita 1.9 or newer. Installs the app and the daemon's systemd service. Anywhere else, [build from source](#linux-from-source) |
+| Linux (x64, arm64) | `.deb`, `.rpm`, `.pkg.tar.zst` | `.deb` for Ubuntu 26.04 and other Debian-family systems, `.rpm` for Fedora 44 and openSUSE Tumbleweed, `.pkg.tar.zst` for Arch (x64). Each installs the app and the daemon's systemd service, and each needs GTK 4.22 and libadwaita 1.9 or newer. Anywhere else, [build from source](#linux-from-source) |
 | Android 7.0+ (phone, tablet, TV) | `.apk` | `PangeaVPN-<version>-android.apk` for phones and tablets, `-androidtv.apk` for Android TV. Signed; sideloaded, so allow your browser or file manager to install apps when Android asks |
 
 ### Linux package
 
 ```bash
-sudo apt install ./PangeaVPN_*_amd64.deb     # or _arm64.deb
+sudo apt install ./PangeaVPN_*_amd64.deb             # Ubuntu, Debian family (or _arm64.deb)
+sudo dnf install ./PangeaVPN-*.x86_64.rpm            # Fedora (or .aarch64.rpm)
+sudo zypper install ./PangeaVPN-*.x86_64.rpm         # openSUSE
+sudo pacman -U ./pangeavpn-bin-*-x86_64.pkg.tar.zst  # Arch
 ```
 
-`apt` brings in what the app needs and the package sets up the rest: `pangea-daemon.service`, running as root and started at boot, the `pangeavpn` group that may talk to it, and you in that group. **Sign out and back in once** after the first install, so your session has the group; until then the app cannot reach the daemon. Updating is the same command with the newer file. `sudo apt remove pangeavpn` stops the daemon and lifts the kill switch before it goes; `sudo apt purge pangeavpn` also deletes the daemon's state in `/etc/pangeavpn`.
+The package manager brings in what the app needs and the package sets up the rest: `pangea-daemon.service`, running as root and started at boot, the `pangeavpn` group that may talk to it, and you in that group. **Sign out and back in once** after the first install, so your session has the group; until then the app cannot reach the daemon. Updating is the same command with the newer file. `sudo apt remove pangeavpn` stops the daemon and lifts the kill switch before it goes; `sudo apt purge pangeavpn` also deletes the daemon's state in `/etc/pangeavpn`.
 
 The package needs **GTK 4.22 and libadwaita 1.9 or newer**, which Ubuntu 26.04 has and Ubuntu 24.04 does not: `apt` refuses it there rather than installing an app that cannot start. If you installed with the script below before, the package takes over from it.
+
+The `.rpm` and the Arch package hold the same files and set the service up the same way. CI installs each on its distribution (Fedora, openSUSE Tumbleweed, Arch) and checks that the service runs and the app starts. The Arch package is built from the `PKGBUILD` in the release's `pangeavpn-aur` artifact, which is what an AUR `pangeavpn-bin` package is made of. On Fedora the daemon has not been tried with SELinux enforcing on a real machine: if it does not start there, please open an issue.
+
+**Not supported by a package:** Ubuntu 24.04, Debian 13, Linux Mint 22, Pop!_OS 24.04, RHEL and its rebuilds, and Fedora 43 or older ship a GTK or libadwaita older than the app needs, so it cannot run on them. There is no Flatpak or Snap (a sandboxed app cannot install the root service), and NixOS, Gentoo and Alpine have no package.
 
 There is no AppImage on the Releases page. An AppImage cannot install a system service, and without the daemon running as root the app can sign in but not connect.
 
 ### Linux from source
 
-For distributions the `.deb` is not for (Fedora 44, Arch), or to run your own build:
+For a distribution with no package, or to run your own build:
 
 ```bash
 git clone https://github.com/pangeavpn/pangeavpn-app.git
@@ -163,7 +170,7 @@ Until they are, Windows will show *"Windows protected your PC"* when you run the
 
 You don't have to take our word for anything:
 
-- **Check the hash.** Every release publishes a `SHA256SUMS.txt` with a checksum for each file: the Windows installers, the macOS packages, the Linux `.deb`s and the Android APKs. Compare before installing:
+- **Check the hash.** Every release publishes a `SHA256SUMS.txt` with a checksum for each file: the Windows installers, the macOS packages, the Linux packages and the Android APKs. Compare before installing:
 
   ```bash
   # macOS / Linux

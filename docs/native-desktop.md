@@ -177,8 +177,13 @@ Installers:
   stapled and accepted by `spctl` as "Notarized Developer ID", and passed
   the verify script, which holds them to the checks the daemon's updater
   makes before it installs one. Pull request builds never sign.
-- **Linux:** `scripts/package-linux.mjs` (.deb and AppImage). A release
-  carries the .deb for amd64 and arm64, which the release workflow's
+- **Linux:** `scripts/package-linux.mjs` (.deb, .rpm and AppImage, and the
+  Arch package's PKGBUILD with `--pkgbuild`). A release carries the .deb and
+  the .rpm for amd64 and arm64 and the Arch package for x86_64 (built from
+  the release's .deb by `scripts/ci/arch-package.sh`). The
+  `other-distributions` job installs the .rpm on Fedora and openSUSE
+  Tumbleweed and the Arch package on Arch, each in a container running
+  systemd (`scripts/ci/linux-package-on.sh`). The .deb is what the release workflow's
   `build-linux` job builds (both legs have run, the arm64 one on a GitHub
   arm runner with the same container). The package is the whole install:
   its scripts set up the daemon's two services, the group and whoever
