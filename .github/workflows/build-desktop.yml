@@ -191,6 +191,17 @@ jobs:
             'platform=win32&state=CONNECTED&click=serverPickerBtn',
             'platform=win32&state=CONNECTED&lang=es&click=menuBtn,menuSettingsBtn')
           if ($LASTEXITCODE -ne 0) { throw "a screen reader would meet a control without a name" }
+          # Five quick clicks on the version, made with the pointer: the page
+          # listens on that text (verbose errors, and the logs under the
+          # stage, on or off). A preview's click= goes straight to the page,
+          # and would count five where the pointer's five quick taps were
+          # three while the text took double taps.
+          $taps = ./scripts/a11y/windows-uia-survey.ps1 -Exe $exe -Wait 8 -All -PointerClick AppVersion -PointerClicks 5 -Queries @('platform=win32&state=CONNECTED')
+          $taps | Where-Object { "$_" -match '^==|pointer|toast|LogsToggle|AppVersion' }
+          if (-not ($taps | Where-Object { "$_" -match 'Verbose errors enabled' })) {
+            $taps
+            throw "five clicks on the version did not turn verbose errors on"
+          }
 
       # The upgrade every existing user makes, run for real on this runner: the
       # released Electron 0.8.2 installer, then this build's x64 installer over
