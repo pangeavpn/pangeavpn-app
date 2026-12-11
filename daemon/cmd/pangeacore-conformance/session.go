@@ -63,7 +63,17 @@ func (s *Session) Object(key string, make func() any) any {
 }
 
 // Handle runs one request. It may block for the request's duration.
-func (s *Session) Handle(req Request) Reply {
+func (s *Session) Handle(req Request) Reply { return s.Admit(req)() }
+
+// Admit takes a request in the order it was read and returns the work to
+// run for it, which may block for the request's duration. What must not
+// race is done here, before the next line is read: a request registers
+// the context a cancel ends, and a cancel ends it. Run each on its own
+// goroutine from the first, as they were, and a cancel that followed its
+// request at once (controller.abort() on the line after the call) could
+// be handled before the request had registered: it found nothing to
+// cancel, and the request ran to its timeout.
+func (s *Session) Admit(req Request) func() Reply {
 	if req.Op == "cancel" {
 		var args struct {
 			Target int `json:"target"`
@@ -74,25 +84,27 @@ func (s *Session) Handle(req Request) Reply {
 			cancel()
 		}
 		s.mu.Unlock()
-		return Reply{ID: req.ID, Result: true}
+		return func() Reply { return Reply{ID: req.ID, Result: true} }
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.cancels[req.ID] = cancel
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.cancels, req.ID)
-		s.mu.Unlock()
-		cancel()
-	}()
+	return func() Reply {
+		defer func() {
+			s.mu.Lock()
+			delete(s.cancels, req.ID)
+			s.mu.Unlock()
+			cancel()
+		}()
 
-	result, err := s.dispatch(ctx, req)
-	if err != nil {
-		return Reply{ID: req.ID, Error: toErrorReply(err)}
+		result, err := s.dispatch(ctx, req)
+		if err != nil {
+			return Reply{ID: req.ID, Error: toErrorReply(err)}
+		}
+		return Reply{ID: req.ID, Result: result}
 	}
-	return Reply{ID: req.ID, Result: result}
 }
 
 func (s *Session) dispatch(ctx context.Context, req Request) (any, error) {
