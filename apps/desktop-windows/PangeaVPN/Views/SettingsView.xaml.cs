@@ -98,7 +98,7 @@ public sealed partial class SettingsView : UserControl
 {
     // index.html's <select id="preferredTransportSelect"> order (AutoCascadeOrder, direct WireGuard last).
     private static readonly string[] Transports =
-        ["auto", "reality", "cloak", "shadowsocks", "hysteria2", "tuic", "naive", "anytls", "cdnws", "cdn", "tectonic", "wireguard"];
+        ["auto", "reality", "cloak", "shadowsocks", "hysteria2", "tuic", "naive", "anytls", "wss", "cdnws", "cdn", "tectonic", "wireguard"];
 
     private static readonly string[] HubMethodNames = ["directIp", "reality", "shadowsocks", "fronted", "normal"];
 
