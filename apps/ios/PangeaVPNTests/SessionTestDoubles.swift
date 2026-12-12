@@ -59,6 +59,13 @@ final class GatedCore: CoreBridge, @unchecked Sendable {
     func restoreSession() throws -> Session { try fake.restoreSession() }
     func login(token: String) throws -> Session { try fake.login(token: token) }
     func logout() { fake.logout() }
+    func browserSignInStart() throws -> BrowserSignIn { try fake.browserSignInStart() }
+    func browserSignInCancel() { fake.browserSignInCancel() }
+    func browserSignInRedeem(callbackURL: String) throws -> String {
+        try fake.browserSignInRedeem(callbackURL: callbackURL)
+    }
+    func revokeAppToken(_ token: String) { fake.revokeAppToken(token) }
+    func signedInWithBrowser() -> Bool { fake.signedInWithBrowser() }
     func listServers() throws -> [Server] { try fake.listServers() }
     func cachedServers() throws -> [Server] { try fake.cachedServers() }
     func subscription() throws -> Subscription? { try fake.subscription() }

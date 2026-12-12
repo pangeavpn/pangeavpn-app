@@ -43,6 +43,20 @@ final class GoCore: CoreBridge {
 
     func logout() { MobileLogout() }
 
+    func browserSignInStart() throws -> BrowserSignIn {
+        try CoreJSON.decode(call { MobileBrowserSignInStart($0) })
+    }
+
+    func browserSignInCancel() { MobileBrowserSignInCancel() }
+
+    func browserSignInRedeem(callbackURL: String) throws -> String {
+        try call { MobileBrowserSignInRedeem(callbackURL, $0) }
+    }
+
+    func revokeAppToken(_ token: String) { MobileRevokeAppToken(token) }
+
+    func signedInWithBrowser() -> Bool { MobileSignedInWithBrowser() }
+
     func listServers() throws -> [Server] {
         try CoreJSON.decodeList(call { MobileListServers($0) })
     }

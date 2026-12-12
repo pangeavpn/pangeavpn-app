@@ -162,6 +162,10 @@
 "language_open_failed" = "تعذّر فتح الإعدادات. افتح تطبيق الإعدادات واختر PangeaVPN.";
 "language_supported_heading" = "اللغات المتاحة";
 "login_account_label" = "رقم الحساب";
+"login_browser" = "تسجيل الدخول عبر المتصفح";
+"login_browser_error_expired" = "استغرق تسجيل الدخول وقتًا طويلًا. ابدأه من جديد.";
+"login_browser_error_invalid" = "لم يكتمل تسجيل الدخول. ابدأه من جديد.";
+"login_browser_error_unavailable" = "تعذّر فتح صفحة تسجيل الدخول. حاول مرة أخرى.";
 "login_empty_account" = "أدخل رقم حسابك";
 "login_error_device_limit" = "بلغ هذا الحساب الحد الأقصى لعدد الأجهزة. أزل جهازًا للمتابعة.";
 "login_error_expired" = "لم يتبقَّ وقت في هذا الحساب. بعد إضافة وقت إلى حسابك، سجّل الدخول مجددًا.";
@@ -330,6 +334,8 @@
 "session_rename_not_found" = "لم يعد هذا الجهاز ضمن حسابك.";
 "session_rename_unavailable" = "إعادة تسمية الأجهزة غير متاحة حاليًا. حاول مرة أخرى لاحقًا.";
 "session_reveal_reason" = "أكّد هويتك لعرض رقم حسابك.";
+"settings_account_browser" = "تم تسجيل الدخول عبر المتصفح";
+"settings_account_browser_hint" = "يبقى رقم حسابك على موقع PangeaVPN.";
 "settings_account_copied" = "تم النسخ";
 "settings_account_copy" = "نسخ";
 "settings_account_hidden" = "مخفي";

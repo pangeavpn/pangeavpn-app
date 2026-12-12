@@ -31,6 +31,10 @@ final class SessionStore {
     private(set) var subscription: Subscription?
     private(set) var restoring = false
     private(set) var loggingIn = false
+    // The web sign-in sheet is up, or what it returned is being traded for this app's own sign-in.
+    private(set) var browserSigningIn = false
+    // The session holds this app's own sign-in, so there is no account number here to show.
+    private(set) var signedInWithBrowser = false
     private(set) var signingOut = false
     private(set) var deletingAccount = false
     // A stored sign-in the hub could not confirm; the app offers a retry rather than sign-in.
@@ -53,6 +57,8 @@ final class SessionStore {
     private let timeouts: SessionTimeouts
     // Memory only, for the device-limit retry; never persisted.
     @ObservationIgnored private var pendingToken: String?
+    // The pending token came from the browser, so giving up on it must also end it on the server.
+    @ObservationIgnored private var pendingFromBrowser = false
     @ObservationIgnored private var clientInfoSent = false
     // Bumped when the session clears, so a lookup still in flight for the old account is dropped.
     @ObservationIgnored private var generation = 0
@@ -78,6 +84,7 @@ final class SessionStore {
     func restore() async {
         restoring = true
         await sendClientInfoOnce()
+        await noteCredentialKind()
         let started = generation
         let stored = await storedServers()
         let pending = Task { await restoreOutcome() }
@@ -170,7 +177,57 @@ final class SessionStore {
             return
         }
         pendingToken = token
+        pendingFromBrowser = false
         await attemptLogin(token)
+    }
+
+    // The website approves in the sheet and the app gets its own sign-in, never the account number.
+    func browserSignIn(using sheet: any WebSignInPresenting) async {
+        guard !loggingIn, !browserSigningIn, session == nil else { return }
+        browserSigningIn = true
+        defer { browserSigningIn = false }
+        loginError = nil
+        let core = self.core
+        let started = generation
+        let request: BrowserSignIn
+        do {
+            request = try await CoreQueue.run { try core.browserSignInStart() }
+        } catch {
+            loginError = error.localizedDescription
+            return
+        }
+        let outcome: WebSignInOutcome
+        if let page = URL(string: request.url) {
+            outcome = await sheet.present(url: page, callbackScheme: request.callbackScheme)
+        } else {
+            outcome = .failed
+        }
+        // A purchase can sign the app in while the sheet is up; that sign-in stands.
+        guard case .returned(let callback) = outcome, started == generation, session == nil, !loggingIn else {
+            await CoreQueue.perform { core.browserSignInCancel() }
+            if outcome == .failed, session == nil { loginError = LoginErrorText.browserUnavailable }
+            return
+        }
+        let token: String
+        do {
+            token = try await CoreQueue.run { try core.browserSignInRedeem(callbackURL: callback.absoluteString) }
+        } catch {
+            if session == nil { loginError = error.localizedDescription }
+            return
+        }
+        guard started == generation, session == nil, !loggingIn else {
+            await discard(token)
+            return
+        }
+        pendingToken = token
+        pendingFromBrowser = true
+        await attemptLogin(token)
+        // Only the device limit keeps the token for a retry; any other failure ends this sign-in.
+        guard session == nil, !showDeviceLimit else { return }
+        pendingToken = nil
+        pendingFromBrowser = false
+        browserSigningIn = false
+        await discard(token)
     }
 
     func retryLogin() async {
@@ -186,6 +243,8 @@ final class SessionStore {
         // tunnel and slot are let go would otherwise put the session back and fetch its plan.
         generation += 1
         let holdsSlot = session != nil
+        // Cancelling on the device-limit screen gives up a browser sign-in that never became a session.
+        let abandoned = pendingFromBrowser ? pendingToken : nil
         await tunnel.disconnect()
         await tunnel.removeConfiguration()
         // Cancelling on the device-limit screen has no registered slot to free.
@@ -197,6 +256,7 @@ final class SessionStore {
         await CoreQueue.perform { core.logout() }
         clearSession()
         signingOut = false
+        if let abandoned { await discard(abandoned) }
     }
 
     // The tunnel stays up until the hub confirms, so a refused delete leaves the user as they were.
@@ -294,9 +354,11 @@ final class SessionStore {
     // The account number is the sign-in credential, so the phone's owner must confirm first.
     func revealAccountNumber() async -> String? {
         let reason = String(localized: "session_reveal_reason", defaultValue: "Confirm it's you to see your account number.")
+        let core = self.core
+        // This app's own sign-in is a credential too, and not one to show or copy.
+        guard !(await CoreQueue.perform { core.signedInWithBrowser() }) else { return nil }
         let outcome = await authenticator.authenticate(reason: reason)
         guard outcome != .denied else { return nil }
-        let core = self.core
         let number = await CoreQueue.perform { core.accountNumber() }
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -308,6 +370,20 @@ final class SessionStore {
         let info = ClientInfo.current()
         let core = self.core
         await CoreQueue.perform { core.setClientInfo(appVersion: info.app, osVersion: info.system) }
+    }
+
+    private func noteCredentialKind() async {
+        let core = self.core
+        signedInWithBrowser = await CoreQueue.perform { core.signedInWithBrowser() }
+    }
+
+    // Best effort: a token this misses still ends with the account's "sign out everywhere".
+    private func discard(_ token: String) async {
+        let core = self.core
+        let outcome = await BoundedCall.run(timeout: timeouts.deregister, on: .global(qos: .utility)) {
+            core.revokeAppToken(token)
+        }
+        report("revoke browser sign-in", outcome)
     }
 
     private func fetchSubscription() async -> Bool {
@@ -362,6 +438,8 @@ final class SessionStore {
         loginError = nil
         deviceError = nil
         pendingToken = nil
+        pendingFromBrowser = false
+        signedInWithBrowser = false
     }
 
     private func restoreOutcome() async -> RestoreOutcome {
@@ -390,9 +468,11 @@ final class SessionStore {
             let signedIn = try await CoreQueue.run { try core.login(token: token) }
             loggingIn = false
             pendingToken = nil
+            pendingFromBrowser = false
             showDeviceLimit = false
             restoreFailed = false
             session = signedIn
+            await noteCredentialKind()
             await loadSubscription()
         } catch {
             loggingIn = false

@@ -26,7 +26,7 @@ struct AccountCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            numberSection
+            if session.signedInWithBrowser { browserSection } else { numberSection }
             Rectangle()
                 .fill(Palette.borderSubtle)
                 .frame(height: 1)
@@ -60,6 +60,23 @@ struct AccountCard: View {
             numberText
         }
         .animation(Motion.quick, value: revealed)
+    }
+
+    // A browser sign-in holds this app's own sign-in, never the number, so there is nothing to reveal.
+    private var browserSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(String(localized: "settings_account_browser", defaultValue: "Signed in with your browser"))
+                .scaledFont(size: 16, weight: .semibold, relativeTo: .body)
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(String(localized: "settings_account_browser_hint", defaultValue: "Your account number stays on the PangeaVPN website."))
+                .scaledFont(size: 13, relativeTo: .footnote)
+                .foregroundStyle(Palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var numberText: some View {
@@ -197,6 +214,25 @@ private func previewCard(_ subscription: Subscription?) -> some View {
 
 #Preview("Renews") {
     previewCard(Subscription(status: "active", renews: true, expiresAt: "2026-12-26T00:00:00Z", entitled: true))
+}
+
+@MainActor
+private func previewBrowserCard() -> some View {
+    let core = FakeCore()
+    core.loginResult = .success(Session(email: "", name: "", servers: []))
+    core.signedInWithBrowserValue = true
+    let session = SessionStore(core: core, tunnel: FakeTunnel())
+    return AccountCard()
+        .padding(16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Palette.bg)
+        .environment(session)
+        .environment(ToastCenter())
+        .task { await session.login("ABCD-EFGH") }
+}
+
+#Preview("Browser sign-in") {
+    previewBrowserCard()
 }
 
 #Preview("Expired, dark") {

@@ -84,6 +84,12 @@ struct TunnelConfig: Codable, Equatable, Sendable {
     let serverName: String
 }
 
+// How to start a browser sign-in: the page to open and the URL scheme it comes back on.
+struct BrowserSignIn: Codable, Equatable, Sendable {
+    let url: String
+    let callbackScheme: String
+}
+
 struct ApplePurchaseResult: Codable, Equatable, Sendable {
     let accountNumber: String
     // True when this purchase made a new account rather than extending one.

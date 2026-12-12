@@ -162,6 +162,10 @@
 "language_open_failed" = "Impossible d'ouvrir Réglages. Ouvrez l'app Réglages et choisissez PangeaVPN.";
 "language_supported_heading" = "Langues disponibles";
 "login_account_label" = "Numéro de compte";
+"login_browser" = "Se connecter avec le navigateur";
+"login_browser_error_expired" = "Cette connexion a pris trop de temps. Recommencez.";
+"login_browser_error_invalid" = "Cette connexion n'a pas abouti. Recommencez.";
+"login_browser_error_unavailable" = "Impossible d'ouvrir la page de connexion. Réessayez.";
 "login_empty_account" = "Saisissez votre numéro de compte";
 "login_error_device_limit" = "Ce compte a déjà atteint le nombre maximal d'appareils. Supprimez-en un pour continuer.";
 "login_error_expired" = "Ce compte n'a plus de temps. Une fois du temps ajouté à votre compte, reconnectez-vous.";
@@ -330,6 +334,8 @@
 "session_rename_not_found" = "Cet appareil ne fait plus partie de votre compte.";
 "session_rename_unavailable" = "Impossible de renommer les appareils pour le moment. Réessayez plus tard.";
 "session_reveal_reason" = "Confirmez votre identité pour voir votre numéro de compte.";
+"settings_account_browser" = "Connecté avec le navigateur";
+"settings_account_browser_hint" = "Votre numéro de compte reste sur le site web de PangeaVPN.";
 "settings_account_copied" = "Copié";
 "settings_account_copy" = "Copier";
 "settings_account_hidden" = "Masqué";

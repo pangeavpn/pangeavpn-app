@@ -6,6 +6,41 @@ export default {
     ru: "Найти номер аккаунта", uk: "Знайти номер акаунта", zh: "查找您的账号",
     ar: "اعثر على رقم حسابك", fa: "شماره حساب خود را پیدا کنید"
   },
+  login_browser: {
+    en: "Sign in with your browser", es: "Iniciar sesión con el navegador", fr: "Se connecter avec le navigateur",
+    ru: "Войти через браузер", uk: "Увійти через браузер", zh: "通过浏览器登录",
+    ar: "تسجيل الدخول عبر المتصفح", fa: "ورود با مرورگر"
+  },
+  login_browser_error_expired: {
+    en: "That sign-in took too long. Start it again.",
+    es: "Ese inicio de sesión tardó demasiado. Empiézalo de nuevo.",
+    fr: "Cette connexion a pris trop de temps. Recommencez.",
+    ru: "Вход занял слишком много времени. Начните заново.",
+    uk: "Вхід тривав надто довго. Почніть знову.",
+    zh: "这次登录耗时过长。请重新开始。",
+    ar: "استغرق تسجيل الدخول وقتًا طويلًا. ابدأه من جديد.",
+    fa: "این ورود بیش از حد طول کشید. دوباره شروع کنید."
+  },
+  login_browser_error_invalid: {
+    en: "That sign-in didn't finish. Start it again.",
+    es: "Ese inicio de sesión no se completó. Empiézalo de nuevo.",
+    fr: "Cette connexion n'a pas abouti. Recommencez.",
+    ru: "Вход не был завершён. Начните заново.",
+    uk: "Вхід не завершено. Почніть знову.",
+    zh: "这次登录未完成。请重新开始。",
+    ar: "لم يكتمل تسجيل الدخول. ابدأه من جديد.",
+    fa: "این ورود کامل نشد. دوباره شروع کنید."
+  },
+  login_browser_error_unavailable: {
+    en: "Couldn't open the sign-in page. Please try again.",
+    es: "No se pudo abrir la página de inicio de sesión. Inténtalo de nuevo.",
+    fr: "Impossible d'ouvrir la page de connexion. Réessayez.",
+    ru: "Не удалось открыть страницу входа. Попробуйте ещё раз.",
+    uk: "Не вдалося відкрити сторінку входу. Спробуйте ще раз.",
+    zh: "无法打开登录页面。请重试。",
+    ar: "تعذّر فتح صفحة تسجيل الدخول. حاول مرة أخرى.",
+    fa: "صفحه ورود باز نشد. دوباره تلاش کنید."
+  },
   login_error_invalid_account: {
     en: "We don't recognise that account number. Check it and try again.",
     es: "No reconocemos ese número de cuenta. Compruébalo e inténtalo de nuevo.",

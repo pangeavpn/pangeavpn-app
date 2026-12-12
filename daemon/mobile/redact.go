@@ -238,6 +238,7 @@ var redactRules = []redactRule{
 	templateRule(`(?i)((?:x-)?license[-_ ]?key["']?`+space+`*[:=]`+space+`*["']?)[^`+jsSpace+`"',}]+`, "${1}[redacted:licenseKey]"),
 	templateRule(`(?i)("(?:password|secret|token|api[_-]?key|license[_-]?key|private[_-]?key|preshared[_-]?key|public[_-]?key|account[_-]?number)"`+space+`*:`+space+`*")[^"]*(")`, "${1}[redacted:secret]${2}"),
 	templateRule(`\b((?:Private|Preshared|Public)Key`+space+`*=`+space+`*)`+nonSpace+`+`, "${1}[redacted:key]"),
+	boundedBothSides(`pgt1_[A-Za-z0-9_-]{43}`, isAppTokenRune, constant("[redacted:appToken]")),
 	templateRule(`(?i)\b[0-9a-f]{64}\b`, "[redacted:token]"),
 	templateRule(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`, "[redacted:uuid]"),
 	boundedBothSides(`[A-Za-z0-9+/]{24,}={0,2}`, isBase64Rune, keepUnlessKey),
@@ -397,6 +398,10 @@ func isJSSpace(r rune) bool {
 
 func isHexDigit(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+func isAppTokenRune(r rune) bool {
+	return isASCIIAlnum(r) || r == '-' || r == '_'
 }
 
 func isASCIIAlnum(r rune) bool {

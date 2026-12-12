@@ -13,6 +13,10 @@ final class FakeCore: CoreBridge, @unchecked Sendable {
     // nil echoes the requested name back trimmed, as the hub does.
     var renameResult: Result<String, CoreError>?
     var accountNumberValue = ""
+    var browserStartResult: Result<BrowserSignIn, CoreError> = .success(BrowserSignIn(
+        url: "https://pangeavpn.org/app/link-desktop?k=key&s=state&r=ios", callbackScheme: "pangeavpn"))
+    var browserRedeemResult: Result<String, CoreError> = .failure(CoreError(message: "BROWSER_SIGNIN_INVALID: no code"))
+    var signedInWithBrowserValue = false
     var logsValue = ""
     var diagnosticsResult: Result<String, CoreError> = .success("R-TEST1")
     var hubTestResults: [String: Result<HubTestResult, CoreError>] = [:]
@@ -87,6 +91,19 @@ final class FakeCore: CoreBridge, @unchecked Sendable {
         note("logout")
         if logoutDelay > 0 { Thread.sleep(forTimeInterval: logoutDelay) }
     }
+
+    func browserSignInStart() throws -> BrowserSignIn { try record("browserSignInStart", browserStartResult) }
+
+    func browserSignInCancel() { note("browserSignInCancel") }
+
+    func browserSignInRedeem(callbackURL: String) throws -> String {
+        try record("browserSignInRedeem(\(callbackURL))", browserRedeemResult)
+    }
+
+    func revokeAppToken(_ token: String) { note("revokeAppToken(\(token))") }
+
+    // A plain read, left out of calls so it never sits between the steps a test orders.
+    func signedInWithBrowser() -> Bool { signedInWithBrowserValue }
 
     func cachedServers() throws -> [Server] {
         note("cachedServers")

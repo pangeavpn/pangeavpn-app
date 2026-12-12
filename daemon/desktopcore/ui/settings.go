@@ -81,6 +81,12 @@ type stateA struct {
 	// the rail doesn't flicker through every section the pane passes on the way.
 	settingsSpyLockUntil float64
 
+	// The rail follows the pane, and section jumps ride the same spring
+	// (see glide.go).
+	gliders        map[int64]*glider
+	railLo, railHi float64 // offsets that keep the current row in view
+	railBounded    bool
+
 	transportPane        *dom.Node
 	transportOptions     *dom.Node
 	transportPickerBtn   *dom.Node
@@ -207,11 +213,14 @@ func (p *Presenter) moduleA() {
 			// gutter leaves the section sitting where the pane's own padding puts it.
 			// Unknown layout reads offsetTop as 0, i.e. scroll to the top.
 			g, _ := p.geom(target)
-			p.setScrollTop(p.settingsPane, math.Max(0, g.OffsetTop-settingsJumpGutter), "")
+			p.glideTo(p.settingsPane, math.Max(0, g.OffsetTop-settingsJumpGutter))
 		})
 	}
 
-	on(p.settingsPane, "scroll", func(*dom.Event) { p.syncSettingsNav() })
+	on(p.settingsPane, "scroll", func(*dom.Event) {
+		p.syncSettingsNav()
+		p.followPane()
+	})
 
 	// ── Connection method picker (full right pane) ──
 	p.transportPane = p.byID("transportPane")
@@ -773,6 +782,7 @@ func (p *Presenter) openSettings() {
 func (p *Presenter) closeSettings() {
 	p.settingsOverlay.RemoveClass("visible")
 	p.settingsOverlay.SetAttribute("aria-hidden", "true")
+	p.stopGlides()
 	p.hideAccountNumber()
 	p.deactivateOverlay()
 }
@@ -806,11 +816,39 @@ func (p *Presenter) revealNavItem(item *dom.Node) {
 	if !okRail || !okBox {
 		return
 	}
-	if box.Top < rail.Top {
-		p.setScrollTop(p.settingsNav, p.scrollTopOf(p.settingsNav)-(rail.Top-box.Top), "")
-	} else if box.Bottom > rail.Bottom {
-		p.setScrollTop(p.settingsNav, p.scrollTopOf(p.settingsNav)+(box.Bottom-rail.Bottom), "")
+	// The row's box in the rail's own scroll space. The offsets that keep it
+	// fully in view are the window the spring may settle in.
+	top := box.Top - rail.Top + p.scrollTopOf(p.settingsNav)
+	p.railLo = top + (box.Bottom - box.Top) - rail.ClientHeight
+	p.railHi = top
+	p.railBounded = true
+	p.followPane()
+}
+
+// followPane points the rail at where the pane's scroll puts it: the same
+// fraction of its own travel the pane has covered, held to the window that
+// keeps the current row visible. It starts the spring if the rail is not
+// already there; with no layout reported (or a rail that fits) it does
+// nothing, as at rest.
+func (p *Presenter) followPane() {
+	rail, okRail := p.geom(p.settingsNav)
+	pane, okPane := p.geom(p.settingsPane)
+	if !okRail || !okPane {
+		return
 	}
+	railMax := rail.ScrollHeight - rail.ClientHeight
+	paneMax := pane.ScrollHeight - pane.ClientHeight
+	if railMax <= 0 || paneMax <= 0 {
+		return
+	}
+	target := math.Min(math.Max(pane.ScrollTop/paneMax, 0), 1) * railMax
+	if p.railBounded {
+		lo, hi := math.Max(p.railLo, 0), math.Min(p.railHi, railMax)
+		if lo <= hi {
+			target = math.Min(math.Max(target, lo), hi)
+		}
+	}
+	p.glideTo(p.settingsNav, target)
 }
 
 // syncSettingsNav lights up whichever section currently sits at the top of
