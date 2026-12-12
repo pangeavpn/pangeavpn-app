@@ -27,14 +27,6 @@ const (
 // Distance below the pane's top edge at which a section counts as "current".
 const settingsJumpGutter = 14
 
-// The rail spring: ω of 14 rad/s settles in about a third of a second, quick
-// enough to keep up with a flick of the wheel yet visibly eased.
-const (
-	railOmega   = 14.0
-	railFrameMs = 16
-	railRest    = 0.5 // px
-)
-
 // One line of explanation per method. Anything absent here just renders its
 // label, so a newly ungated option can ship before its copy does.
 var transportDescriptions = map[string]string{
@@ -89,15 +81,11 @@ type stateA struct {
 	// the rail doesn't flicker through every section the pane passes on the way.
 	settingsSpyLockUntil float64
 
-	// The rail follows the pane like an end effector chasing a target: a
-	// critically damped spring (see railStep), so it eases in, never
-	// overshoots and glides to rest instead of jumping.
-	railPos, railVel float64 // where the rail is drawn, and how fast it moves
-	railTarget       float64 // where it is headed
-	railLo, railHi   float64 // offsets that keep the current row in view
-	railBounded      bool
-	railTimer        int // 0 when the spring is at rest
-	railLastMs       float64
+	// The rail follows the pane, and section jumps ride the same spring
+	// (see glide.go).
+	gliders        map[int64]*glider
+	railLo, railHi float64 // offsets that keep the current row in view
+	railBounded    bool
 
 	transportPane        *dom.Node
 	transportOptions     *dom.Node
@@ -225,7 +213,7 @@ func (p *Presenter) moduleA() {
 			// gutter leaves the section sitting where the pane's own padding puts it.
 			// Unknown layout reads offsetTop as 0, i.e. scroll to the top.
 			g, _ := p.geom(target)
-			p.setScrollTop(p.settingsPane, math.Max(0, g.OffsetTop-settingsJumpGutter), "")
+			p.glideTo(p.settingsPane, math.Max(0, g.OffsetTop-settingsJumpGutter))
 		})
 	}
 
@@ -794,7 +782,7 @@ func (p *Presenter) openSettings() {
 func (p *Presenter) closeSettings() {
 	p.settingsOverlay.RemoveClass("visible")
 	p.settingsOverlay.SetAttribute("aria-hidden", "true")
-	p.stopRail()
+	p.stopGlides()
 	p.hideAccountNumber()
 	p.deactivateOverlay()
 }
@@ -860,58 +848,7 @@ func (p *Presenter) followPane() {
 			target = math.Min(math.Max(target, lo), hi)
 		}
 	}
-	if p.railTimer == 0 {
-		// At rest: start from where the rail really is (it may have been
-		// scrolled by hand).
-		p.railPos = rail.ScrollTop
-		p.railVel = 0
-		if math.Abs(target-p.railPos) < railRest {
-			return
-		}
-		p.railLastMs = p.nowMs()
-		p.railTimer = p.setTimeout(p.railTick, railFrameMs)
-	}
-	p.railTarget = target
-}
-
-// railStep advances a critically damped spring by dt seconds (the exact
-// solution, so it is stable at any frame time).
-func railStep(pos, vel, target, dt float64) (float64, float64) {
-	d := pos - target
-	e := math.Exp(-railOmega * dt)
-	j := vel + railOmega*d
-	return target + (d+j*dt)*e, (vel - railOmega*j*dt) * e
-}
-
-func (p *Presenter) railTick() {
-	p.railTimer = 0
-	rail, ok := p.geom(p.settingsNav)
-	if !ok || !p.settingsOverlay.HasClass("visible") {
-		p.railVel = 0
-		return
-	}
-	now := p.nowMs()
-	dt := math.Min(math.Max((now-p.railLastMs)/1000, 0), 0.05)
-	p.railLastMs = now
-	p.railPos, p.railVel = railStep(p.railPos, p.railVel, p.railTarget, dt)
-	if math.Abs(p.railTarget-p.railPos) < railRest && math.Abs(p.railVel) < railRest*8 {
-		p.railPos, p.railVel = p.railTarget, 0
-	} else {
-		p.railTimer = p.setTimeout(p.railTick, railFrameMs)
-	}
-	// Whole pixels, as the shells scroll: a fraction would only shimmer.
-	if y := math.Round(p.railPos); y != rail.ScrollTop {
-		p.setScrollTop(p.settingsNav, y, "auto")
-	}
-}
-
-// stopRail parks the spring (settings closed).
-func (p *Presenter) stopRail() {
-	if p.railTimer != 0 {
-		p.clearTimeout(p.railTimer)
-		p.railTimer = 0
-	}
-	p.railVel = 0
+	p.glideTo(p.settingsNav, target)
 }
 
 // syncSettingsNav lights up whichever section currently sits at the top of
