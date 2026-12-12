@@ -317,7 +317,7 @@ func renameDeviceHub(scope callScope, deviceID, name string) (string, error) {
 		if !list.speaksNamesV2() {
 			return renamePlainHub(scope, deviceID, name)
 		}
-		body, err := list.sealRename(scope.licenseKey, deviceID, name)
+		body, err := list.sealRenameWith(accountWrapKey(scope.licenseKey, storedNamesWrap()), deviceID, name)
 		if err != nil {
 			return "", err
 		}

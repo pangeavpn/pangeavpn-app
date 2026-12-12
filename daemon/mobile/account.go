@@ -24,11 +24,11 @@ var storedKeys = []string{
 	keyLicense, keyIdentity, keyConfig,
 	keyHubIP, keyFronted, keyHubSS, keyHubReality,
 	keyDeadDropSeq, keyDeadDropAttempt,
-	keySubscription, keyServers, keyPendingDeregister,
+	keySubscription, keyServers, keyPendingDeregister, keyNamesWrap,
 }
 
 // sessionKeys belong to one signed-in account and go with it.
-var sessionKeys = []string{keyLicense, keySubscription, keyServers}
+var sessionKeys = []string{keyLicense, keySubscription, keyServers, keyNamesWrap}
 
 // signOutLocally ends a session the hub has definitively refused, so no later
 // start retries a dead key. The identity stays, keeping its device slot.
@@ -77,6 +77,8 @@ func Deregister() error {
 	if slotFreed(err) {
 		clearPendingDeregister(ident.pubB64)
 		forgetIdentityIf(scope.session, ident.pubB64)
+		// A browser sign-in's token is this install's alone, so signing out ends it on the server too.
+		revokeAppTokenHub(scope.wipe, scope.licenseKey)
 		return nil
 	}
 	if isSignOutCode(err) {
