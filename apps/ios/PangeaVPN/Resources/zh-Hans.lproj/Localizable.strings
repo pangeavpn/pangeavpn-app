@@ -162,6 +162,10 @@
 "language_open_failed" = "无法打开“设置”。请打开“设置”App 并选择 PangeaVPN。";
 "language_supported_heading" = "可用语言";
 "login_account_label" = "账号";
+"login_browser" = "通过浏览器登录";
+"login_browser_error_expired" = "这次登录耗时过长。请重新开始。";
+"login_browser_error_invalid" = "这次登录未完成。请重新开始。";
+"login_browser_error_unavailable" = "无法打开登录页面。请重试。";
 "login_empty_account" = "请输入您的账号";
 "login_error_device_limit" = "此账号的设备数量已达上限。请移除一台后继续。";
 "login_error_expired" = "此账户已无剩余时长。账户添加时长后，请重新登录。";
@@ -330,6 +334,8 @@
 "session_rename_not_found" = "此设备已不在您的账号中。";
 "session_rename_unavailable" = "暂时无法重命名设备，请稍后重试。";
 "session_reveal_reason" = "请验证身份以查看您的账号。";
+"settings_account_browser" = "已通过浏览器登录";
+"settings_account_browser_hint" = "您的账号仅保留在 PangeaVPN 网站上。";
 "settings_account_copied" = "已复制";
 "settings_account_copy" = "复制";
 "settings_account_hidden" = "已隐藏";

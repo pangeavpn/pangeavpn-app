@@ -162,6 +162,10 @@
 "language_open_failed" = "Не удалось открыть Настройки. Откройте приложение «Настройки» и выберите PangeaVPN.";
 "language_supported_heading" = "Доступные языки";
 "login_account_label" = "Номер аккаунта";
+"login_browser" = "Войти через браузер";
+"login_browser_error_expired" = "Вход занял слишком много времени. Начните заново.";
+"login_browser_error_invalid" = "Вход не был завершён. Начните заново.";
+"login_browser_error_unavailable" = "Не удалось открыть страницу входа. Попробуйте ещё раз.";
 "login_empty_account" = "Введите номер аккаунта";
 "login_error_device_limit" = "На этом аккаунте уже максимальное число устройств. Удалите одно, чтобы продолжить.";
 "login_error_expired" = "На этом аккаунте не осталось времени. Когда на аккаунт будет добавлено время, войдите снова.";
@@ -330,6 +334,8 @@
 "session_rename_not_found" = "Этого устройства больше нет в вашем аккаунте.";
 "session_rename_unavailable" = "Сейчас переименовать устройства нельзя. Попробуйте позже.";
 "session_reveal_reason" = "Подтвердите, что это вы, чтобы увидеть номер аккаунта.";
+"settings_account_browser" = "Вход выполнен через браузер";
+"settings_account_browser_hint" = "Номер аккаунта остаётся на сайте PangeaVPN.";
 "settings_account_copied" = "Скопировано";
 "settings_account_copy" = "Копировать";
 "settings_account_hidden" = "Скрыт";

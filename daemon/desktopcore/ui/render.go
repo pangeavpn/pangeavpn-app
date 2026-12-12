@@ -537,7 +537,7 @@ func (p *Presenter) renderLogs(entries []LogEntry) {
 	p.logsEl.SetTextContent(strings.Join(lines, "\n"))
 	if wasNearBottom {
 		// scrollHeight as last reported (0 when unknown).
-		p.setScrollTop(p.logsEl, g.ScrollHeight, "")
+		p.glideTo(p.logsEl, g.ScrollHeight)
 	}
 }
 

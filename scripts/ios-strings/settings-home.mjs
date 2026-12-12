@@ -33,6 +33,21 @@ export default {
     ru: "Параметры разработчика выключены", uk: "Параметри розробника вимкнено", zh: "开发者选项已关闭",
     ar: "تم إيقاف خيارات المطوّر", fa: "گزینه‌های توسعه‌دهنده خاموش شد"
   },
+  settings_account_browser: {
+    en: "Signed in with your browser", es: "Sesión iniciada con el navegador", fr: "Connecté avec le navigateur",
+    ru: "Вход выполнен через браузер", uk: "Вхід виконано через браузер", zh: "已通过浏览器登录",
+    ar: "تم تسجيل الدخول عبر المتصفح", fa: "ورود با مرورگر انجام شد"
+  },
+  settings_account_browser_hint: {
+    en: "Your account number stays on the PangeaVPN website.",
+    es: "Tu número de cuenta se queda en el sitio web de PangeaVPN.",
+    fr: "Votre numéro de compte reste sur le site web de PangeaVPN.",
+    ru: "Номер аккаунта остаётся на сайте PangeaVPN.",
+    uk: "Номер акаунта залишається на сайті PangeaVPN.",
+    zh: "您的账号仅保留在 PangeaVPN 网站上。",
+    ar: "يبقى رقم حسابك على موقع PangeaVPN.",
+    fa: "شماره حساب شما در وب‌سایت PangeaVPN می‌ماند."
+  },
   settings_account_number: {
     en: "Account Number", es: "Número de cuenta", fr: "Numéro de compte", ru: "Номер аккаунта",
     uk: "Номер акаунта", zh: "账号", ar: "رقم الحساب", fa: "شماره حساب"
