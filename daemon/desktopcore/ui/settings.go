@@ -27,6 +27,14 @@ const (
 // Distance below the pane's top edge at which a section counts as "current".
 const settingsJumpGutter = 14
 
+// The rail spring: ω of 14 rad/s settles in about a third of a second, quick
+// enough to keep up with a flick of the wheel yet visibly eased.
+const (
+	railOmega   = 14.0
+	railFrameMs = 16
+	railRest    = 0.5 // px
+)
+
 // One line of explanation per method. Anything absent here just renders its
 // label, so a newly ungated option can ship before its copy does.
 var transportDescriptions = map[string]string{
@@ -80,6 +88,16 @@ type stateA struct {
 	// Muzzles the scroll spy while a click-driven smooth scroll is in flight, so
 	// the rail doesn't flicker through every section the pane passes on the way.
 	settingsSpyLockUntil float64
+
+	// The rail follows the pane like an end effector chasing a target: a
+	// critically damped spring (see railStep), so it eases in, never
+	// overshoots and glides to rest instead of jumping.
+	railPos, railVel float64 // where the rail is drawn, and how fast it moves
+	railTarget       float64 // where it is headed
+	railLo, railHi   float64 // offsets that keep the current row in view
+	railBounded      bool
+	railTimer        int // 0 when the spring is at rest
+	railLastMs       float64
 
 	transportPane        *dom.Node
 	transportOptions     *dom.Node
@@ -211,7 +229,10 @@ func (p *Presenter) moduleA() {
 		})
 	}
 
-	on(p.settingsPane, "scroll", func(*dom.Event) { p.syncSettingsNav() })
+	on(p.settingsPane, "scroll", func(*dom.Event) {
+		p.syncSettingsNav()
+		p.followPane()
+	})
 
 	// ── Connection method picker (full right pane) ──
 	p.transportPane = p.byID("transportPane")
@@ -773,6 +794,7 @@ func (p *Presenter) openSettings() {
 func (p *Presenter) closeSettings() {
 	p.settingsOverlay.RemoveClass("visible")
 	p.settingsOverlay.SetAttribute("aria-hidden", "true")
+	p.stopRail()
 	p.hideAccountNumber()
 	p.deactivateOverlay()
 }
@@ -806,11 +828,90 @@ func (p *Presenter) revealNavItem(item *dom.Node) {
 	if !okRail || !okBox {
 		return
 	}
-	if box.Top < rail.Top {
-		p.setScrollTop(p.settingsNav, p.scrollTopOf(p.settingsNav)-(rail.Top-box.Top), "")
-	} else if box.Bottom > rail.Bottom {
-		p.setScrollTop(p.settingsNav, p.scrollTopOf(p.settingsNav)+(box.Bottom-rail.Bottom), "")
+	// The row's box in the rail's own scroll space. The offsets that keep it
+	// fully in view are the window the spring may settle in.
+	top := box.Top - rail.Top + p.scrollTopOf(p.settingsNav)
+	p.railLo = top + (box.Bottom - box.Top) - rail.ClientHeight
+	p.railHi = top
+	p.railBounded = true
+	p.followPane()
+}
+
+// followPane points the rail at where the pane's scroll puts it: the same
+// fraction of its own travel the pane has covered, held to the window that
+// keeps the current row visible. It starts the spring if the rail is not
+// already there; with no layout reported (or a rail that fits) it does
+// nothing, as at rest.
+func (p *Presenter) followPane() {
+	rail, okRail := p.geom(p.settingsNav)
+	pane, okPane := p.geom(p.settingsPane)
+	if !okRail || !okPane {
+		return
 	}
+	railMax := rail.ScrollHeight - rail.ClientHeight
+	paneMax := pane.ScrollHeight - pane.ClientHeight
+	if railMax <= 0 || paneMax <= 0 {
+		return
+	}
+	target := math.Min(math.Max(pane.ScrollTop/paneMax, 0), 1) * railMax
+	if p.railBounded {
+		lo, hi := math.Max(p.railLo, 0), math.Min(p.railHi, railMax)
+		if lo <= hi {
+			target = math.Min(math.Max(target, lo), hi)
+		}
+	}
+	if p.railTimer == 0 {
+		// At rest: start from where the rail really is (it may have been
+		// scrolled by hand).
+		p.railPos = rail.ScrollTop
+		p.railVel = 0
+		if math.Abs(target-p.railPos) < railRest {
+			return
+		}
+		p.railLastMs = p.nowMs()
+		p.railTimer = p.setTimeout(p.railTick, railFrameMs)
+	}
+	p.railTarget = target
+}
+
+// railStep advances a critically damped spring by dt seconds (the exact
+// solution, so it is stable at any frame time).
+func railStep(pos, vel, target, dt float64) (float64, float64) {
+	d := pos - target
+	e := math.Exp(-railOmega * dt)
+	j := vel + railOmega*d
+	return target + (d+j*dt)*e, (vel - railOmega*j*dt) * e
+}
+
+func (p *Presenter) railTick() {
+	p.railTimer = 0
+	rail, ok := p.geom(p.settingsNav)
+	if !ok || !p.settingsOverlay.HasClass("visible") {
+		p.railVel = 0
+		return
+	}
+	now := p.nowMs()
+	dt := math.Min(math.Max((now-p.railLastMs)/1000, 0), 0.05)
+	p.railLastMs = now
+	p.railPos, p.railVel = railStep(p.railPos, p.railVel, p.railTarget, dt)
+	if math.Abs(p.railTarget-p.railPos) < railRest && math.Abs(p.railVel) < railRest*8 {
+		p.railPos, p.railVel = p.railTarget, 0
+	} else {
+		p.railTimer = p.setTimeout(p.railTick, railFrameMs)
+	}
+	// Whole pixels, as the shells scroll: a fraction would only shimmer.
+	if y := math.Round(p.railPos); y != rail.ScrollTop {
+		p.setScrollTop(p.settingsNav, y, "auto")
+	}
+}
+
+// stopRail parks the spring (settings closed).
+func (p *Presenter) stopRail() {
+	if p.railTimer != 0 {
+		p.clearTimeout(p.railTimer)
+		p.railTimer = 0
+	}
+	p.railVel = 0
 }
 
 // syncSettingsNav lights up whichever section currently sits at the top of
