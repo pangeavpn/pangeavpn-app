@@ -24,10 +24,15 @@ func (l hubDeviceList) wrappedNameKey() string {
 
 // shownRows puts each row's display name in FriendlyName; an old hub's rows pass through.
 func (l hubDeviceList) shownRows(credential string) []hubDevice {
+	return l.shownRowsWith(numberWrapKey(credential))
+}
+
+// shownRowsWith is shownRows for a wrap key that came from somewhere other than the credential.
+func (l hubDeviceList) shownRowsWith(wrapKey []byte) []hubDevice {
 	if !l.speaksNamesV2() {
 		return l.Devices
 	}
-	k := unwrapNameKey(numberWrapKey(credential), l.wrappedNameKey())
+	k := unwrapNameKey(wrapKey, l.wrappedNameKey())
 	rows := make([]hubDevice, len(l.Devices))
 	for i, row := range l.Devices {
 		row.FriendlyName = displayName(row, k)
@@ -57,7 +62,10 @@ func displayName(row hubDevice, k []byte) *string {
 
 // sealRename seals name under the account's key, creating that key when the hub has none.
 func (l hubDeviceList) sealRename(credential, deviceID, name string) (sealedRename, error) {
-	wrapKey := numberWrapKey(credential)
+	return l.sealRenameWith(numberWrapKey(credential), deviceID, name)
+}
+
+func (l hubDeviceList) sealRenameWith(wrapKey []byte, deviceID, name string) (sealedRename, error) {
 	if wrapKey == nil {
 		return sealedRename{}, errRenameNeedsAccountNumber
 	}

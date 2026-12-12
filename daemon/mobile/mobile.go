@@ -436,7 +436,7 @@ func ListDevices() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := json.Marshal(markCurrentDevices(list.shownRows(scope.licenseKey), pub))
+	b, err := json.Marshal(markCurrentDevices(list.shownRowsWith(accountWrapKey(scope.licenseKey, storedNamesWrap())), pub))
 	if err != nil {
 		return "", fmt.Errorf("marshal devices: %w", err)
 	}
