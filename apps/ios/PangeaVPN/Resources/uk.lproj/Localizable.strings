@@ -162,6 +162,10 @@
 "language_open_failed" = "Не вдалося відкрити Параметри. Відкрийте застосунок «Параметри» й виберіть PangeaVPN.";
 "language_supported_heading" = "Доступні мови";
 "login_account_label" = "Номер акаунта";
+"login_browser" = "Увійти через браузер";
+"login_browser_error_expired" = "Вхід тривав надто довго. Почніть знову.";
+"login_browser_error_invalid" = "Вхід не завершено. Почніть знову.";
+"login_browser_error_unavailable" = "Не вдалося відкрити сторінку входу. Спробуйте ще раз.";
 "login_empty_account" = "Введіть номер облікового запису";
 "login_error_device_limit" = "Цей акаунт уже має максимальну кількість пристроїв. Видаліть один, щоб продовжити.";
 "login_error_expired" = "На цьому акаунті не залишилося часу. Коли на акаунт буде додано час, увійдіть знову.";
@@ -330,6 +334,8 @@
 "session_rename_not_found" = "Цього пристрою більше немає у вашому акаунті.";
 "session_rename_unavailable" = "Зараз перейменувати пристрої неможливо. Спробуйте пізніше.";
 "session_reveal_reason" = "Підтвердьте, що це ви, щоб побачити номер акаунта.";
+"settings_account_browser" = "Вхід виконано через браузер";
+"settings_account_browser_hint" = "Номер акаунта залишається на сайті PangeaVPN.";
 "settings_account_copied" = "Скопійовано";
 "settings_account_copy" = "Копіювати";
 "settings_account_hidden" = "Приховано";
