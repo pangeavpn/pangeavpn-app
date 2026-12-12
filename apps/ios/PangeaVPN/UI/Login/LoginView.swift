@@ -24,7 +24,11 @@ struct LoginView: View {
     }
 
     private var canSubmit: Bool {
-        !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.loggingIn && !submitting
+        !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !busy
+    }
+
+    private var busy: Bool {
+        session.loggingIn || submitting || session.browserSigningIn
     }
 
     private var errorMessage: String? {
@@ -101,7 +105,7 @@ struct LoginView: View {
                 placeholder: String(
                     localized: "login_token_placeholder", defaultValue: "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01"),
                 label: String(localized: "login_account_label", defaultValue: "Account number"),
-                enabled: !session.loggingIn,
+                enabled: !busy,
                 isError: errorMessage != nil,
                 onSubmit: submit)
             if let errorMessage {
@@ -114,6 +118,8 @@ struct LoginView: View {
                 action: submit
             )
             .padding(.top, 14)
+            browserButton
+                .padding(.top, 10)
             newUserLink
                 .padding(.top, 6)
                 .padding(.bottom, 18)
@@ -139,6 +145,13 @@ struct LoginView: View {
         .accessibilityLabel(label)
     }
 
+    // The sheet opens the website's sign-in and approval pages only, which carry no route to a plan (rule 3.1.1).
+    private var browserButton: some View {
+        GhostButton(String(localized: "login_browser", defaultValue: "Sign in with your browser"), action: browserSignIn)
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
+    }
+
     // The free week is promised only once StoreKit says this Apple ID can still have it.
     private var newUserLink: some View {
         Button { purchases.showPaywall() } label: {
@@ -152,7 +165,7 @@ struct LoginView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFadeStyle())
-        .disabled(session.loggingIn || submitting)
+        .disabled(busy)
     }
 
     private func errorBox(_ message: String) -> some View {
@@ -177,6 +190,11 @@ struct LoginView: View {
         }
     }
 
+    private func browserSignIn() {
+        guard !busy else { return }
+        Task { await session.browserSignIn(using: WebSignInSheet()) }
+    }
+
     private func toggleTheme() {
         settings.setDarkTheme(colorScheme == .light)
     }
@@ -198,12 +216,15 @@ struct LoginView: View {
 enum LoginErrorKind: Equatable {
     case invalidAccount, subscriptionExpired, deviceLimit, rateLimited, serverError
     case hubUnreachable, timeout, registrationFailed
+    case browserExpired, browserInvalid, browserUnavailable
     case other(String)
 }
 
 // Core text carries hub bodies, addresses and dial details, so only a mapped or scrubbed line is shown.
 enum LoginErrorText {
     static let maxLength = 160
+    // Set by the app when the sign-in sheet could not open; the other two markers are the core's.
+    static let browserUnavailable = "BROWSER_SIGNIN_UNAVAILABLE"
 
     private static let expiredMarkers = ["SUBSCRIPTION_EXPIRED", "NO_SUBSCRIPTION", "NO_ACTIVE_SUBSCRIPTION"]
     private static let invalidMarkers = ["invalid account", "invalid token", "account not found"]
@@ -240,6 +261,12 @@ enum LoginErrorText {
             return String(localized: "login_error_timeout", defaultValue: "Signing in took too long. Check your connection and try again.")
         case .registrationFailed:
             return String(localized: "login_error_registration", defaultValue: "Your account is fine, but this device couldn't be registered. Please try again.")
+        case .browserExpired:
+            return String(localized: "login_browser_error_expired", defaultValue: "That sign-in took too long. Start it again.")
+        case .browserInvalid:
+            return String(localized: "login_browser_error_invalid", defaultValue: "That sign-in didn't finish. Start it again.")
+        case .browserUnavailable:
+            return String(localized: "login_browser_error_unavailable", defaultValue: "Couldn't open the sign-in page. Please try again.")
         case .other(let text):
             return text.isEmpty ? unknown : text
         }
@@ -267,6 +294,9 @@ enum LoginErrorText {
     static func kind(of raw: String) -> LoginErrorKind {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if DeviceLimit.isDeviceLimit(text) { return .deviceLimit }
+        if text.hasPrefix("BROWSER_SIGNIN_EXPIRED") { return .browserExpired }
+        if text.hasPrefix("BROWSER_SIGNIN_INVALID") { return .browserInvalid }
+        if text.hasPrefix(browserUnavailable) { return .browserUnavailable }
         if expiredMarkers.contains(where: { text.contains($0) }) { return .subscriptionExpired }
         if let status = status(after: "token login failed", in: text) {
             return kind(status: status, rejected: .invalidAccount)

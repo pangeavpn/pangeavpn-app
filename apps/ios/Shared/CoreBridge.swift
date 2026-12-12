@@ -25,6 +25,14 @@ protocol CoreBridge: AnyObject, Sendable {
     func restoreSession() throws -> Session
     func login(token: String) throws -> Session
     func logout()
+    // Browser sign-in: start gives the page to open, redeem trades the URL it ended on for this app's own sign-in.
+    func browserSignInStart() throws -> BrowserSignIn
+    func browserSignInCancel()
+    func browserSignInRedeem(callbackURL: String) throws -> String
+    // Ends a browser sign-in this install will not use; best effort, and never the session's own.
+    func revokeAppToken(_ token: String)
+    // True when the session holds this app's own sign-in rather than the account number.
+    func signedInWithBrowser() -> Bool
     func listServers() throws -> [Server]
     // The list stored by the last fetch, read with no hub call; empty when none is stored.
     func cachedServers() throws -> [Server]

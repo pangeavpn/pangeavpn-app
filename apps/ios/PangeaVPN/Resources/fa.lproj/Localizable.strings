@@ -162,6 +162,10 @@
 "language_open_failed" = "باز کردن Settings ممکن نشد. برنامه‌ی Settings را باز کنید و PangeaVPN را انتخاب کنید.";
 "language_supported_heading" = "زبان‌های موجود";
 "login_account_label" = "شماره حساب";
+"login_browser" = "ورود با مرورگر";
+"login_browser_error_expired" = "این ورود بیش از حد طول کشید. دوباره شروع کنید.";
+"login_browser_error_invalid" = "این ورود کامل نشد. دوباره شروع کنید.";
+"login_browser_error_unavailable" = "صفحه ورود باز نشد. دوباره تلاش کنید.";
 "login_empty_account" = "شماره حساب خود را وارد کنید";
 "login_error_device_limit" = "این حساب به حداکثر تعداد دستگاه رسیده است. یکی را حذف کنید تا ادامه دهید.";
 "login_error_expired" = "این حساب زمانی باقی‌مانده ندارد. پس از افزودن زمان به حسابتان، دوباره وارد شوید.";
@@ -330,6 +334,8 @@
 "session_rename_not_found" = "این دستگاه دیگر در حساب شما نیست.";
 "session_rename_unavailable" = "تغییر نام دستگاه‌ها اکنون ممکن نیست. بعداً دوباره تلاش کنید.";
 "session_reveal_reason" = "برای دیدن شماره حساب، هویت خود را تأیید کنید.";
+"settings_account_browser" = "ورود با مرورگر انجام شد";
+"settings_account_browser_hint" = "شماره حساب شما در وب‌سایت PangeaVPN می‌ماند.";
 "settings_account_copied" = "کپی شد";
 "settings_account_copy" = "کپی";
 "settings_account_hidden" = "پنهان";
