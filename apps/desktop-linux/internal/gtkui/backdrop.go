@@ -8,7 +8,6 @@ import (
 
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
-	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -205,9 +204,9 @@ func (s *Shell) blurredUnder(z, radius int) *gdk.Paintable {
 	// The root drawn now by its parent, as in a frame, moved to its own
 	// origin. (A WidgetPaintable gives the last frame's drawing, which has
 	// the modal in it.)
-	size := graphene.NewSizeAlloc().Init(float32(w), float32(h))
+	size := newSize(float32(w), float32(h))
 	snap := gtk.NewSnapshot()
-	snap.Translate(graphene.NewPointAlloc().Init(-rect.X(), -rect.Y()))
+	snap.Translate(newPoint(-rect.X(), -rect.Y()))
 	gtk.BaseWidget(parent).SnapshotChild(s.root, snap)
 	sharp := snap.ToPaintable(size)
 	for _, r := range restore {
@@ -219,7 +218,7 @@ func (s *Shell) blurredUnder(z, radius int) *gdk.Paintable {
 	}
 	fw, fh := float64(w), float64(h)
 	out := gtk.NewSnapshot()
-	out.PushClip(graphene.RectAlloc().Init(0, 0, float32(w), float32(h)))
+	out.PushClip(newRect(0, 0, float32(w), float32(h)))
 	sharp.Snapshot(out, fw, fh)
 	out.PushBlur(float64(2 * radius))
 	sharp.Snapshot(out, fw, fh)

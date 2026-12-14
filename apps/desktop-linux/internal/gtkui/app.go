@@ -91,6 +91,8 @@ func Run(argv []string, opts Options) int {
 		win := gtk.NewApplicationWindow(&app.Application)
 		win.SetTitle("PangeaVPN")
 		win.SetIconName("pangeavpn")
+		// By its first map the window's renderer has loaded its drivers.
+		win.ConnectMap(linuxos.EndVulkanSkip)
 		shell := newShell(win, sess, loadMap(core))
 
 		start := uisession.StartOptions{OSLocale: linuxos.Locale(os.Getenv), UserAgent: "Mozilla/5.0 (X11; Linux x86_64)"}
@@ -252,14 +254,31 @@ func watchWindow(win *gtk.ApplicationWindow, sess *uisession.Session, h *linuxHo
 			event(host.EventWindowBlur)
 		}
 	})
+	// What the app has freed goes back to the system once things settle:
+	// after start-up (with --hidden the window may never show), soon after
+	// the window hides, and a while after it shows.
+	var settling coreglib.SourceHandle
+	settle := func(ms uint) {
+		if settling != 0 {
+			coreglib.SourceRemove(settling)
+		}
+		settling = coreglib.TimeoutAdd(ms, func() bool {
+			settling = 0
+			giveBackMemory()
+			return false
+		})
+	}
+	settle(15_000)
 	win.NotifyProperty("visible", func() {
 		visible := win.Visible()
 		sess.Visibility(!visible)
 		if visible {
 			unfocus()
 			event(host.EventWindowShow)
+			settle(10_000)
 		} else {
 			event(host.EventWindowHide)
+			settle(2_000)
 		}
 	})
 	win.ConnectCloseRequest(func() bool {

@@ -13,7 +13,10 @@ func init() {
 		// border); 32px; an X of two bars.
 		Rule{Sel: ".update-close", L: Layout{Abs: true, Inset: "9,9,,", Special: "close-x", Width: 32, Height: 32}},
 		Rule{Sel: ".update-versions", L: Layout{Display: Flex, Align: Center, Justify: Center, Gap: 8}},
-		Rule{Sel: ".update-version-label", L: Layout{Upper: true}},
+		// Current and Latest are one word in every language: kept whole, as
+		// CSS keeps them, where a wrapping GTK label broke them ("CURREN" over
+		// "T") as it did the picker badges.
+		Rule{Sel: ".update-version-label", L: Layout{Upper: true, NoWrap: true}},
 		Rule{Sel: ".update-message", L: Layout{Keep: true}},
 		// .diagnostics-modal-card comes after .update-modal in styles.css:
 		// 380px, text-align: start.

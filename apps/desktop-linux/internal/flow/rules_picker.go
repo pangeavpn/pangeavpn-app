@@ -41,8 +41,13 @@ func init() {
 		Rule{Sel: ".region-expand", L: Layout{Display: Flex, Align: Center, Justify: Center, Width: 42}},
 		Rule{Sel: ".region-expand svg", L: Layout{IconSize: 15}},
 		Rule{Sel: ".region-node", L: Layout{Display: Flex, Align: Center, Gap: 9}},
-		Rule{Sel: ".region-node-badge", L: Layout{Upper: true}},
-		Rule{Sel: ".region-entry-badge", L: Layout{Upper: true}},
+		// The badges are one word (Best, Pinned, Entry in every language),
+		// which CSS never breaks. GTK would: a wrapping label given its
+		// natural width, with letter-spacing, has Pango break before its
+		// last letter ("BES" over "T"), as the expired kicker and the
+		// device badge did.
+		Rule{Sel: ".region-node-badge", L: Layout{Upper: true, NoWrap: true}},
+		Rule{Sel: ".region-entry-badge", L: Layout{Upper: true, NoWrap: true}},
 
 		// The entry popover: a block that scrolls past its max-height (the
 		// shell sets it, as openEntryPop does), chips in wrapping rows.

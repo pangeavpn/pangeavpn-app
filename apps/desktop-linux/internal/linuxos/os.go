@@ -51,6 +51,7 @@ type Runner func(ctx context.Context, name string, args ...string) error
 // ExecRunner runs a real process.
 func ExecRunner(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = ChildEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

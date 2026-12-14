@@ -806,9 +806,23 @@ func newSpinner(size int, width float64) *spinner {
 		cr.Arc(cx, cy, r, -3*math.Pi/4+turn, -math.Pi/4+turn)
 		cr.Stroke()
 	})
-	s.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
-		s.QueueDraw()
-		return true
+	// It turns only while shown: GTK goes on calling a tick callback once
+	// its widget is hidden (sixty times a second, from a timer, in a
+	// hidden window), and a spinner stays in the tree after its modal goes.
+	var tick uint
+	s.ConnectMap(func() {
+		if tick == 0 {
+			tick = s.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
+				s.QueueDraw()
+				return true
+			})
+		}
+	})
+	s.ConnectUnmap(func() {
+		if tick != 0 {
+			s.RemoveTickCallback(tick)
+			tick = 0
+		}
 	})
 	return s
 }
