@@ -553,6 +553,7 @@ func (h *linuxHost) relaunchNow() {
 		return
 	}
 	cmd := exec.Command(exe, args...)
+	cmd.Env = linuxos.ChildEnv()
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		h.s.logf("relaunch: %v", err)

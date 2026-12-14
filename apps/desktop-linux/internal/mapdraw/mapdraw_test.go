@@ -2,7 +2,9 @@ package mapdraw
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -193,5 +195,175 @@ func TestDrawBalances(t *testing.T) {
 	}
 	if a := r.rotations[1]; math.Abs(a-m.Fragments[0].Drift.DR*math.Pi/180) > 1e-9 {
 		t.Fatalf("plate rotation %v", a)
+	}
+}
+
+// tracer records what reaches the canvas in its own pixels: each fill,
+// stroke and group, with the path's points under the transform then in
+// force and the colour, so two ways of drawing compare by what they draw.
+type tracer struct {
+	m     [6]float64 // cairo's xx, yx, xy, yy, x0, y0
+	saved [][6]float64
+	path  [][2]float64
+	rgba  [4]float64
+	width float64
+	dash  int
+	ops   []string
+	pts   [][2]float64
+}
+
+func newTracer() *tracer { return &tracer{m: [6]float64{1, 0, 0, 1, 0, 0}} }
+
+func (t *tracer) to(x, y float64) [2]float64 {
+	m := t.m
+	return [2]float64{m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]}
+}
+
+func (t *tracer) Save()    { t.saved = append(t.saved, t.m) }
+func (t *tracer) Restore() { t.m, t.saved = t.saved[len(t.saved)-1], t.saved[:len(t.saved)-1] }
+func (t *tracer) Translate(x, y float64) {
+	t.m[4], t.m[5] = t.m[0]*x+t.m[2]*y+t.m[4], t.m[1]*x+t.m[3]*y+t.m[5]
+}
+func (t *tracer) Scale(x, y float64) {
+	t.m[0], t.m[1], t.m[2], t.m[3] = t.m[0]*x, t.m[1]*x, t.m[2]*y, t.m[3]*y
+}
+func (t *tracer) Rotate(r float64) {
+	sin, cos := math.Sincos(r)
+	m := t.m
+	t.m[0], t.m[1] = m[0]*cos+m[2]*sin, m[1]*cos+m[3]*sin
+	t.m[2], t.m[3] = m[2]*cos-m[0]*sin, m[3]*cos-m[1]*sin
+}
+func (t *tracer) NewPath()            { t.path = nil }
+func (t *tracer) NewSubPath()         {}
+func (t *tracer) MoveTo(x, y float64) { t.path = append(t.path, t.to(x, y)) }
+func (t *tracer) LineTo(x, y float64) { t.path = append(t.path, t.to(x, y)) }
+
+// CurveTo records points along the curve, not its control points, which
+// lie off it (a circle's, outside it).
+func (t *tracer) CurveTo(a, b, c, d, e, f float64) {
+	p1, p2, p3 := t.to(a, b), t.to(c, d), t.to(e, f)
+	p0 := p1
+	if n := len(t.path); n > 0 {
+		p0 = t.path[n-1]
+	}
+	for i := 1; i <= 16; i++ {
+		u := float64(i) / 16
+		v := 1 - u
+		var q [2]float64
+		for j := range q {
+			q[j] = v*v*v*p0[j] + 3*v*v*u*p1[j] + 3*v*u*u*p2[j] + u*u*u*p3[j]
+		}
+		t.path = append(t.path, q)
+	}
+}
+
+func (t *tracer) ClosePath()                       {}
+func (t *tracer) SetSourceRGBA(r, g, b, a float64) { t.rgba = [4]float64{r, g, b, a} }
+func (t *tracer) SetLineWidth(w float64)           { t.width = w * math.Hypot(t.m[0], t.m[1]) }
+func (t *tracer) SetLineStyle(cap, join string)    {}
+func (t *tracer) SetEvenOdd(bool)                  {}
+func (t *tracer) SetDash(d []float64, off float64) { t.dash = len(d) }
+func (t *tracer) PushGroup()                       { t.ops = append(t.ops, "push") }
+func (t *tracer) PopGroup(alpha float64)           { t.ops = append(t.ops, fmt.Sprintf("pop %.6f", alpha)) }
+func (t *tracer) Fill()                            { t.paint("fill"); t.path = nil }
+func (t *tracer) FillPreserve()                    { t.paint("fill") }
+func (t *tracer) Stroke()                          { t.paint(fmt.Sprintf("stroke %.6f dash %d", t.width, t.dash)); t.path = nil }
+func (t *tracer) paint(op string) {
+	t.ops = append(t.ops, fmt.Sprintf("%s %.6f %.6f", op, t.rgba, t.path))
+	t.pts = append(t.pts, t.path...)
+}
+
+// The map drawn a layer at a time, in a group at the map's opacity, is
+// the map drawn whole, in every state, with the orbit anywhere in its turn.
+func TestLayersMakeTheMap(t *testing.T) {
+	m := realMap(t)
+	t0 := time.Unix(1000, 0)
+	for _, state := range []string{"CONNECTED", "CONNECTING", "DISCONNECTED", "ERROR"} {
+		p, err := New(m, palette, false, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.SetState(state, false, t0.Add(-time.Hour))
+		for _, at := range []time.Duration{0, 17 * time.Second, 61 * time.Second} {
+			now := t0.Add(at)
+			whole := newTracer()
+			p.Draw(whole, -44, 61.5, 336, now)
+			parts := newTracer()
+			_, opacity := p.Ink(now)
+			parts.PushGroup()
+			for _, l := range []Layers{Graticule, Orbit, Plates} {
+				p.DrawLayers(parts, -44, 61.5, 336, now, l)
+			}
+			parts.PopGroup(opacity)
+			if len(whole.ops) < 10 || !slices.Equal(whole.ops, parts.ops) {
+				t.Fatalf("%s at %v: layers drew %d ops, the whole map %d", state, at, len(parts.ops), len(whole.ops))
+			}
+		}
+	}
+}
+
+// Bounds holds every point each layer draws, the drifted plates too, and
+// is not much bigger than the map.
+func TestBoundsHoldTheDrawing(t *testing.T) {
+	m := realMap(t)
+	t0 := time.Unix(1000, 0)
+	const x, y, size = -44.0, 61.5, 336.0
+	for _, state := range []string{"CONNECTED", "CONNECTING", "DISCONNECTED"} {
+		p, err := New(m, palette, false, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.SetState(state, false, t0.Add(-time.Hour))
+		for _, l := range []Layers{Graticule, Orbit, Plates, AllLayers} {
+			now := t0.Add(23 * time.Second)
+			tr := newTracer()
+			p.DrawLayers(tr, x, y, size, now, l)
+			x0, y0, x1, y1 := p.Bounds(x, y, size, now, l)
+			if len(tr.pts) == 0 {
+				t.Fatalf("%s layers %b drew nothing", state, l)
+			}
+			for _, pt := range tr.pts {
+				if pt[0] < x0-1e-9 || pt[0] > x1+1e-9 || pt[1] < y0-1e-9 || pt[1] > y1+1e-9 {
+					t.Fatalf("%s layers %b: %v outside %v,%v %v,%v", state, l, pt, x0, y0, x1, y1)
+				}
+			}
+			if x1-x0 > 1.5*size || y1-y0 > 1.5*size {
+				t.Fatalf("%s layers %b: bounds %vx%v for a %v map", state, l, x1-x0, y1-y0, size)
+			}
+		}
+	}
+}
+
+// A map rests between transitions; the sign-in map never does. Each state
+// rests its own way.
+func TestResting(t *testing.T) {
+	m := realMap(t)
+	t0 := time.Unix(1000, 0)
+	p, err := New(m, palette, false, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SetState("CONNECTED", false, t0.Add(-time.Hour))
+	connected, ok := p.Resting(t0)
+	if !ok {
+		t.Fatal("a settled map is not resting")
+	}
+	p.SetState("DISCONNECTED", false, t0)
+	if _, ok := p.Resting(t0.Add(100 * time.Millisecond)); ok {
+		t.Fatal("resting mid-transition")
+	}
+	disconnected, ok := p.Resting(t0.Add(10 * time.Second))
+	if !ok || disconnected == connected {
+		t.Fatalf("after the transition: %v %v (connected %v)", disconnected, ok, connected)
+	}
+	if again, _ := p.Resting(t0.Add(20 * time.Second)); again != disconnected {
+		t.Fatalf("rest moved: %v then %v", disconnected, again)
+	}
+	login, err := New(m, palette, true, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := login.Resting(t0.Add(time.Hour)); ok {
+		t.Fatal("the sign-in map rests")
 	}
 }

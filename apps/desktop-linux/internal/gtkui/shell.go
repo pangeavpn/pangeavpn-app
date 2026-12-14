@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/cairo"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -42,7 +41,7 @@ type Shell struct {
 	first bool
 
 	root    *gtk.Overlay
-	bg      *gtk.DrawingArea
+	bg      *mapLayer
 	main    *mainView
 	menu    *menuView
 	login   *loginView
@@ -79,11 +78,7 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 
 	s.root = gtk.NewOverlay()
 	s.root.SetSizeRequest(Width, Height)
-	s.bg = gtk.NewDrawingArea()
-	s.bg.SetHExpand(true)
-	s.bg.SetVExpand(true)
-	s.bg.SetCanTarget(false)
-	s.bg.SetDrawFunc(s.drawBackground)
+	s.bg = newMapLayer(s)
 	s.root.SetChild(s.bg)
 
 	s.flow = newFlowView(s)
@@ -121,22 +116,21 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 
 	// The orbit turns and the plates drift: redraw the map layers on the
 	// frame clock, every frame during a transition and ten times a second
-	// outside one. Idle motion is under a pixel in a tenth of a second, and
-	// each redraw paints the whole map: at 30 a second an idle window took
-	// a quarter of a core.
-	s.root.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
-		now := time.Now()
-		busy := s.painter != nil && s.painter.Transitioning(now)
-		if busy || now.Sub(s.lastFrame) >= 100*time.Millisecond {
-			s.lastFrame = now
-			if s.main.root.Visible() {
-				s.bg.QueueDraw()
-			}
-			if s.login.root.Visible() {
-				s.login.aside.QueueDraw()
-			}
+	// outside one. Idle motion is under a pixel in a tenth of a second: at
+	// 30 a second an idle window took a quarter of a core. The callback
+	// goes with the window: GTK goes on calling a hidden window's tick
+	// callbacks, from a timer, sixty times a second.
+	var tick uint
+	s.root.ConnectMap(func() {
+		if tick == 0 {
+			tick = s.root.AddTickCallback(s.frame)
 		}
-		return true
+	})
+	s.root.ConnectUnmap(func() {
+		if tick != 0 {
+			s.root.RemoveTickCallback(tick)
+			tick = 0
+		}
 	})
 
 	keys := gtk.NewEventControllerKey()
@@ -250,20 +244,21 @@ func (s *Shell) applyTheme(t views.Theme) {
 	s.login.aside.QueueDraw()
 }
 
-// drawBackground paints the main screen's drift map: 336px, at x -58 in
-// the stage (-44 in the window, mirrored in RTL), centred on the stage.
-func (s *Shell) drawBackground(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
-	if s.painter == nil || !s.main.root.Visible() {
-		return
+// frame is the root's tick: the map layers' frame pacing.
+func (s *Shell) frame(gtk.Widgetter, gdk.FrameClocker) bool {
+	now := time.Now()
+	busy := s.painter != nil && s.painter.Transitioning(now)
+	if busy || now.Sub(s.lastFrame) >= 100*time.Millisecond {
+		s.lastFrame = now
+		// Not while a modal's opaque backdrop hides it (coverUnder).
+		if s.main.root.Visible() && s.bg.Opacity() > 0 {
+			s.bg.QueueDraw()
+		}
+		if s.login.root.Visible() {
+			s.login.aside.QueueDraw()
+		}
 	}
-	const size, headerBottom = 336.0, shellPadding + headerHeight
-	stageH := float64(h) - headerBottom - shellPadding
-	x := -44.0
-	if s.theme.RTL {
-		x = float64(w) - 336 + 44
-	}
-	scroll := s.main.outer.VAdjustment().Value()
-	s.painter.Draw(canvas{cr}, x, headerBottom+(stageH-size)/2-scroll, size, time.Now())
+	return true
 }
 
 // request carries out a shell request (focus, select, caret, clipboard).

@@ -281,14 +281,40 @@ func (p *Painter) Transitioning(now time.Time) bool {
 	return p.drift.running(now) || p.op.running(now) || p.r.running(now)
 }
 
+// Layers picks parts of the map, bottom to top: the graticule, the orbit,
+// then the plates and the rose over them. At rest only the orbit moves, so
+// a caller can keep the other two drawn from one frame to the next.
+type Layers uint8
+
+const (
+	Graticule Layers = 1 << iota
+	Orbit
+	Plates    // the plates and the rose
+	AllLayers = Graticule | Orbit | Plates
+)
+
 // Draw paints the map with its top-left corner at (x, y), size px square.
 func (p *Painter) Draw(c Canvas, x, y, size float64, now time.Time) {
+	if p.m.ViewBox <= 0 || size <= 0 {
+		return
+	}
+	_, opacity := p.Ink(now)
+	c.PushGroup()
+	p.DrawLayers(c, x, y, size, now, AllLayers)
+	c.PopGroup(opacity)
+}
+
+// DrawLayers paints some of the map's layers as Draw does, but not at the
+// map's opacity, which applies to the layers together (CSS opacity on the
+// <svg>): Draw composites them in a group at Ink's opacity, and a caller
+// drawing them apart composites them the same way.
+func (p *Painter) DrawLayers(c Canvas, x, y, size float64, now time.Time, layers Layers) {
 	m := p.m
 	st := m.Style
 	if m.ViewBox <= 0 || size <= 0 {
 		return
 	}
-	ink, opacity := p.Ink(now)
+	ink, _ := p.Ink(now)
 	k := p.DriftAt(now)
 
 	c.Save()
@@ -296,7 +322,6 @@ func (p *Painter) Draw(c Canvas, x, y, size float64, now time.Time) {
 	c.Translate(x, y)
 	c.Scale(size/m.ViewBox, size/m.ViewBox)
 	c.SetLineStyle("round", "round")
-	c.PushGroup()
 
 	set := func(a float64) { c.SetSourceRGBA(ink.R, ink.G, ink.B, a) }
 	stroke := func(w float64) { c.SetLineWidth(w); c.Stroke() }
@@ -304,36 +329,43 @@ func (p *Painter) Draw(c Canvas, x, y, size float64, now time.Time) {
 	line := func(l Line) { c.NewPath(); c.MoveTo(l.X1, l.Y1); c.LineTo(l.X2, l.Y2) }
 
 	// Graticule: <g stroke="currentColor" opacity="0.16">.
-	c.PushGroup()
-	set(1)
-	for _, cc := range m.GraticuleCircles {
-		circle(cc)
-		stroke(st.GraticuleStroke)
+	if layers&Graticule != 0 {
+		c.PushGroup()
+		set(1)
+		for _, cc := range m.GraticuleCircles {
+			circle(cc)
+			stroke(st.GraticuleStroke)
+		}
+		for _, e := range m.GraticuleEllipses {
+			c.NewPath()
+			svgdraw.Trace(c, svgdraw.Ellipse(e.CX, e.CY, e.RX, e.RY))
+			stroke(st.GraticuleStroke)
+		}
+		for _, l := range m.GraticuleLines {
+			line(l)
+			stroke(st.GraticuleStroke)
+		}
+		c.PopGroup(st.GraticuleOpacity)
 	}
-	for _, e := range m.GraticuleEllipses {
-		c.NewPath()
-		svgdraw.Trace(c, svgdraw.Ellipse(e.CX, e.CY, e.RX, e.RY))
-		stroke(st.GraticuleStroke)
-	}
-	for _, l := range m.GraticuleLines {
-		line(l)
-		stroke(st.GraticuleStroke)
-	}
-	c.PopGroup(st.GraticuleOpacity)
 
 	// The dashed orbit turns once a period around its centre.
-	o := m.Orbit
-	c.Save()
-	c.Translate(o.CX, o.CY)
-	c.Rotate(p.OrbitAngle(now))
-	c.Translate(-o.CX, -o.CY)
-	c.SetDash(st.OrbitDash[:], 0)
-	set(st.OrbitOpacity)
-	circle(o)
-	stroke(st.OrbitStroke)
-	c.SetDash(nil, 0)
-	c.Restore()
+	if layers&Orbit != 0 {
+		o := m.Orbit
+		c.Save()
+		c.Translate(o.CX, o.CY)
+		c.Rotate(p.OrbitAngle(now))
+		c.Translate(-o.CX, -o.CY)
+		c.SetDash(st.OrbitDash[:], 0)
+		set(st.OrbitOpacity)
+		circle(o)
+		stroke(st.OrbitStroke)
+		c.SetDash(nil, 0)
+		c.Restore()
+	}
 
+	if layers&Plates == 0 {
+		return
+	}
 	for _, pl := range p.plates {
 		c.Save()
 		// translate(dx, dy) rotate(dr) about the plate's centre.
@@ -374,8 +406,95 @@ func (p *Painter) Draw(c Canvas, x, y, size float64, now time.Time) {
 	circle(m.RoseDot)
 	c.Fill()
 	c.PopGroup(st.RoseOpacity)
+}
 
-	c.PopGroup(opacity)
+// Rest is how the layers that only move in a transition look: where the
+// plates sit and the ink's colour. Equal Rests draw them the same.
+type Rest struct{ Drift, R, G, B float64 }
+
+// Resting is the map's Rest at now, and false while a transition runs
+// and on the sign-in map, whose plates are always moving.
+func (p *Painter) Resting(now time.Time) (Rest, bool) {
+	if p.Login || p.Transitioning(now) {
+		return Rest{}, false
+	}
+	ink, _ := p.Ink(now)
+	return Rest{Drift: p.DriftAt(now), R: ink.R, G: ink.G, B: ink.B}, true
+}
+
+// Bounds is the box the layers cover, strokes included, drawn at (x, y),
+// size px square at now: the plates' drift can carry them past the map's
+// square. It holds the curves' control points, so it is never too small.
+func (p *Painter) Bounds(x, y, size float64, now time.Time, layers Layers) (x0, y0, x1, y1 float64) {
+	m := p.m
+	st := m.Style
+	if m.ViewBox <= 0 || size <= 0 {
+		return x, y, x, y
+	}
+	var b bounds
+	pad := func(cx, cy, r float64) {
+		b.add(cx-r, cy-r)
+		b.add(cx+r, cy+r)
+	}
+	if layers&Graticule != 0 {
+		w := st.GraticuleStroke / 2
+		for _, c := range m.GraticuleCircles {
+			pad(c.CX, c.CY, c.R+w)
+		}
+		for _, e := range m.GraticuleEllipses {
+			b.add(e.CX-e.RX-w, e.CY-e.RY-w)
+			b.add(e.CX+e.RX+w, e.CY+e.RY+w)
+		}
+		for _, l := range m.GraticuleLines {
+			pad(l.X1, l.Y1, w)
+			pad(l.X2, l.Y2, w)
+		}
+	}
+	if layers&Orbit != 0 {
+		// A circle turned about its centre covers the same box.
+		pad(m.Orbit.CX, m.Orbit.CY, m.Orbit.R+st.OrbitStroke/2)
+	}
+	if layers&Plates != 0 {
+		k := p.DriftAt(now)
+		w := max(st.FragStroke, st.RidgeStroke) / 2
+		for _, pl := range p.plates {
+			sin, cos := math.Sincos(pl.dr * k * math.Pi / 180)
+			tx, ty := pl.cx+pl.dx*k, pl.cy+pl.dy*k
+			at := func(px, py, r float64) {
+				dx, dy := px-pl.cx, py-pl.cy
+				pad(tx+dx*cos-dy*sin, ty+dx*sin+dy*cos, r)
+			}
+			for _, segs := range [][]svgdraw.Seg{pl.outline, pl.ridge} {
+				for _, sg := range segs {
+					n := 0 // Close has no point
+					switch sg.Op {
+					case svgdraw.MoveTo, svgdraw.LineTo:
+						n = 1
+					case svgdraw.CubicTo:
+						n = 3
+					}
+					for i := range n {
+						at(sg.P[i][0], sg.P[i][1], w)
+					}
+				}
+			}
+			for _, s := range pl.stipple {
+				at(s[0], s[1], st.StippleRadius)
+			}
+		}
+		w = st.RoseStroke / 2
+		for _, l := range m.RoseLines {
+			pad(l.X1, l.Y1, w)
+			pad(l.X2, l.Y2, w)
+		}
+		pad(m.RoseCircle.CX, m.RoseCircle.CY, m.RoseCircle.R+w)
+		pad(m.RoseDot.CX, m.RoseDot.CY, m.RoseDot.R)
+	}
+	if !b.set {
+		return x, y, x, y
+	}
+	s := size / m.ViewBox
+	return x + b.x0*s, y + b.y0*s, x + b.x1*s, y + b.y1*s
 }
 
 type bounds struct {
