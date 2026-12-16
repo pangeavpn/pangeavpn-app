@@ -175,6 +175,7 @@ public sealed partial class SettingsView : UserControl
         rows["PanicWipeToggle"].Hint = Strings.T("settings.panic.enable.hint", "keys", PanicChordLabel());
         AccountNumberValue.Text = Mask;
         Wire();
+        WireSplit();
 
         // [dir="rtl"] .settings-field-input: numerals stay LTR, aligned to the right.
         if (Strings.IsRtl)
@@ -778,7 +779,6 @@ public sealed partial class SettingsView : UserControl
         rows["SplitTunnelToggle"].Switch.IsEnabled = loaded;
         SplitTunnelPickerBtn.IsEnabled = loaded;
         SplitTunnelCidrsInput.IsEnabled = loaded;
-        SplitTunnelBrowseBtn.IsEnabled = loaded;
         if (loaded)
         {
             rows["SplitTunnelToggle"].IsOn = s.SplitTunnelToggle;
@@ -1016,6 +1016,7 @@ public sealed partial class SettingsView : UserControl
         UpdateLayout();
         SizeTail();
         SyncNav();
+        CheckSplitSection();
         Animate(true, animate);
         // activateOverlay: focus moves to the first button inside.
         SettingsOverlayCloseBtn.Focus(focus);
@@ -1030,6 +1031,7 @@ public sealed partial class SettingsView : UserControl
             return;
         }
         HideAccountNumber();
+        splitSectionInView = false;
         Animate(false, true);
     }
 
@@ -1179,6 +1181,11 @@ public sealed partial class SettingsView : UserControl
             other.Visibility = other == pane ? Visibility.Visible : Visibility.Collapsed;
         }
         activeSubpane = pane;
+        CheckSplitSection();
+        if (pane == SplitTunnelPane)
+        {
+            QueueSplitCheck();
+        }
         MarkNav(pane == TransportPane ? "SecTransport" : pane == ProvisioningPane ? "SecProvisioning" : "SecSplitTunnel");
         Control? focus = pane == TransportPane
             ? transportRows.FirstOrDefault(r => r.IsChecked == true)
@@ -1198,6 +1205,7 @@ public sealed partial class SettingsView : UserControl
         activeSubpane = null;
         SettingsPane.Visibility = Visibility.Visible;
         SyncNav();
+        CheckSplitSection();
         if (restoreFocus)
         {
             (pane == TransportPane ? TransportPickerBtn : pane == ProvisioningPane ? ProvisioningPickerBtn : SplitTunnelPickerBtn)
