@@ -44,6 +44,7 @@ type Preview struct {
 	sub           string
 	authenticated bool
 	calls         []Call
+	split         *splitConfig // ?split='s stored config (split.go)
 }
 
 // LoadClick is a click on the element with ID, DelayMs after the page loads.
@@ -159,6 +160,9 @@ var errDaemonUnavailable = errors.New("daemon unavailable")
 // answers like an idle install: getters false, actions {ok:true}.
 func (p *Preview) answer(ctx context.Context, method string, args []json.RawMessage) (any, error) {
 	q := p.Query
+	if v, ok := p.splitAnswer(method, args); ok {
+		return v, nil
+	}
 	switch method {
 	case "getStatus":
 		// ?daemon=down fails every status poll.
