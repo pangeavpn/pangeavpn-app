@@ -530,3 +530,38 @@ func TestLatencyConversion(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitScenario(t *testing.T) {
+	_, bus := newPreview(t, "split=off")
+	discord := `C:\\Users\\Preview\\AppData\\Local\\Discord\\Update.exe`
+	if got, want := invoke(t, bus, bridge.ChGetSplitTunnel),
+		`{"enabled":false,"apps":["`+discord+`"],"cidrs":[],"appsSupported":true,"unavailableReason":"","active":false,"pending":false,"cidrsDropped":false}`; got != want {
+		t.Fatalf("getSplitTunnel = %s, want %s", got, want)
+	}
+	if got := invoke(t, bus, bridge.ChSetSplitTunnelEnabled, true); !strings.HasPrefix(got, `{"config":{"enabled":true,`) {
+		t.Errorf("setSplitTunnelEnabled = %s", got)
+	}
+	firefox := `C:\Program Files\Mozilla Firefox\firefox.exe`
+	if got := invoke(t, bus, bridge.ChSetSplitTunnelApp, firefox, true); !strings.Contains(got, `"apps":["`+discord+`","C:\\Program Files\\Mozilla Firefox\\firefox.exe"]`) {
+		t.Errorf("setSplitTunnelApp on = %s", got)
+	}
+	if got := invoke(t, bus, bridge.ChSetSplitTunnelApp, strings.ToUpper(firefox), false); !strings.Contains(got, `"apps":["`+discord+`"]`) {
+		t.Errorf("setSplitTunnelApp off = %s", got)
+	}
+	if got := invoke(t, bus, bridge.ChSetSplitTunnelCidrs, "10.0.0.1/8, 192.168.1.5"); !strings.Contains(got, `"cidrs":["10.0.0.0/8","192.168.1.5/32"]`) {
+		t.Errorf("setSplitTunnelCidrs = %s", got)
+	}
+	if got, want := invoke(t, bus, bridge.ChSetSplitTunnelCidrs, "10.0.0.0/8, nope"),
+		`{"invalid":[{"field":"cidrs","index":1,"code":"invalid","value":"nope"}],"ok":false}`; got != want {
+		t.Errorf("setSplitTunnelCidrs invalid = %s, want %s", got, want)
+	}
+	if got := invoke(t, bus, bridge.ChSplitTunnelDescribeApps, []string{strings.ToLower(firefox), `C:\nowhere.exe`}); !strings.HasPrefix(got, `[{"id":"lnk:firefox",`) || strings.Count(got, `"id"`) != 1 {
+		t.Errorf("describeSplitTunnelApps = %s", got)
+	}
+	if got := invoke(t, bus, bridge.ChSplitTunnelGetIcons, []string{"lnk:firefox", "steam:730"}); !strings.HasPrefix(got, `[{"icon":"data:image/png;base64,`) || !strings.HasSuffix(got, `{"icon":null,"key":"steam:730"}]`) {
+		t.Errorf("getSplitTunnelIcons = %s", got)
+	}
+	if got := invoke(t, bus, bridge.ChSplitTunnelBrowseApp); !strings.Contains(got, `"name":"Retro"`) {
+		t.Errorf("browseSplitTunnelApp = %s", got)
+	}
+}
