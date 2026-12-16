@@ -36,6 +36,9 @@ public sealed class UiSession : IDisposable
     private readonly AutoResetEvent patched = new(false);
     private bool direct;
     private int stopped;
+    // The last ui.event sent: the next one goes once it has been delivered.
+    private readonly object sendGate = new();
+    private Task sent = Task.CompletedTask;
 
     public UiDocument Document { get; } = new();
 
@@ -128,17 +131,28 @@ public sealed class UiSession : IDisposable
         {
             return;
         }
-        _ = core.CallAsync("ui.event", ev).ContinueWith(
-            t =>
+        // One after another, in the order they were made, as a page gets
+        // its events: each its own task, they raced, and a keystroke's
+        // input could land after the next one's (the field kept the older
+        // value) or a row's visibility before the room its path has.
+        lock (sendGate)
+        {
+            sent = sent.ContinueWith(_ =>
             {
-                // One sent just before Dispose finds no presenter either.
-                var message = t.Exception?.GetBaseException().Message;
-                if (Volatile.Read(ref stopped) == 0)
+                try
                 {
-                    UiLog.Write($"ui.event failed: {message}");
+                    core.Call("ui.event", ev);
                 }
-            },
-            TaskContinuationOptions.OnlyOnFaulted);
+                catch (Exception e)
+                {
+                    // One sent just before Dispose finds no presenter either.
+                    if (Volatile.Read(ref stopped) == 0)
+                    {
+                        UiLog.Write($"ui.event failed: {e.Message}");
+                    }
+                }
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        }
     }
 
     private long Nid(string id) => Document[id]?.Nid ?? 0;
