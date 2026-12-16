@@ -97,6 +97,7 @@ internal sealed partial class PresenterShell : IDisposable
             if (settings is not null)
             {
                 settings.Changed += OnSettingChanged;
+                WireSplit(settings);
             }
             if (menu is not null)
             {
@@ -439,6 +440,7 @@ internal sealed partial class PresenterShell : IDisposable
             return;
         }
         settings.Render(Views.SettingsFromDom.Build(d));
+        settings.RenderSplitTree(d, ui);
         var open = overlay.Has("visible");
         if (open != (settingsShown ?? false))
         {
@@ -468,6 +470,44 @@ internal sealed partial class PresenterShell : IDisposable
             {
                 settings.RevealAccountNumber(revealed);
             }
+        }
+    }
+
+    /// <summary>
+    /// What split.go learns from layout in the renderer: the rows of the
+    /// excluded-apps list that came into view (it fetches their icons and
+    /// trims their paths to the room each has), the section coming into
+    /// view and the pointer over the picker button (both start the app scan
+    /// before the picker opens).
+    /// </summary>
+    private void WireSplit(Views.SettingsView view)
+    {
+        view.SplitRowsSeen += seen =>
+        {
+            var room = seen.Where(r => r.Path != 0 && r.ClientWidth > 0)
+                .ToDictionary(r => r.Path, r => new UiGeometry(0, 0, 0, 0, ClientWidth: r.ClientWidth, ScrollWidth: r.ScrollWidth));
+            if (room.Count > 0)
+            {
+                session.Geometry(room);
+            }
+            session.Visible(seen.Select(r => r.Row));
+        };
+        view.SplitSectionSeen += () =>
+        {
+            if (session.Document["secSplitTunnel"] is { } section)
+            {
+                session.Visible([section.Nid]);
+            }
+        };
+        if (view.FindName("SplitTunnelPickerBtn") is UIElement picker)
+        {
+            picker.PointerEntered += (_, _) =>
+            {
+                if (session.Document["splitTunnelPickerBtn"] is { } node)
+                {
+                    session.PointerEnter(node);
+                }
+            };
         }
     }
 
@@ -727,7 +767,7 @@ internal sealed partial class PresenterShell : IDisposable
                     target.Loaded += Focus;
                 }
                 break;
-            case "scrollTop" when node?.Id is { Length: > 0 } sid && named.GetValueOrDefault(sid) is ScrollViewer scroller:
+            case "scrollTop" when node?.Id is { Length: > 0 } sid && ScrollerOf(named.GetValueOrDefault(sid)) is { } scroller:
                 if (r.Data.TryGetProperty("top", out var top))
                 {
                     scroller.ChangeView(null, top.GetDouble(), null, disableAnimation: true);
@@ -764,6 +804,34 @@ internal sealed partial class PresenterShell : IDisposable
                 }
                 break;
         }
+    }
+
+    // The element's scroll box: the control itself, or for a pane whose head
+    // stays put (#splitTunnelPane) the scroll viewer under that head.
+    private static ScrollViewer? ScrollerOf(FrameworkElement? el)
+    {
+        if (el is null or ScrollViewer)
+        {
+            return el as ScrollViewer;
+        }
+        var queue = new Queue<DependencyObject>([el]);
+        while (queue.TryDequeue(out var at))
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++)
+            {
+                var child = VisualTreeHelper.GetChild(at, i);
+                if (child is ScrollViewer found)
+                {
+                    return found;
+                }
+                // A text box's own scroll viewer is not the pane's.
+                if (child is not TextBox)
+                {
+                    queue.Enqueue(child);
+                }
+            }
+        }
+        return null;
     }
 
     public void Dispose() => session.Dispose();
