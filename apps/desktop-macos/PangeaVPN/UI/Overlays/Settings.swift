@@ -177,13 +177,31 @@ struct SettingsAction: View {
 }
 
 /// .settings-pane: padding 14px 18px 24px, scrolling; the presenter's
-/// scrollTop / scrollIntoView requests move it.
+/// scrollTop / scrollIntoView requests move it. The excluded-apps picker
+/// (.split-pane) keeps its head over the scroll and has no top padding.
+/// The presenter learns from it what came into view: the split tunnelling
+/// section (it starts the app scan before the picker opens) and the
+/// picker's rows (SplitSeen).
 struct SettingsPane: View {
     let pane: UiNode
     @Environment(\.look) private var look
     @Environment(ScrollBridge.self) private var scroll
+    @Environment(UiSession.self) private var session
+    // Not observed: it moves with every scrolled frame and draws nothing.
+    @State private var seen = SplitSeen()
 
     var body: some View {
+        let split = pane.has("split-pane")
+        let top = split ? pane.elements.first(where: { $0.has("split-pane-top") && $0.shown }) : nil
+        VStack(spacing: 0) {
+            if let top {
+                SplitPaneTop(top: top)
+            }
+            scroller(split: split)
+        }
+    }
+
+    private func scroller(split: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 // The top anchor sits outside the spaced stack: as one of its
@@ -193,14 +211,25 @@ struct SettingsPane: View {
                     // #settingsPane is a column 10px apart; a subpane is
                     // blocks, apart by their own margins alone.
                     VStack(alignment: .leading, spacing: pane.has("settings-subpane") ? 0 : 10) {
-                        ForEach(pane.elements.filter { $0.shown }, id: \.nid) { child in
+                        ForEach(pane.elements.filter { $0.shown && !$0.has("split-pane-top") }, id: \.nid) { child in
                             SettingsBlock(node: child)
                                 .id(child.id ?? child.key)
+                                .background { sectionProbe(child) }
                         }
                     }
                 }
-                .padding(EdgeInsets(top: 14, leading: 18, bottom: 24, trailing: 18))
+                // The split pane's head carries its top padding, and 6px under it.
+                .padding(EdgeInsets(top: split ? 6 : 14, leading: 18, bottom: 24, trailing: 18))
             }
+            .coordinateSpace(name: SplitSeen.space)
+            .environment(\.splitSeen, split ? seen : nil)
+            .background(GeometryReader { g in
+                let height = g.size.height
+                Color.clear
+                    .onAppear { seen.viewport(height) }
+                    .onChange(of: height) { _, next in seen.viewport(next) }
+            })
+            .onAppear { seen.attach(session) }
             // AppKit's legacy scroller takes width from the cards; the
             // renderer's pane showed no bar beside them. .never, not
             // .hidden: .hidden still shows it when the system setting is
@@ -218,6 +247,20 @@ struct SettingsPane: View {
                         proxy.scrollTo(target?.id ?? key, anchor: .top)
                     }
                 }
+            }
+        }
+    }
+
+    // #secSplitTunnel's place in #settingsPane's view.
+    @ViewBuilder
+    private func sectionProbe(_ child: UiNode) -> some View {
+        if child.id == "secSplitTunnel" {
+            let nid = child.nid
+            GeometryReader { g in
+                let frame = g.frame(in: .named(SplitSeen.space))
+                Color.clear
+                    .onAppear { seen.section(nid, frame) }
+                    .onChange(of: frame) { _, next in seen.section(nid, next) }
             }
         }
     }
@@ -265,7 +308,20 @@ struct SettingsBlock: View {
                 .padding(.bottom, 6)
                 .domText(n))
         }
-        if n.has("settings-description") || n.has("split-pane-note") || n.has("split-live") {
+        if n.has("split-live") {
+            // A live region clipped to nothing (LiveRegions reads it out).
+            return AnyView(EmptyView())
+        }
+        if n.has("split-pane-note") {
+            return AnyView(SplitPaneNote(note: n))
+        }
+        if n.has("split-list") {
+            return AnyView(SplitList(list: n))
+        }
+        if n.has("split-pane-top") {
+            return AnyView(SplitPaneTop(top: n))
+        }
+        if n.has("settings-description") {
             return AnyView(CSSText(n.textContent, Fonts.bodyNS(12.8), p.textMuted.color, lineHeight: cssLineHeight(12.8, 1.4), lines: nil)
                 .parityFrame("description \(n.textContent.prefix(24))")
                 .padding(.bottom, 10))
@@ -341,16 +397,19 @@ struct SettingsBlock: View {
                 .padding(.top, n.has("region-style-label") ? 14 : 0))
         }
         if n.tag == "ul" {
+            // .split-hints: 0.75rem, 12px under "Find another app…".
+            let hints = n.has("split-hints")
+            let size: CGFloat = hints ? 12 : 12.48
             return AnyView(
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(n.elements.filter { $0.tag == "li" }, id: \.nid) { li in
+                    ForEach(n.elements.filter { $0.tag == "li" && $0.shown }, id: \.nid) { li in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("\u{2022}").foregroundStyle(p.textMuted.color).domInLayer()
-                            CSSText(li.textContent, Fonts.bodyNS(12.48), p.textMuted.color, lineHeight: cssLineHeight(12.48, 1.4), lines: nil)
+                            CSSText(li.textContent, Fonts.bodyNS(size), p.textMuted.color, lineHeight: cssLineHeight(size, 1.4), lines: nil)
                         }
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, hints ? 12 : 8)
             )
         }
         if n.has("split-state") {
@@ -364,6 +423,10 @@ struct SettingsBlock: View {
             return AnyView(InlineButton(node: n))
         }
         if n.tag == "button" && n.has("btn-ghost") {
+            if n.has("split-browse") {
+                // "Find another app…": margin-top 10px, padding 7px 14px, 0.8rem, at its own width.
+                return AnyView(GhostButton(node: n, fontSize: 12.8, inset: CGSize(width: 15, height: 8)).fixedSize().padding(.top, 10))
+            }
             return AnyView(GhostButton(node: n, fontSize: 13.6).padding(.top, 8))
         }
         return AnyView(DomElement(node: n, alignment: .leading))
@@ -698,9 +761,9 @@ struct SettingsInput: View {
             .onSubmit {
                 session.change(node, value: node.value ?? "")
             }
-            // 10px 14px inside the 1px border.
-            .padding(.vertical, 11)
-            .padding(.horizontal, 15)
+            // 10px 14px inside the 1px border; .split-search 8px 12px.
+            .padding(.vertical, node.has("split-search") ? 9 : 11)
+            .padding(.horizontal, node.has("split-search") ? 13 : 15)
             .background(RoundedRectangle(cornerRadius: 10).fill(p.bgSurface.color))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.border.color, lineWidth: 1))
             .opacity(node.disabled ? 0.5 : 1)
