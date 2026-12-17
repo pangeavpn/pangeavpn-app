@@ -33,10 +33,14 @@ type flowView struct {
 	// sent is the layout last reported to the presenter, by nid.
 	sent       map[int64]ui.Geometry
 	geomQueued bool
-	// seenRows are the excluded-apps rows reported in view, and
-	// splitSectionIn whether the split tunnelling section is (flowseen.go).
+	// seenRows are the excluded-apps rows reported in view,
+	// splitSectionIn whether the split tunnelling section is, seenWait
+	// the frames waited for rows GTK had not laid out and seenTick a wait
+	// queued (flowseen.go).
 	seenRows       map[int64]bool
 	splitSectionIn bool
+	seenWait       int
+	seenTick       bool
 	// acc reads what each element says to assistive technology (a11y.go).
 	acc accReader
 }
