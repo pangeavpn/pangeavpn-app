@@ -42,7 +42,8 @@ func (f *flowView) wireScroller(w *flowWidget) {
 	})
 }
 
-// queueGeometry reports the layout once GTK has allocated this frame.
+// queueGeometry reports the layout once GTK has allocated this frame, and
+// what came into view (flowseen.go).
 func (f *flowView) queueGeometry() {
 	if f.geomQueued {
 		return
@@ -111,6 +112,7 @@ func (f *flowView) reportGeometry() {
 	if len(out) > 0 {
 		f.s.sess.Geometry(out)
 	}
+	f.reportSeen()
 }
 
 // scrollTop carries out a scrollTop request on a scroller the flow view
