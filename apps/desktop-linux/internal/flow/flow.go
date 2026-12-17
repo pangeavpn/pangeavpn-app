@@ -43,10 +43,12 @@ const (
 	Select
 	// Special is a widget the shell draws by hand (Item.Special names it).
 	Special
+	// Image is an <img>: Item.Src is its source, a data: URL.
+	Image
 )
 
 func (k Kind) String() string {
-	return [...]string{"box", "text", "button", "entry", "check", "icon", "select", "special"}[k]
+	return [...]string{"box", "text", "button", "entry", "check", "icon", "select", "special", "image"}[k]
 }
 
 // Run is a piece of inline text.
@@ -87,6 +89,8 @@ type Item struct {
 
 	// Icon: the <svg> as standalone markup.
 	SVG string
+	// Image: the <img>'s src.
+	Src string
 	// Style is the element's inline style (a progress fill's width).
 	Style map[string]string
 	// Fill is a special's fill fraction, 0..1: its first child element's
@@ -216,6 +220,15 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 			if w, err := strconv.Atoi(n.Attr("width")); err == nil && w > 0 {
 				it.Layout.IconSize = w
 			}
+		}
+		return it, true
+	case n.Tag == "img":
+		it.Kind = Image
+		it.Src = n.Attr("src")
+		if it.Layout.Width == 0 && it.Layout.Height == 0 {
+			// No rule sizes it: its width and height attributes do.
+			it.Layout.Width, _ = strconv.Atoi(n.Attr("width"))
+			it.Layout.Height, _ = strconv.Atoi(n.Attr("height"))
 		}
 		return it, true
 	case n.Tag == "input" && (n.Attr("type") == "checkbox" || n.Attr("type") == "radio"):
