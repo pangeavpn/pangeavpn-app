@@ -397,7 +397,14 @@ struct NodeButton<Label: View>: View {
         }
         .buttonStyle(BareButtonStyle())
         .focusEffectDisabled()
-        .onHover { hover = $0 }
+        .onHover { inside in
+            hover = inside
+            // pointerenter: the split tunnelling picker's starts the app
+            // scan before it opens.
+            if inside, let node {
+                session.pointerEnter(node)
+            }
+        }
         .help(node?.attr("title") ?? "")
         // The label is shapes and drawn text: to a screen reader the
         // button is its node's name and state.
