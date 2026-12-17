@@ -215,6 +215,11 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 	case flow.Button:
 		w.btn = button(nil)
 		w.btn.ConnectClicked(click)
+		// pointerenter: the split tunnelling picker's starts the app scan
+		// before it opens.
+		hover := gtk.NewEventControllerMotion()
+		hover.ConnectEnter(func(float64, float64) { f.s.sess.PointerEnter(f.s.sess.Document().ByNID(nid)) })
+		w.btn.AddController(hover)
 		if len(it.Children) > 0 || it.Runs == nil {
 			c, inner, grid := f.newBox(it.Layout)
 			w.inner, w.grid = inner, grid
