@@ -33,6 +33,10 @@ type flowView struct {
 	// sent is the layout last reported to the presenter, by nid.
 	sent       map[int64]ui.Geometry
 	geomQueued bool
+	// seenRows are the excluded-apps rows reported in view, and
+	// splitSectionIn whether the split tunnelling section is (flowseen.go).
+	seenRows       map[int64]bool
+	splitSectionIn bool
 	// acc reads what each element says to assistive technology (a11y.go).
 	acc accReader
 }
@@ -82,7 +86,7 @@ type flowWidget struct {
 }
 
 func newFlowView(s *Shell) *flowView {
-	return &flowView{s: s, nodes: map[int64]*flowWidget{}, sent: map[int64]ui.Geometry{}}
+	return &flowView{s: s, nodes: map[int64]*flowWidget{}, sent: map[int64]ui.Geometry{}, seenRows: map[int64]bool{}}
 }
 
 // begin starts a pass; end drops the widgets of elements no longer drawn.
