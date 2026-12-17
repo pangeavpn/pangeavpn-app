@@ -57,6 +57,7 @@ type flowWidget struct {
 	btn   *gtk.Button
 	entry *gtk.Entry
 	ic    *icon
+	img   *picture
 	flag  *flag
 	knob  *gtk.Box
 	spin  *spinner
@@ -260,6 +261,9 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 		}
 		w.ic = newIcon(iw, ih)
 		main = w.ic
+	case flow.Image:
+		w.img = newPicture(max(it.Layout.Width, 1), max(it.Layout.Height, 1))
+		main = w.img
 	case flow.Special:
 		main = f.buildSpecial(w, it)
 	default:
@@ -408,6 +412,8 @@ func (f *flowView) update(w *flowWidget, it flow.Item) {
 		setText(w.lbl, label)
 	case flow.Icon:
 		w.ic.set(it.SVG)
+	case flow.Image:
+		w.img.set(it.Src)
 	case flow.Special:
 		f.updateSpecial(w, it)
 	}

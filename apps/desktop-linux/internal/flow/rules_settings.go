@@ -117,6 +117,8 @@ func init() {
 		Rule{Sel: ".split-app-row", L: Layout{Align: Center}},
 		Rule{Sel: ".split-app-icon", L: Layout{Display: Flex, Align: Center, Justify: Center, Width: 24, Height: 24}},
 		Rule{Sel: ".split-app-icon svg", L: Layout{IconSize: 20}},
+		// The app's own icon, once the presenter has fetched it: 24px, contained.
+		Rule{Sel: ".split-app-icon img", L: Layout{Width: 24, Height: 24}},
 		Rule{Sel: ".split-app-name", L: Layout{NoWrap: true, Ellipsis: true}},
 		Rule{Sel: ".split-app-path", L: Layout{Display: Block, NoWrap: true, Ellipsis: true, TextAlign: Start}},
 		Rule{Sel: ".split-app-note", L: Layout{Display: Block}},

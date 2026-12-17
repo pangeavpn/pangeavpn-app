@@ -253,3 +253,39 @@ func TestHiddenTestResultKeepsItsMargin(t *testing.T) {
 		t.Errorf("shown result drawn as the hidden box: %+v", r)
 	}
 }
+
+// An excluded-apps row whose icon the presenter has fetched: the <img> in
+// .split-app-icon is an image of its data URL, 24px, where the glyph was.
+func TestSplitAppIconImage(t *testing.T) {
+	src := "data:image/png;base64,iVBORw0KGgo="
+	d := doc(t,
+		el(1, "div", []string{"option-row", "option-row-toggle", "split-app-row"}, 2, 4),
+		el(2, "span", []string{"split-app-icon"}, 3),
+		attrs(3, "img", nil, map[string]string{"alt": "", "width": "24", "height": "24", "src": src}),
+		el(4, "span", []string{"option-copy"}, 5),
+		el(5, "span", []string{"option-desc", "split-app-path"}, 6),
+		text(6, "/usr/bin/firefox"),
+	)
+	row, ok := Build(d.ByNID(1))
+	if !ok || len(row.Children) != 2 {
+		t.Fatalf("row: %+v", row)
+	}
+	cell := row.Children[0]
+	if cell.Layout.Width != 24 || len(cell.Children) != 1 {
+		t.Fatalf("icon cell: %+v", cell)
+	}
+	img := cell.Children[0]
+	if img.Kind != Image || img.Src != src || img.Layout.Width != 24 || img.Layout.Height != 24 {
+		t.Errorf("img: %+v", img)
+	}
+
+	// Outside the picker, the element's own size attributes size it.
+	d = doc(t,
+		el(1, "div", nil, 2),
+		attrs(2, "img", nil, map[string]string{"width": "16", "height": "12", "src": src}),
+	)
+	box, _ := Build(d.ByNID(1))
+	if img := box.Children[0]; img.Kind != Image || img.Layout.Width != 16 || img.Layout.Height != 12 {
+		t.Errorf("sized by attributes: %+v", img)
+	}
+}
