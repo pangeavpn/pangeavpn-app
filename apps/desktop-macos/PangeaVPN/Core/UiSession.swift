@@ -37,6 +37,8 @@ final class UiSession {
 
     @ObservationIgnored let document = UiDocument()
     @ObservationIgnored private let core: PangeaCore
+    /// ui.event goes out on this queue alone, so the presenter gets input in order.
+    @ObservationIgnored private let inputQueue = DispatchQueue(label: "pangeacore.input", qos: .userInitiated)
     /// Called on the main thread after each patch, with its shell requests.
     @ObservationIgnored var onChange: ((UiChange) -> Void)?
     /// For the log: patches applied, and whether the loading screen showed.
@@ -126,8 +128,21 @@ final class UiSession {
 
     private func send(_ event: [String: Any]) {
         // Input is applied on the presenter's loop and answered by a patch,
-        // so nothing waits for it here.
-        core.callAsync("ui.event", event)
+        // so nothing waits for it here. One after another, in the order
+        // they were made, as a page gets its events: on callAsync's
+        // concurrent queue they raced, and a keystroke's input could land
+        // after the next one's (the field kept the older value) or a row's
+        // visibility before the room its path has.
+        let core = core
+        inputQueue.async {
+            do {
+                try core.call("ui.event", event)
+            } catch let e as CoreError {
+                ShellLog.write("core: ui.event failed: \(e.code) \(e.message)")
+            } catch {
+                ShellLog.write("core: ui.event failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     func click(_ node: UiNode) { send(["type": "click", "nid": node.nid]) }
