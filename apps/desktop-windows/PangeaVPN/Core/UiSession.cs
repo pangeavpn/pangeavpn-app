@@ -93,9 +93,16 @@ public sealed class UiSession : IDisposable
             lock (gate)
             {
                 var left = deadline - Environment.TickCount64;
-                if (until(Document) || left <= 0)
+                var settled = until(Document);
+                if (settled || left <= 0)
                 {
                     direct = false;
+                    if (!settled)
+                    {
+                        // What a start whose parts wait on each other looks
+                        // like; windows-upgrade-test.ps1 fails on this line.
+                        UiLog.Write($"ui: no first tree within {timeoutMs} ms; the window is built without it");
+                    }
                     return;
                 }
             }

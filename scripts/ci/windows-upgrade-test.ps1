@@ -1178,13 +1178,17 @@ function Test-RealStart {
   # The window waits up to two seconds for the page's first tree, and the
   # page waits for the main process, which waits for the host: a start that
   # stands still for the whole two seconds has them waiting on each other.
+  # The wait logs when it runs out. The time from app.ready is not the sign:
+  # it takes in the main process's boot before it asks for the window, which
+  # on the Arm runner alone has gone past two seconds (1.5 s of it before
+  # createWindow, the wait itself under 1.1 s).
   $stamp = { param($pattern) $line = @($lines -match $pattern)[0]; if ($line) { [datetime]::Parse(($line -split ' ')[0]).ToUniversalTime() } }
   $readyAt = & $stamp 'app: app\.ready '
   $windowAt = & $stamp 'app: window created'
   if ($readyAt -and $windowAt) {
-    $took = [int]($windowAt - $readyAt).TotalMilliseconds
-    Assert-That ($took -lt 2000) 'the window is built without waiting out the first tree (under 2 s after app.ready)' "$took ms"
+    Write-Host "  the window was built $([int]($windowAt - $readyAt).TotalMilliseconds) ms after app.ready"
   }
+  Assert-That (-not ($lines -match 'ui: no first tree within')) 'the window is built without waiting out the first tree' 'its wait ran out'
   $process.Refresh()
   Assert-That (-not $process.HasExited) 'it is still running' "exit code $(if ($process.HasExited) { $process.ExitCode })"
 
