@@ -2,6 +2,8 @@ module github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux
 
 go 1.26.10
 
+toolchain go1.26.12
+
 // The control plane lives in the daemon module; link the checkout, not a tag.
 replace github.com/pangeavpn/pangeavpn-desktop/daemon => ../../daemon
 
