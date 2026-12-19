@@ -2,6 +2,8 @@ module github.com/pangeavpn/pangeavpn-desktop/daemon
 
 go 1.26.10
 
+toolchain go1.26.12
+
 require (
 	github.com/clarkduvall/hyperloglog v0.0.0-20171127014514-a0107a5d8004
 	github.com/godbus/dbus/v5 v5.2.4
