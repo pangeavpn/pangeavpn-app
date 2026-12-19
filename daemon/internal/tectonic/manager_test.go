@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -302,5 +303,21 @@ func TestProfileCarriesTheOtherNodeAddresses(t *testing.T) {
 	}
 	if len(cfg.Profile.Nodes) != 1 || cfg.Profile.Nodes[0] != "198.51.100.5:443" {
 		t.Fatalf("Nodes = %v", cfg.Profile.Nodes)
+	}
+}
+
+// The own pins go to Tectonic with the rest of the profile.
+func TestProfileCarriesTheOwnPins(t *testing.T) {
+	node := startNode(t)
+	m := newTestManager()
+	p := node.profile(t, time.Now().Add(24*time.Hour))
+	p.CoverDomain = "cover.example"
+	p.OwnPins = []string{"own=", "next="}
+	cfg, err := m.config(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.Profile.OwnPins, p.OwnPins) {
+		t.Fatalf("OwnPins = %v, want %v", cfg.Profile.OwnPins, p.OwnPins)
 	}
 }

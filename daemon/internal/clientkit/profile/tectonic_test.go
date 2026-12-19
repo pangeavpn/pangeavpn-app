@@ -1,7 +1,9 @@
 package profile
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -65,5 +67,24 @@ func TestBuildTectonicProfileDoubleBrackets(t *testing.T) {
 	block := BuildTectonicProfile(TectonicHubBlock{Node: "x.example", KeyID: "k", DeviceKey: "d"}, "[2001:db8::2]")
 	if block == nil || block.Node != "[[2001:db8::2]]:443" {
 		t.Errorf("block = %+v", block)
+	}
+}
+
+// The hub's own_pins reach the daemon, so Own mode takes only the node's
+// own key and an interceptor whose CA the device trusts never sees a
+// login. They pin the cover domain's certificate and go only with one.
+func TestBuildTectonicProfileCarriesTheOwnPins(t *testing.T) {
+	hub := TectonicHubBlock{Node: "203.0.113.7", KeyID: "k", DeviceKey: "d", CoverDomain: " cover.example ", OwnPins: []string{"own=", "next="}}
+	block := BuildTectonicProfile(hub, "")
+	if block == nil || !slices.Equal(block.OwnPins, []string{"own=", "next="}) {
+		t.Fatalf("block = %+v, want the own pins", block)
+	}
+	raw, err := json.Marshal(block)
+	if err != nil || !strings.Contains(string(raw), `"ownPins":["own=","next="]`) {
+		t.Fatalf("the daemon is sent %s (%v)", raw, err)
+	}
+	hub.CoverDomain = ""
+	if block := BuildTectonicProfile(hub, ""); block == nil || block.OwnPins != nil {
+		t.Fatalf("without a cover domain: %+v, want no own pins", block)
 	}
 }

@@ -91,6 +91,7 @@ type tectonicInfo struct {
 	KeyID       string           `json:"key_id"`
 	DeviceKey   string           `json:"device_key"`
 	Pins        []string         `json:"pins,omitempty"`
+	OwnPins     []string         `json:"own_pins,omitempty"`
 	BorrowedSNI []string         `json:"borrowed_sni,omitempty"`
 	CDN         *tectonicCDNInfo `json:"cdn,omitempty"`
 	Shaping     json.RawMessage  `json:"shaping,omitempty"`

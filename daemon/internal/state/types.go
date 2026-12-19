@@ -288,6 +288,11 @@ type TectonicProfile struct {
 	// Pins are base64 SHA-256 hashes of the node's default certificate's
 	// public key, checked when the SNI is borrowed or absent.
 	Pins []string `json:"pins,omitempty"`
+	// OwnPins are base64 SHA-256 hashes of the public keys the node's own
+	// certificate may hold. With them, Own mode accepts that certificate only
+	// if its key is one of them, so an interceptor whose CA the device trusts
+	// never sees a login.
+	OwnPins []string `json:"ownPins,omitempty"`
 	// BorrowedSNI is the hub's list of names to borrow on SNI-allowlist networks.
 	BorrowedSNI []string `json:"borrowedSni,omitempty"`
 	// CDN routes lanes through a CDN edge when the node's own address is blocked.

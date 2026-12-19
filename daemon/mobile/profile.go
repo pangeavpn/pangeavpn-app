@@ -313,6 +313,11 @@ func buildTectonic(info *tectonicInfo, nodeIP string) *state.TectonicProfile {
 		Pins:        info.Pins,
 		BorrowedSNI: info.BorrowedSNI,
 	}
+	// Own mode then takes only the node's own key; they pin the cover
+	// domain's certificate, so they go only with one, as on desktop.
+	if out.CoverDomain != "" && len(info.OwnPins) > 0 {
+		out.OwnPins = info.OwnPins
+	}
 	if info.CDN != nil {
 		if cdnHost := strings.TrimSpace(info.CDN.Host); cdnHost != "" {
 			out.CDN = &state.TectonicCDNRoute{Host: cdnHost, Path: info.CDN.Path, Edge: strings.TrimSpace(info.CDN.Edge)}

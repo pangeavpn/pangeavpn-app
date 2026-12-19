@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
@@ -451,5 +452,19 @@ func TestBuildCDNWSIsTheVMessRouteBesideVLESS(t *testing.T) {
 	info.VMess = nil
 	if got := buildCDNWS(info); got != nil {
 		t.Fatalf("cdnws without a route = %+v, want nil", got)
+	}
+}
+
+// The hub's own_pins reach Tectonic, as on desktop, and only with a cover
+// domain: they pin its certificate.
+func TestBuildTectonicCarriesTheOwnPins(t *testing.T) {
+	withPins := strings.Replace(tectonicBlock(`"203.0.113.7"`), `"pins":`, `"own_pins":["own=","next="],"pins":`, 1)
+	got := buildTectonic(decodeTectonicBlock(t, withPins), "")
+	if got == nil || !sameStrings(got.OwnPins, []string{"own=", "next="}) {
+		t.Fatalf("profile = %+v, want the own pins", got)
+	}
+	noCover := strings.Replace(withPins, `"cover_domain":"cover.example",`, "", 1)
+	if got := buildTectonic(decodeTectonicBlock(t, noCover), ""); got == nil || got.OwnPins != nil {
+		t.Fatalf("without a cover domain: %+v, want no own pins", got)
 	}
 }

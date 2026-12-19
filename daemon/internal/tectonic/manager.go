@@ -287,6 +287,7 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 		KeyID:       append([]byte(nil), profile.KeyID...),
 		DeviceKey:   append([]byte(nil), profile.DeviceKey...),
 		Pins:        append([]string(nil), profile.Pins...),
+		OwnPins:     append([]string(nil), profile.OwnPins...),
 		BorrowedSNI: append([]string(nil), profile.BorrowedSNI...),
 		Shaping:     shaping,
 	}
