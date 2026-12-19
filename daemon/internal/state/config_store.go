@@ -545,6 +545,7 @@ func CloneTectonicProfile(profile *TectonicProfile) *TectonicProfile {
 	copyProfile.DeviceKey = append([]byte(nil), profile.DeviceKey...)
 	copyProfile.Nodes = cloneStrings(profile.Nodes)
 	copyProfile.Pins = cloneStrings(profile.Pins)
+	copyProfile.OwnPins = cloneStrings(profile.OwnPins)
 	copyProfile.BorrowedSNI = cloneStrings(profile.BorrowedSNI)
 	copyProfile.CDN = clonePtr(profile.CDN)
 	copyProfile.Shaping = append(json.RawMessage(nil), profile.Shaping...)

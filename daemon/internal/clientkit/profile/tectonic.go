@@ -20,6 +20,7 @@ type TectonicHubBlock struct {
 	KeyID       string       `json:"key_id"`
 	DeviceKey   string       `json:"device_key"`
 	Pins        []string     `json:"pins,omitempty"`
+	OwnPins     []string     `json:"own_pins,omitempty"`
 	BorrowedSNI []string     `json:"borrowed_sni,omitempty"`
 	CDN         *TectonicCDN `json:"cdn,omitempty"`
 	// Shaping is passed through untouched, and only when it is a non-empty
@@ -45,6 +46,7 @@ type TectonicProfileBlock struct {
 	KeyID       string       `json:"keyId"`
 	DeviceKey   string       `json:"deviceKey"`
 	Pins        []string     `json:"pins,omitempty"`
+	OwnPins     []string     `json:"ownPins,omitempty"`
 	BorrowedSNI []string     `json:"borrowedSni,omitempty"`
 	CDN         *TectonicCDN `json:"cdn,omitempty"`
 	Shaping     []any        `json:"shaping,omitempty"`
@@ -170,6 +172,12 @@ func BuildTectonicProfile(tectonic TectonicHubBlock, nodeIP string) *TectonicPro
 	}
 	if len(tectonic.Pins) > 0 {
 		block.Pins = tectonic.Pins
+	}
+	// Own mode then takes only the node's own key, so an interceptor whose
+	// CA the device trusts never sees a login. They pin the cover domain's
+	// certificate, so they go only with one, as the hub sends them.
+	if coverDomain != "" && len(tectonic.OwnPins) > 0 {
+		block.OwnPins = tectonic.OwnPins
 	}
 	if len(tectonic.BorrowedSNI) > 0 {
 		block.BorrowedSNI = tectonic.BorrowedSNI
