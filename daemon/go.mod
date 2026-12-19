@@ -7,7 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/clarkduvall/hyperloglog v0.0.0-20171127014514-a0107a5d8004
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/pangeavpn/tectonic v0.0.0-20261125172044-ce318c498f3a
+	github.com/pangeavpn/tectonic v0.0.0-20261219205937-ec2094b9a2db
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1
 	github.com/sagernet/sing v0.9.7-0.20261023115459-5dc452e537bf
 	github.com/sagernet/sing-box v1.14.4
