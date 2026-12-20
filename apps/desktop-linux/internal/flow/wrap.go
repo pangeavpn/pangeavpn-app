@@ -11,10 +11,13 @@ type WrapPlan struct {
 	Justify Align
 }
 
-// WrapItem is an item's natural width and whether it takes a line alone.
+// WrapItem is an item's natural width (its flex-basis), whether it takes
+// a line alone and whether it grows (flex-grow: 1) into what its line
+// leaves free.
 type WrapItem struct {
 	Width    int
 	FullLine bool
+	Grow     bool
 }
 
 // WrapSlot is where an item goes: its line, x and width.
@@ -46,7 +49,38 @@ func (w WrapPlan) Lines(width int, items []WrapItem) []WrapSlot {
 		out[i] = WrapSlot{X: x, Line: ln, W: nat}
 		x += nat
 	}
-	if width < 0 || (w.Justify != Center && w.Justify != End) {
+	if width < 0 {
+		return out
+	}
+	// flex-grow: what a line leaves free goes to its growing items, in
+	// equal shares, and the items after each move along.
+	for i := 0; i < len(out); {
+		j := i
+		grow := 0
+		for j < len(out) && out[j].Line == out[i].Line {
+			if items[j].Grow {
+				grow++
+			}
+			j++
+		}
+		if free := width - (out[j-1].X + out[j-1].W); grow > 0 && free > 0 {
+			shift, n := 0, 0
+			for k := i; k < j; k++ {
+				out[k].X += shift
+				if items[k].Grow {
+					// The last takes the remainder.
+					extra := free / grow
+					if n++; n == grow {
+						extra = free - free/grow*(grow-1)
+					}
+					out[k].W += extra
+					shift += extra
+				}
+			}
+		}
+		i = j
+	}
+	if w.Justify != Center && w.Justify != End {
 		return out
 	}
 	// justify-content: what a line leaves free goes before its items

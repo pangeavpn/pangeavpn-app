@@ -353,3 +353,36 @@ func TestDrawer(t *testing.T) {
 		t.Errorf("role: %+v", r)
 	}
 }
+
+func TestPoster(t *testing.T) {
+	_, by := heroPlan(t, "poster", false)
+	row := by[10]
+	if !row.Layout.Clip || row.Layout.MinHeight != 54 {
+		t.Errorf("row: %+v", row.Layout)
+	}
+	if f := by[11].Layout; !f.Abs || !f.Behind || f.FracX != -0.15 || f.FracW != 1.3 || f.Aspect != 30.0/21 || !f.MidY || f.Radius != 0 {
+		t.Errorf("flag: %+v", f)
+	}
+	if a := row.Children[len(row.Children)-1]; a.Tag != "::after" || !a.Layout.Abs || !a.Layout.Behind || a.Layout.Inset != "0,0,0,0" {
+		t.Errorf("gradient: %+v", a)
+	}
+	if ld := by[17]; ld.Layout.IsRow() || ld.Layout.Align != End || ld.Layout.Gap != 3 || ld.Children[0].NID != 20 {
+		t.Errorf("load: %+v", ld)
+	}
+
+	for _, open := range []bool{false, true} {
+		_, by = plan(t, pickerDoc(t, "poster", open), 2)
+		if g := by[5].Layout; g.Display != Grid || g.Tracks != "fill 240" || g.Gap != 10 {
+			t.Errorf("group: %+v", g)
+		}
+		if w := by[30].Layout; (w.GridCol == "1 / -1") != open {
+			t.Errorf("open=%v wrap: %+v", open, w)
+		}
+		if h, e := by[31].Layout, by[34].Layout; h.IsRow() || !e.Abs || e.Inset != ",12,," || !e.MidY || e.Width != 30 {
+			t.Errorf("head %+v chevron %+v", h, e)
+		}
+	}
+	if n := by[41].Layout; !n.Grow || n.MinWidth != 200 || !by[40].Layout.Wrap {
+		t.Errorf("server: %+v", n)
+	}
+}
