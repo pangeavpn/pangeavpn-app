@@ -55,6 +55,7 @@ struct ServerPickerOverlay: View {
     private var listPadding: EdgeInsets {
         switch look.region {
         case .ledger: return look.insets(8, 24, 24, 24)
+        case .chips: return look.insets(10, 40, 30, 40)
         default: return look.insets(14, 6, 22, 18)
         }
     }
@@ -73,6 +74,7 @@ struct PickerHeader: View {
     var body: some View {
         switch look.region {
         case .ledger: ledger
+        case .chips: chips
         default: classic
         }
     }
@@ -111,6 +113,21 @@ struct PickerHeader: View {
         .padding(.vertical, 14)
         .padding(.horizontal, 24)
         .modifier(BottomRule())
+    }
+
+    /// Chips: no rule, the title (1.4rem, bold) centred with 26px above it
+    /// and 20px under; the close lifted out of the row (position:
+    /// absolute) to 22px from the top and the right.
+    private var chips: some View {
+        CSSText(title, Fonts.bodyNS(22.4, .bold), look.p.textPrimary.color)
+            .domText(titleNode)
+            .frame(maxWidth: .infinity)
+            .padding(EdgeInsets(top: 26, leading: 24, bottom: 20, trailing: 24))
+            .overlay(alignment: look.rtl ? .topLeading : .topTrailing) {
+                close(size: 36)
+                    .padding(.top, 22)
+                    .padding(look.right, 22)
+            }
     }
 
     /// .server-picker-overlay-close: an accent circle (the base rule for
@@ -181,6 +198,12 @@ struct GroupHeading: View {
             .accessibilityElement(children: .combine)
             .padding(.top, 18)
             .padding(.bottom, 8)
+        case .chips:
+            // Centred, 10px above it wherever it is.
+            text(Fonts.bodyNS(8.48, .bold))
+                .frame(maxWidth: .infinity)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
         default:
             text(Fonts.bodyNS(8.48, .bold))
                 .padding(.top, afterGroup ? 16 : 0)
@@ -206,6 +229,13 @@ struct RegionGroup: View {
             // gap 0, under the columns' heads (::before and ::after).
             VStack(spacing: 0) {
                 LedgerColumns()
+                ForEach(items, id: \.nid) { item in
+                    PickerItem(item: item)
+                }
+            }
+        case .chips:
+            // A row that wraps and centres its lines, gap 8px.
+            FlowLayout(spacing: 8, center: true) {
                 ForEach(items, id: \.nid) { item in
                     PickerItem(item: item)
                 }
@@ -303,6 +333,7 @@ struct PickerItem: View {
     private var wrap: some View {
         switch look.region {
         case .ledger: ledgerWrap
+        case .chips: chipsWrap
         default: classicWrap
         }
     }
@@ -331,6 +362,32 @@ struct PickerItem: View {
             }
             .clipped()
     }
+
+    /// Chips: a pill in a 1px border (var(--border)), the surface, or the
+    /// accent on the current region (hover changes nothing). Open, it
+    /// rounds to 22px and takes a line of its own up to 420px
+    /// (flex-basis: 100%); shut, it is as wide as its head.
+    @ViewBuilder
+    private var chipsWrap: some View {
+        let p = look.p
+        let fill: RGBA = current ? look.accent : p.bgSurface
+        let border: RGBA = current ? look.accent : p.border
+        if nodes != nil {
+            stack
+                .padding(1)
+                .background(RoundedRectangle(cornerRadius: 22).fill(fill.color))
+                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(border.color, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .flowLine(maxWidth: 420)
+        } else {
+            stack
+                .padding(1)
+                .background(Capsule().fill(fill.color))
+                .overlay(Capsule().strokeBorder(border.color, lineWidth: 1))
+                .clipShape(Capsule())
+                .fixedSize()
+        }
+    }
 }
 
 /// .region-nodes: a region's servers, padding 4px 12px 10px under a
@@ -347,6 +404,16 @@ struct RegionNodes: View {
             // No rule; indented 46px under the flag column.
             column
                 .padding(look.insets(0, 0, 6, 46))
+        case .chips:
+            // Pills that wrap, centred, gap 6px, padding 8px 10px 12px,
+            // under the base hairline.
+            FlowLayout(spacing: 6, center: true) {
+                ForEach(items, id: \.nid) { node in
+                    RegionNodeRow(node: node)
+                }
+            }
+            .padding(EdgeInsets(top: 8, leading: 10, bottom: 12, trailing: 10))
+            .modifier(TopRule(color: look.p.borderSubtle))
         default:
             column
                 .padding(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
@@ -388,14 +455,14 @@ struct RegionExpand: View {
 
     private var width: CGFloat {
         switch look.region {
-        case .ledger: return 32
+        case .ledger, .chips: return 32
         default: return 42
         }
     }
 
     private var hairline: Bool {
         switch look.region {
-        case .ledger: return false
+        case .ledger, .chips: return false
         default: return true
         }
     }
@@ -404,18 +471,41 @@ struct RegionExpand: View {
         let p = look.p
         let expanded = node.attr("aria-expanded") == "true"
         NodeButton(node) { hover in
-            NodeIcon(node: node, size: 15, color: (hover ? look.accent : p.textMuted).color)
+            NodeIcon(node: node, size: 15, color: ink(hover).color)
                 .rotationEffect(.degrees(expanded ? 180 : 0))
                 .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.2), value: expanded)
                 .frame(width: width)
                 .frame(maxHeight: .infinity)
-                .background(hover ? p.bgElevated.color : Color.clear)
+                .background { hoverFill(hover ? p.bgElevated : RGBA(0, 0, 0, 0)) }
                 .overlay(alignment: look.rtl ? .trailing : .leading) {
                     if hairline {
                         Rectangle().fill(p.borderSubtle.color).frame(width: 1)
                     }
                 }
                 .cssTransition(hover, 0.14)
+        }
+    }
+
+    /// The chevron's colour: muted, the accent on hover; white on chips'
+    /// current (accent) pill, hovered or not.
+    private func ink(_ hover: Bool) -> RGBA {
+        if look.region == .chips && current { return RGBA(1, 1, 1) }
+        return hover ? look.accent : look.p.textMuted
+    }
+
+    /// The hover fill, square but for chips' (radius 0 999px 999px 0: round
+    /// on the physical right, a half pill).
+    @ViewBuilder
+    private func hoverFill(_ color: RGBA) -> some View {
+        switch look.region {
+        case .chips:
+            // A pill run on past the left edge, and cut there.
+            Capsule()
+                .fill(color.color)
+                .padding(look.left, -40)
+                .clipped()
+        default:
+            color.color
         }
     }
 }
@@ -455,6 +545,17 @@ struct RegionNodeRow: View {
                         .stroke(p.border.color, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .frame(width: 1)
                 }
+        case .chips:
+            // A pill as wide as its words (width: auto, so the load's
+            // auto margin is nothing), padding 5px 12px inside a 1px
+            // border, on the page's base: the style's fill is the more
+            // specific, so hover only brightens the id.
+            line(hover: hover, load: .dot(current: false), spread: false)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 13)
+                .background(Capsule().fill(p.bgBase.color))
+                .overlay(Capsule().strokeBorder(p.border.color, lineWidth: 1))
+                .fixedSize()
         default:
             line(hover: hover, load: .classic)
                 .padding(8)
@@ -462,8 +563,10 @@ struct RegionNodeRow: View {
         }
     }
 
-    /// The id, the badge and the load, 9px apart.
-    private func line(hover: Bool, load kind: LoadMeter.Kind, badgeRadius: CGFloat = 4) -> some View {
+    /// The id, the badge and the load, 9px apart; `spread`, the load at
+    /// the end of the row.
+    private func line(hover: Bool, load kind: LoadMeter.Kind, badgeRadius: CGFloat = 4,
+                      spread: Bool = true) -> some View {
         let p = look.p
         return HStack(spacing: 0) {
             CSSText(node.findClass("region-node-id")?.textContent ?? "", Fonts.monoNS(11.2),
@@ -478,7 +581,10 @@ struct RegionNodeRow: View {
                     .padding(.leading, 9)
             }
             if let meter = load {
-                if look.rtl {
+                if !spread {
+                    LoadMeter(load: meter, kind: kind)
+                        .padding(.leading, 9)
+                } else if look.rtl {
                     LoadMeter(load: meter, kind: kind)
                         .padding(.leading, 9)
                     Spacer(minLength: 0)
@@ -486,7 +592,7 @@ struct RegionNodeRow: View {
                     Spacer(minLength: 9)
                     LoadMeter(load: meter, kind: kind)
                 }
-            } else {
+            } else if spread {
                 Spacer(minLength: 0)
             }
         }

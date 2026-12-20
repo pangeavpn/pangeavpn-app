@@ -25,6 +25,13 @@ struct RegionSlots: View {
             .overlay(alignment: .top) {
                 Rectangle().fill(look.p.border.color).frame(height: 1)
             }
+        case .chips:
+            // A row that wraps, 6px apart, each pill its own width.
+            FlowLayout(spacing: 6) {
+                ForEach(rows, id: \.nid) { row in
+                    RegionRow(row: row, place: .slot, multihop: multihop)
+                }
+            }
         default:
             VStack(spacing: 7) {
                 ForEach(rows, id: \.nid) { row in
@@ -100,6 +107,8 @@ struct RegionRow: View {
             tile(hover: hover)
         case .ledger:
             ledger(hover: hover)
+        case .chips:
+            chips()
         default:
             classic(hover: hover)
         }
@@ -251,6 +260,56 @@ struct RegionRow: View {
                     .truncationMode(.tail)
                     .padding(.top, drop)
             }
+        }
+    }
+
+    // MARK: Chips
+
+    /// Chips: a pill as wide as what is in it (width: auto), padding 5px
+    /// 13px 5px 5px inside a 1px border, gap 8px (7px 16px 7px 7px and
+    /// 10px in the list); the surface, or the accent with a white name on
+    /// the current region. The flag is cropped to a circle (23px, 28px in
+    /// the list) and spills 2px and 5px past its box (negative margins).
+    /// The sub line, the figure and the bar's fill are hidden, so the load
+    /// is the bar as a dot, last (order: 9). Hover changes nothing: the
+    /// style's border is as specific as the base hover rule, and later. A
+    /// wrap's head has no border or fill (the wrap's), 6px on its right,
+    /// and fills the head (flex: 1) with its content at the start.
+    @ViewBuilder
+    private func chips() -> some View {
+        let p = look.p
+        let list = place != .slot
+        let bare = place == .head
+        let ink: RGBA = current ? RGBA(1, 1, 1) : (missing ? p.warning : p.textPrimary)
+        let fill: RGBA = current ? look.accent : p.bgSurface
+        let border: RGBA = current ? look.accent : p.border
+        let edge: CGFloat = bare ? 0 : 1
+        let pill = HStack(spacing: list ? 10 : 8) {
+            RegionFlag(svg: flagNode, width: list ? 42 : 36, height: list ? 29 : 25, circle: list ? 28 : 23)
+                .padding(.vertical, -2)
+                .padding(.horizontal, -5)
+            CSSText(row.findClass("region-name")?.textContent ?? "", Fonts.bodyNS(list ? 14.72 : 12.8, .semibold), ink.color)
+            if let badge = badgeNode {
+                EntryBadge(node: badge, font: Fonts.bodyNS(8, .bold))
+                    .padding(look.left, 8)
+            }
+            if let role = roleNode {
+                RoleTag(node: role, font: Fonts.bodyNS(8, .bold))
+            }
+            if let load = loadNode {
+                LoadMeter(load: load, kind: .dot(current: current))
+            }
+        }
+        .padding(list
+            ? look.insets(7 + edge, (bare ? 6 : 16) + edge, 7 + edge, 7 + edge)
+            : look.insets(6, 14, 6, 6))
+        if bare {
+            pill.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            pill
+                .background(Capsule().fill(fill.color))
+                .overlay(Capsule().strokeBorder(border.color, lineWidth: 1))
+                .fixedSize()
         }
     }
 
@@ -414,6 +473,9 @@ struct LoadMeter: View {
         /// Ledger: ten 4px cells, then the percentage (0.66rem) in the
         /// row's mono, or in the body font in a server's row.
         case ledger(mono: Bool)
+        /// Chips: the bar alone as a 7px dot in a 3px halo of its colour
+        /// (a 2px white ring on the current region's accent pill).
+        case dot(current: Bool)
     }
 
     let load: UiNode
@@ -453,7 +515,25 @@ struct LoadMeter: View {
                 number(mono ? Fonts.monoNS(10.56) : Fonts.bodyNS(10.56))
                     .frame(minWidth: 30, alignment: .trailing)
             }
+        case .dot(let current):
+            // box-shadow: 0 0 0 3px, outside the dot and taking no room.
+            let ring: CGFloat = current ? 2 : 3
+            Circle()
+                .fill(fill.color)
+                .frame(width: 7, height: 7)
+                .background {
+                    Circle()
+                        .fill((current ? RGBA(1, 1, 1) : halo).color)
+                        .frame(width: 7 + 2 * ring, height: 7 + 2 * ring)
+                }
         }
+    }
+
+    /// Chips' halo: the dot's colour at 0.18 (--warning-glow for mid).
+    private var halo: RGBA {
+        if load.has("load-high") { return RGBA.bytes(244, 63, 94, 0.18) }
+        if load.has("load-mid") { return look.p.warningGlow }
+        return RGBA.bytes(16, 185, 129, 0.18)
     }
 
     /// Ledger's segmented meter: a 50x8 bar, square, its track the border
@@ -613,44 +693,80 @@ struct MultihopChip: View {
     }
 }
 
-/// flex-wrap: wrap with one gap both ways, items at their natural size.
+/// flex-wrap: wrap with one gap both ways, items at their natural size,
+/// each line packed from the start or, with `center`, centred
+/// (justify-content: center). An item marked `flowLine(maxWidth:)`
+/// (flex-basis: 100%) takes a line of its own, as wide as the line up to
+/// its max-width.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    var center = false
+
+    private struct Line {
+        var items: [(index: Int, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func lines(_ maxWidth: CGFloat, _ subviews: Subviews) -> [Line] {
+        var lines: [Line] = []
+        var line = Line()
+        for (i, s) in subviews.enumerated() {
+            let cap = s[FlowLineKey.self]
+            var size: CGSize
+            if let cap {
+                let width = maxWidth.isFinite ? min(maxWidth, cap) : cap
+                size = s.sizeThatFits(ProposedViewSize(width: width, height: nil))
+                size.width = width
+            } else {
+                size = s.sizeThatFits(.unspecified)
+            }
+            if !line.items.isEmpty && (cap != nil || line.width + spacing + size.width > maxWidth) {
+                lines.append(line)
+                line = Line()
+            }
+            line.width += (line.items.isEmpty ? 0 : spacing) + size.width
+            line.height = max(line.height, size.height)
+            line.items.append((i, size))
+            if cap != nil {
+                lines.append(line)
+                line = Line()
+            }
+        }
+        if !line.items.isEmpty {
+            lines.append(line)
+        }
+        return lines
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var widest: CGFloat = 0
-        for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > maxWidth {
-                y += lineHeight + spacing
-                x = 0
-                lineHeight = 0
-            }
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-            widest = max(widest, x - spacing)
-        }
-        return CGSize(width: proposal.width ?? widest, height: y + lineHeight)
+        let all = lines(proposal.width ?? .infinity, subviews)
+        let widest = all.map(\.width).max() ?? 0
+        let height = all.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, all.count - 1))
+        return CGSize(width: proposal.width ?? widest, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
         var y = bounds.minY
-        var lineHeight: CGFloat = 0
-        for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + size.width > bounds.maxX {
-                y += lineHeight + spacing
-                x = bounds.minX
-                lineHeight = 0
+        for line in lines(bounds.width, subviews) {
+            var x = bounds.minX + (center ? max(0, (bounds.width - line.width) / 2) : 0)
+            for item in line.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                           proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
             }
-            s.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
+            y += line.height + spacing
         }
+    }
+}
+
+/// flex-basis: 100% in a FlowLayout, with a max-width.
+private struct FlowLineKey: LayoutValueKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension View {
+    func flowLine(maxWidth: CGFloat) -> some View {
+        layoutValue(key: FlowLineKey.self, value: maxWidth)
     }
 }
