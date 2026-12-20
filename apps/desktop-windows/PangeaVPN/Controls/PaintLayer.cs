@@ -179,6 +179,7 @@ public sealed class BoxShadow : UserControl
         layer.Paint = PaintShadow;
     }
 
+    public static readonly DependencyProperty OffsetXProperty = Register(nameof(OffsetX), 0.0);
     public static readonly DependencyProperty OffsetYProperty = Register(nameof(OffsetY), 0.0);
     public static readonly DependencyProperty BlurProperty = Register(nameof(Blur), 0.0);
     public static readonly DependencyProperty SpreadProperty = Register(nameof(Spread), 0.0);
@@ -186,6 +187,8 @@ public sealed class BoxShadow : UserControl
     public static readonly DependencyProperty UseAccentProperty = Register(nameof(UseAccent), true);
     public static readonly DependencyProperty AccentGlowProperty = Register(nameof(AccentGlow), false);
 
+    /// <summary>The horizontal offset, physical (the layer is drawn left to right).</summary>
+    public double OffsetX { get => (double)GetValue(OffsetXProperty); set => SetValue(OffsetXProperty, value); }
     public double OffsetY { get => (double)GetValue(OffsetYProperty); set => SetValue(OffsetYProperty, value); }
     public double Blur { get => (double)GetValue(BlurProperty); set => SetValue(BlurProperty, value); }
     public double Spread { get => (double)GetValue(SpreadProperty); set => SetValue(SpreadProperty, value); }
@@ -225,7 +228,7 @@ public sealed class BoxShadow : UserControl
     private Func<double, double, PaintLayer.Px> PaintShadow(double w, double h)
     {
         var e = Extent;
-        double x0 = e - Spread, y0 = e + OffsetY - Spread, x1 = w - e + Spread, y1 = h - e + OffsetY + Spread;
+        double x0 = e + OffsetX - Spread, y0 = e + OffsetY - Spread, x1 = w - e + OffsetX + Spread, y1 = h - e + OffsetY + Spread;
         double blur = Blur, opacity = ShadowOpacity * (AccentGlow ? (ThemeManager.IsLight ? 0.10 : 0.15) : 1);
         var color = Tint.A > 0 ? Tint : UseAccent ? ThemeManager.AccentColor : Colors.Black;
         Func<double, double, double> cover = (x, y) => PaintLayer.ShadowCoverage(x, y, x0, y0, x1, y1, blur);

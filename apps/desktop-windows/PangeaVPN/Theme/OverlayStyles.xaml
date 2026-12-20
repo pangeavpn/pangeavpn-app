@@ -71,6 +71,54 @@
     </Style>
 
     <!--
+      The sheet's and the drawer's .server-picker-overlay-close: the same ×
+      on a background that is !important, so hover leaves it as it is. The
+      × is the Foreground (the drawer keeps the accent text colour; the sheet's is
+      the secondary text colour).
+    -->
+    <Style x:Key="OverlayCloseButtonFlat" TargetType="Button">
+        <Setter Property="Width" Value="30" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="CornerRadius" Value="15" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="{ThemeResource BgElevated}" />
+        <Setter Property="Foreground" Value="{StaticResource AccentText}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid x:Name="Root" Background="Transparent">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" />
+                        <Rectangle Width="14" Height="2" RadiusX="1" RadiusY="1" Fill="{TemplateBinding Foreground}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                            <Rectangle.RenderTransform>
+                                <RotateTransform Angle="45" />
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <Rectangle Width="14" Height="2" RadiusX="1" RadiusY="1" Fill="{TemplateBinding Foreground}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                            <Rectangle.RenderTransform>
+                                <RotateTransform Angle="-45" />
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver" />
+                                <VisualState x:Name="Pressed" />
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
       A bordered card button: the region rows of the picker (.region-row),
       the disclosure's node rows and the multihop chips. Hover sets the
       border to the muted text colour (the :hover rule outranks [aria-current]).

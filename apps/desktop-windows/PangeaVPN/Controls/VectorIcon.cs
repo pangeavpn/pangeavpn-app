@@ -64,6 +64,23 @@ public sealed class VectorIcon : UserControl
         set => SetValue(MarkupProperty, value);
     }
 
+    private Func<Color, Color>? colorFilter;
+
+    /// <summary>
+    /// A CSS filter on the mark's own colours (grayscale, contrast,
+    /// saturate: <see cref="ColorFilters"/>), applied to every literal fill
+    /// and stroke as the filter's colour matrix would.
+    /// </summary>
+    public Func<Color, Color>? ColorFilter
+    {
+        get => colorFilter;
+        set
+        {
+            colorFilter = value;
+            Rebuild();
+        }
+    }
+
     private void FollowPresenterForeground()
     {
         if (ReadLocalValue(ForegroundProperty) != DependencyProperty.UnsetValue)
@@ -246,7 +263,8 @@ internal static class SvgShapes
             }
             return new SolidColorBrush(Theme.ThemeManager.Token(token));
         }
-        return new SolidColorBrush(ParseColor(value));
+        var color = ParseColor(value);
+        return new SolidColorBrush(colorSource is VectorIcon { ColorFilter: { } filter } ? filter(color) : color);
     }
 
     public static Color ParseColor(string value)
@@ -362,4 +380,23 @@ internal static class SvgShapes
         outer is null ? inner : inner is null ? outer : outer + " " + inner;
 
     internal static double Num(string s) => double.Parse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// CSS filter functions as colour matrices, on sRGB values as Chromium
+/// applies them (Filter Effects: grayscale(), contrast()).
+/// </summary>
+internal static class ColorFilters
+{
+    /// <summary>filter: grayscale(1) contrast(1.1) (a ledger row's flag at rest).</summary>
+    public static Color GrayscaleContrast(Color c)
+    {
+        var l = 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B;
+        var v = Contrast(l, 1.1);
+        return Color.FromArgb(c.A, v, v, v);
+    }
+
+    private static byte Contrast(double v, double amount) => Clamp((v / 255 - 0.5) * amount * 255 + 127.5);
+
+    private static byte Clamp(double v) => (byte)Math.Round(Math.Min(Math.Max(v, 0), 255));
 }

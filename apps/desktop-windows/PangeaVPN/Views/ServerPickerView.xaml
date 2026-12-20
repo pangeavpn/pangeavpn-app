@@ -4,34 +4,55 @@
   (padding 20px 24px, a hairline below) with the title and the close
   button, then the scrolling list (padding 14px 6px 22px 18px) of group
   headings and region rows. It slides in from the inline end over 250ms.
+  The region list's layouts restyle all of it (ServerPickerView.Chrome);
+  the sheet rises from the bottom and the drawer slides in at the right,
+  each over a scrim.
 -->
 <UserControl
     x:Class="PangeaVPN.Views.ServerPickerView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:PangeaVPN.Controls"
     Visibility="Collapsed">
 
-    <Grid x:Name="ServerPickerOverlay" Background="{ThemeResource BgBase}">
-        <Grid.RenderTransform>
-            <TranslateTransform x:Name="Slide" />
-        </Grid.RenderTransform>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <Grid>
+        <!-- box-shadow: 0 0 0 100vmax rgba(0, 0, 0, a): seen, never hit. -->
+        <Border x:Name="Scrim" Background="Black" Opacity="0" IsHitTestVisible="False" />
 
-        <Grid x:Name="ServerPickerOverlayHeader" Padding="24,20" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource Border}">
-            <TextBlock x:Name="ServerPickerOverlayTitle" VerticalAlignment="Center"
-                       FontFamily="{StaticResource BodyFont}" FontSize="17.6" FontWeight="SemiBold"
-                       LineHeight="23" LineStackingStrategy="BlockLineHeight"
-                       Foreground="{ThemeResource TextPrimary}" />
-            <Button x:Name="ServerPickerOverlayCloseBtn" Style="{StaticResource OverlayCloseButton}"
-                    HorizontalAlignment="Right" />
+        <Grid x:Name="OverlayBox">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="Slide" />
+            </Grid.RenderTransform>
+            <c:BoxShadow x:Name="OverlayShadow" UseAccent="False" Visibility="Collapsed" />
+
+            <Grid x:Name="ServerPickerOverlay" Background="{ThemeResource BgBase}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid x:Name="ServerPickerOverlayHeader" Padding="24,20" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource Border}"
+                      ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <!-- The sheet's grabber (::before): 38x5 at top 8px, centred. -->
+                    <Border x:Name="Grabber" Grid.ColumnSpan="2" Width="38" Height="5" CornerRadius="3" Margin="0,-16,0,0"
+                            VerticalAlignment="Top" HorizontalAlignment="Center" Background="{ThemeResource Border}" Visibility="Collapsed" />
+                    <TextBlock x:Name="ServerPickerOverlayTitle" Grid.ColumnSpan="2" VerticalAlignment="Center"
+                               FontFamily="{StaticResource BodyFont}" FontSize="17.6" FontWeight="SemiBold"
+                               LineHeight="23" LineStackingStrategy="BlockLineHeight"
+                               Foreground="{ThemeResource TextPrimary}" />
+                    <Button x:Name="ServerPickerOverlayCloseBtn" Grid.Column="1" Style="{StaticResource OverlayCloseButton}"
+                            HorizontalAlignment="Right" />
+                </Grid>
+
+                <ScrollViewer x:Name="ServerPickerOverlayList" Grid.Row="1" HorizontalScrollMode="Disabled"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="ServerPickerOverlayGroups" UseLayoutRounding="False" />
+                </ScrollViewer>
+            </Grid>
         </Grid>
-
-        <ScrollViewer x:Name="ServerPickerOverlayList" Grid.Row="1" HorizontalScrollMode="Disabled"
-                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="ServerPickerOverlayGroups" UseLayoutRounding="False" />
-        </ScrollViewer>
     </Grid>
 </UserControl>

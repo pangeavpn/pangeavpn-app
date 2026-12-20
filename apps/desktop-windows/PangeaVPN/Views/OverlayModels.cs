@@ -27,7 +27,16 @@ public sealed record PickerRegion(RegionRow Row, IReadOnlyList<PickerNode> Nodes
 public sealed record PickerGroup(string Heading, IReadOnlyList<PickerRegion> Regions);
 
 /// <summary>What #serverPickerOverlayList shows: groups, or the empty notice.</summary>
-public sealed record ServerPickerState(IReadOnlyList<PickerGroup> Groups, string? Empty = null);
+public sealed record ServerPickerState(IReadOnlyList<PickerGroup> Groups, string? Empty = null)
+{
+    /// <summary>html[data-region-style]: how the list is laid out.</summary>
+    public Controls.RegionLayout Layout { get; init; }
+
+    /// <summary>Ledger's column titles (--region-column-location, --region-column-load).</summary>
+    public string ColumnLocation { get; init; } = "";
+
+    public string ColumnLoad { get; init; } = "";
+}
 
 /// <summary>A multihop entry chip (.multihop-chip): null Country is the Automatic chip.</summary>
 public sealed record EntryChip(string Key, string? Country, string Name, bool Selected, bool Blocked, string? Title = null)
