@@ -158,7 +158,9 @@ internal sealed partial class PresenterShell : IDisposable
                     // scroll:<Name> scrolls that scroll viewer to its end, as the oracle sets scrollTop.
                     if (id.StartsWith("scroll:", StringComparison.Ordinal))
                     {
-                        if (window?.Content is FrameworkElement content && content.FindName(id["scroll:".Length..]) is ScrollViewer scroller)
+                        // The settings view keeps its own names (SettingsPane, SettingsNav).
+                        var name = id["scroll:".Length..];
+                        if (((window?.Content as FrameworkElement)?.FindName(name) ?? settings?.Element(name)) is ScrollViewer scroller)
                         {
                             scroller.ChangeView(null, scroller.ScrollableHeight, null, disableAnimation: true);
                         }
