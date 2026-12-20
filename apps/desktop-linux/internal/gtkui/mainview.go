@@ -329,7 +329,8 @@ func (v *mainView) update(d *uitree.Document) {
 
 	v.updateFacts(m.Facts)
 
-	v.server.SetVisible(m.ServerPanel)
+	// The other styles' list is the flow view's (screen_hero.go).
+	v.server.SetVisible(m.ServerPanel && tilesStyle(v.s.theme))
 	setText(v.regionLabel, m.RegionLabel)
 	v.updateRegions(m.Regions, m.RegionsMultihop)
 	applyButton(v.picker, m.Picker)
