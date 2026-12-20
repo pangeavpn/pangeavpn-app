@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,36 @@ func TestOnNetworkChanged_LogsLinkDownOnce(t *testing.T) {
 	svc.onNetworkChanged()
 	if got := downLogs(); got != 1 {
 		t.Fatalf("link-down logs = %d, want 1 (deduped)", got)
+	}
+}
+
+// networkRecordingTectonic is the real manager, recording the networks it is told of.
+type networkRecordingTectonic struct {
+	tectonicManager
+	networks []string
+}
+
+func (f *networkRecordingTectonic) SetNetwork(network string) {
+	f.networks = append(f.networks, network)
+}
+
+// Tectonic outlives a network change, so each one with a network to dial
+// from reaches it, keyed as the transport memory keys it.
+func TestOnNetworkChanged_TellsTectonicTheNetwork(t *testing.T) {
+	svc, _ := newSysEventsTestService(t)
+	svc.physicalRoute = func() (string, string, error) { return "Wi-Fi", "10.0.0.5", nil }
+	key := "wifi-home"
+	svc.networkKey = func() string { return key }
+	rec := &networkRecordingTectonic{tectonicManager: svc.tectonic}
+	svc.tectonic = rec
+
+	svc.onNetworkChanged()
+	key = "wifi-cafe"
+	svc.onNetworkChanged()
+	key = ""
+	svc.onNetworkChanged()
+
+	if want := []string{"wifi-home", "wifi-cafe"}; !slices.Equal(rec.networks, want) {
+		t.Fatalf("Tectonic was told %q, want %q", rec.networks, want)
 	}
 }

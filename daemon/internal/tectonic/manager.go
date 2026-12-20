@@ -73,6 +73,9 @@ type Manager struct {
 	modes      tect.ModeStore
 	networkKey func() string
 	edgePin    EdgePinner
+
+	// network is the one the live session was last told it is on.
+	network string
 }
 
 // SetEdgePinner makes every later Start with a CDN route pin its lanes to the physical NIC.
@@ -204,6 +207,7 @@ func (m *Manager) Start(ctx context.Context, profile state.TectonicProfile) erro
 	m.generation++
 	generation := m.generation
 	m.conn = conn
+	m.network = cfg.Network
 	m.localConn = localConn
 	m.cancel = cancel
 	m.boundLocalPort = boundPort
@@ -242,6 +246,27 @@ func (m *Manager) Start(ctx context.Context, profile state.TectonicProfile) erro
 	}()
 
 	return nil
+}
+
+// SetNetwork tells a live session the host moved to network: its lanes then take the SNI
+// mode remembered there, and the session moves onto new lanes at once rather than waiting
+// for the old ones to fail. "" is no network to dial from, and the next one is the change.
+func (m *Manager) SetNetwork(network string) {
+	if network == "" {
+		return
+	}
+	m.mu.Lock()
+	conn := m.conn
+	changed := conn != nil && network != m.network
+	if changed {
+		m.network = network
+	}
+	m.mu.Unlock()
+	if !changed {
+		return
+	}
+	conn.SetNetwork(network, false)
+	m.logs.Add(state.LogInfo, state.SourceTectonic, "tectonic: the network changed; moving the session onto new lanes")
 }
 
 // SetGamingMode makes the next Start copy light traffic onto a second lane, and asks the
