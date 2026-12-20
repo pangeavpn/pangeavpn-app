@@ -822,8 +822,12 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 		return
 	}
 	if parent.Display == flow.Grid && parent.Tracks != "" {
-		// The grid places and aligns it in its cell (gridLayout).
+		// The grid places and aligns it in its cell (gridLayout);
+		// margin-inline-start: auto puts it at the cell's end.
 		c.SetHAlign(gtk.AlignFill)
+		if it.Layout.MarginStartAuto {
+			c.SetHAlign(gtk.AlignEnd)
+		}
 		c.SetVAlign(gtk.AlignFill)
 		return
 	}
