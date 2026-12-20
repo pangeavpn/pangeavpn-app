@@ -113,6 +113,7 @@ struct ServerPickerOverlay: View {
         case .ledger: return look.insets(8, 24, 24, 24)
         case .chips: return look.insets(10, 40, 30, 40)
         case .sheet: return look.insets(8, 22, 30, 22)
+        case .poster: return look.insets(12, 22, 30, 28)
         default: return look.insets(14, 6, 22, 18)
         }
     }
@@ -133,6 +134,7 @@ struct PickerHeader: View {
         case .ledger: ledger
         case .chips: chips
         case .sheet: sheet
+        case .poster: poster
         default: classic
         }
     }
@@ -206,6 +208,18 @@ struct PickerHeader: View {
                 .frame(width: 38, height: 5)
                 .padding(.top, 8)
         }
+    }
+
+    /// Poster: no rule, padding 22px 28px 6px, the title big (1.7rem,
+    /// 800, tracked -0.03em), a 36px close.
+    private var poster: some View {
+        HStack(spacing: 12) {
+            CSSText(title, Fonts.bodyNS(27.2, .heavy), look.p.textPrimary.color, tracking: 27.2 * -0.03)
+                .domText(titleNode)
+            Spacer(minLength: 0)
+            close(size: 36)
+        }
+        .padding(look.insets(22, 28, 6, 28))
     }
 
     /// .server-picker-overlay-close: an accent circle (the base rule for
@@ -353,6 +367,13 @@ struct RegionGroup: View {
             }
             .background(RoundedRectangle(cornerRadius: 14).fill(look.p.bgSurface.color))
             .clipShape(RoundedRectangle(cornerRadius: 14))
+        case .poster:
+            // A grid of as many 240px-or-wider columns as fit, gap 10px.
+            AutoFillGrid(minColumn: 240, spacing: 10) {
+                ForEach(items, id: \.nid) { item in
+                    PickerItem(item: item)
+                }
+            }
         default:
             VStack(spacing: 8) {
                 ForEach(items, id: \.nid) { item in
@@ -459,6 +480,7 @@ struct PickerItem: View {
         case .chips: chipsWrap
         // No border, radius or fill: a cell of the group's card.
         case .sheet: stack
+        case .poster: posterWrap
         default: classicWrap
         }
     }
@@ -513,6 +535,45 @@ struct PickerItem: View {
                 .fixedSize()
         }
     }
+
+    /// Poster: no chrome of its own. The head is the row itself (display:
+    /// block), the chevron floating over its right end (absolute, 12px
+    /// in): centred on the region, or 38px from its top when open, when
+    /// the region spans every column of the grid.
+    @ViewBuilder
+    private var posterWrap: some View {
+        let column = VStack(spacing: 0) {
+            if let row = head?.findClass("region-row") {
+                RegionRow(row: row, place: .head)
+                    .id(row.key)
+            }
+            if let nodes {
+                RegionNodes(nodes: nodes)
+            }
+        }
+        if nodes != nil {
+            column
+                .overlay(alignment: look.rtl ? .topLeading : .topTrailing) {
+                    posterExpand
+                        .padding(.top, 38 - 15)
+                        .padding(look.right, 12)
+                }
+                .spansGrid()
+        } else {
+            column
+                .overlay(alignment: look.rtl ? .leading : .trailing) {
+                    posterExpand
+                        .padding(look.right, 12)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var posterExpand: some View {
+        if let expand = head?.findClass("region-expand") {
+            RegionExpand(node: expand, current: current)
+        }
+    }
 }
 
 /// .region-nodes: a region's servers, padding 4px 12px 10px under a
@@ -546,6 +607,15 @@ struct RegionNodes: View {
                 .padding(look.insets(4, 14, 8, 56))
                 .modifier(TopRule(color: look.p.border))
                 .background(look.p.bgElevated.color)
+        case .poster:
+            // No rule; cards that wrap, 6px apart, sharing out each line
+            // (flex: 1 1 200px), 8px under the region.
+            GrowFlow(basis: 200, spacing: 6) {
+                ForEach(items, id: \.nid) { node in
+                    RegionNodeRow(node: node)
+                }
+            }
+            .padding(.top, 8)
         default:
             column
                 .padding(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
@@ -601,22 +671,37 @@ struct RegionExpand: View {
     }
 
     var body: some View {
-        let p = look.p
         let expanded = node.attr("aria-expanded") == "true"
         NodeButton(node) { hover in
-            NodeIcon(node: node, size: 15, color: ink(hover).color)
-                .rotationEffect(.degrees(expanded ? 180 : 0))
-                .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.2), value: expanded)
-                .frame(width: width)
-                .frame(maxHeight: .infinity)
-                .background { hoverFill(hover ? p.bgElevated : RGBA(0, 0, 0, 0)) }
-                .overlay(alignment: look.rtl ? .trailing : .leading) {
-                    if hairline {
-                        Rectangle().fill(p.borderSubtle.color).frame(width: 1)
-                    }
-                }
-                .cssTransition(hover, 0.14)
+            if look.region == .poster {
+                // A 30px circle of white at 0.12 (its 6px backdrop blur
+                // left out), the chevron white, hovered or not.
+                NodeIcon(node: node, size: 15, color: .white)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.2), value: expanded)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(RGBA(1, 1, 1, 0.12).color))
+            } else {
+                chevron(hover: hover, expanded: expanded)
+            }
         }
+    }
+
+    /// The chevron in its column.
+    private func chevron(hover: Bool, expanded: Bool) -> some View {
+        let p = look.p
+        return NodeIcon(node: node, size: 15, color: ink(hover).color)
+            .rotationEffect(.degrees(expanded ? 180 : 0))
+            .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.2), value: expanded)
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .background { hoverFill(hover ? p.bgElevated : RGBA(0, 0, 0, 0)) }
+            .overlay(alignment: look.rtl ? .trailing : .leading) {
+                if hairline {
+                    Rectangle().fill(p.borderSubtle.color).frame(width: 1)
+                }
+            }
+            .cssTransition(hover, 0.14)
     }
 
     /// The chevron's colour: muted, the accent on hover; white on chips'
@@ -689,6 +774,15 @@ struct RegionNodeRow: View {
                 .background(Capsule().fill(p.bgBase.color))
                 .overlay(Capsule().strokeBorder(p.border.color, lineWidth: 1))
                 .fixedSize()
+        case .poster:
+            // A card of the line's share, padding 10px 12px inside a 1px
+            // border, radius 12, the elevated fill on hover; the load the
+            // style's big white figure after its thin bar.
+            line(hover: hover, load: .poster(stacked: false))
+                .padding(.vertical, 11)
+                .padding(.horizontal, 13)
+                .background(RoundedRectangle(cornerRadius: 12).fill(fill))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(p.border.color, lineWidth: 1))
         default:
             line(hover: hover, load: loadKind)
                 .padding(8)
@@ -748,5 +842,168 @@ private struct VerticalRule: Shape {
         path.move(to: CGPoint(x: rect.midX, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
         return path
+    }
+}
+
+/// display: grid with grid-template-columns: repeat(auto-fill,
+/// minmax(`minColumn`, 1fr)) and one gap both ways: as many columns as fit
+/// at the minimum, sharing the width; items placed in order, a row's
+/// height its tallest. An item marked spansGrid() (grid-column: 1 / -1)
+/// takes a row of its own, after the cells left in the row before it.
+struct AutoFillGrid: Layout {
+    var minColumn: CGFloat = 240
+    var spacing: CGFloat = 10
+
+    private struct Cell {
+        let index: Int
+        let column: Int
+        let span: Int
+    }
+
+    private func columns(_ width: CGFloat) -> Int {
+        guard width.isFinite else { return 1 }
+        return max(1, Int(((width + spacing) / (minColumn + spacing)).rounded(.down)))
+    }
+
+    private func columnWidth(_ width: CGFloat, _ count: Int) -> CGFloat {
+        guard width.isFinite else { return minColumn }
+        return max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+    }
+
+    private func rows(_ count: Int, _ subviews: Subviews) -> [[Cell]] {
+        var rows: [[Cell]] = []
+        var row: [Cell] = []
+        var column = 0
+        for (i, s) in subviews.enumerated() {
+            let span = s[GridSpanKey.self] ? count : 1
+            if column + span > count {
+                rows.append(row)
+                row = []
+                column = 0
+            }
+            row.append(Cell(index: i, column: column, span: span))
+            column += span
+            if column >= count {
+                rows.append(row)
+                row = []
+                column = 0
+            }
+        }
+        if !row.isEmpty {
+            rows.append(row)
+        }
+        return rows
+    }
+
+    private func width(of cell: Cell, _ column: CGFloat) -> CGFloat {
+        column * CGFloat(cell.span) + spacing * CGFloat(cell.span - 1)
+    }
+
+    private func heights(_ rows: [[Cell]], _ column: CGFloat, _ subviews: Subviews) -> [CGFloat] {
+        rows.map { row in
+            row.map { cell in
+                subviews[cell.index].sizeThatFits(ProposedViewSize(width: width(of: cell, column), height: nil)).height
+            }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let total = proposal.width ?? minColumn
+        let count = columns(total)
+        let column = columnWidth(total, count)
+        let all = rows(count, subviews)
+        let height = heights(all, column, subviews).reduce(0, +) + spacing * CGFloat(max(0, all.count - 1))
+        return CGSize(width: total, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let count = columns(bounds.width)
+        let column = columnWidth(bounds.width, count)
+        let all = rows(count, subviews)
+        let tall = heights(all, column, subviews)
+        var y = bounds.minY
+        for (r, row) in all.enumerated() {
+            for cell in row {
+                let x = bounds.minX + CGFloat(cell.column) * (column + spacing)
+                subviews[cell.index].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                           proposal: ProposedViewSize(width: width(of: cell, column), height: nil))
+            }
+            y += tall[r] + spacing
+        }
+    }
+}
+
+/// grid-column: 1 / -1 in an AutoFillGrid.
+private struct GridSpanKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+extension View {
+    func spansGrid() -> some View {
+        layoutValue(key: GridSpanKey.self, value: true)
+    }
+}
+
+/// flex-wrap: wrap of items with flex: 1 1 `basis`: a line takes items
+/// while their bases (or their own widths, where wider) and the gaps fit,
+/// then shares what is left of it equally among them.
+struct GrowFlow: Layout {
+    var basis: CGFloat = 200
+    var spacing: CGFloat = 6
+
+    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [[Int]] {
+        var lines: [[Int]] = []
+        var line: [Int] = []
+        var used: CGFloat = 0
+        for (i, s) in subviews.enumerated() {
+            let w = max(basis, s.sizeThatFits(.unspecified).width)
+            if !line.isEmpty && used + spacing + w > width {
+                lines.append(line)
+                line = []
+                used = 0
+            }
+            used += (line.isEmpty ? 0 : spacing) + w
+            line.append(i)
+        }
+        if !line.isEmpty {
+            lines.append(line)
+        }
+        return lines
+    }
+
+    /// Each item's width on a line of `count` in `width`.
+    private func itemWidth(_ count: Int, _ width: CGFloat) -> CGFloat {
+        guard width.isFinite else { return basis }
+        let n = CGFloat(count)
+        return max(0, (width - spacing * (n - 1)) / n)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let all = lines(width, subviews)
+        var height: CGFloat = 0
+        for line in all {
+            let w = itemWidth(line.count, width)
+            height += line.map { subviews[$0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height }.max() ?? 0
+        }
+        height += spacing * CGFloat(max(0, all.count - 1))
+        return CGSize(width: proposal.width ?? basis, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in lines(bounds.width, subviews) {
+            let w = itemWidth(line.count, bounds.width)
+            var x = bounds.minX
+            var tallest: CGFloat = 0
+            for i in line {
+                let size = subviews[i].sizeThatFits(ProposedViewSize(width: w, height: nil))
+                subviews[i].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: w, height: size.height))
+                x += w + spacing
+                tallest = max(tallest, size.height)
+            }
+            y += tallest + spacing
+        }
     }
 }
