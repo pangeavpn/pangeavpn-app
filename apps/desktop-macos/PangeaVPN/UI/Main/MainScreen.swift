@@ -460,7 +460,8 @@ struct ServerPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let label = doc["heroServerLabel"], label.shown {
+            // Drawer hides the label: its card says it.
+            if let label = doc["heroServerLabel"], label.shown, look.region != .drawer {
                 CSSText(label.textContent, Fonts.bodyNS(8.48, .bold), look.p.textMuted.color, tracking: 8.48 * 0.15, uppercase: true)
                     .padding(.bottom, 7)
             }
@@ -492,6 +493,7 @@ struct ServerPanel: View {
         switch look.region {
         case .ledger: return 0
         case .chips: return 6
+        case .drawer: return 8
         default: return 7
         }
     }
@@ -596,6 +598,21 @@ struct RegionMoreButton: View {
                 .padding(.vertical, 11)
                 .padding(.horizontal, 15)
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(look.p.border.color, lineWidth: 1))
+        case .drawer:
+            // Its content centred, padding 8px 12px inside a 1px border
+            // that keeps its colour on hover (as poster's), radius 12; no
+            // icon; the count 6px further on (margin-left, physical) with
+            // an arrow after it (::after " →", there when it is empty
+            // too).
+            HStack(spacing: 10) {
+                CSSText(label, Fonts.bodyNS(12.48, .semibold), ink(hover))
+                countText(suffix: " \u{2192}")
+                    .padding(look.left, 6)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .padding(.horizontal, 13)
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(look.p.border.color, lineWidth: 1))
         default:
             // Classic: 7px 11px inside a dashed 1px border, radius 11px;
             // solid and in the accent on hover.

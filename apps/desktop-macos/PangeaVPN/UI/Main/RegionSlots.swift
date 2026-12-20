@@ -9,8 +9,12 @@ struct RegionSlots: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        let rows = slots.elements.filter { $0.has("region-row") && $0.shown }
         let multihop = slots.has("is-multihop")
+        let rows = slots.elements.filter { row in
+            guard row.has("region-row"), row.shown else { return false }
+            // Drawer shows only the current region (and the entry's slot).
+            return look.region != .drawer || row.attr("aria-current") == "true" || row.has("region-entry-slot")
+        }
         switch look.region {
         case .tiles:
             tiles(rows, multihop: multihop)
@@ -128,6 +132,10 @@ struct RegionRow: View {
             sheet(hover: hover)
         case .poster:
             poster(hover: hover)
+        case .drawer where place == .slot:
+            drawerCard()
+        case .drawer:
+            drawerRow(hover: hover)
         default:
             classic(hover: hover)
         }
@@ -464,6 +472,101 @@ struct RegionRow: View {
         }
     }
 
+    // MARK: Drawer
+
+    /// Drawer's hero card: a grid (columns auto 1fr auto, column-gap 14px,
+    /// row-gap 8px) inside a 1px border (the accent on the current
+    /// region; hover changes nothing), radius 18, padding 14px 16px (10px
+    /// 14px in multihop), on the surface under a radial accent glow from
+    /// the top-left corner. The flag (74x52, cut to a 52px circle, -11px
+    /// each side) spans both rows; the first row of the middle column is
+    /// the page's "current location" label (::before), or the Entry/Exit
+    /// tag at its end in multihop, where the label is left out; the second
+    /// the name (1.15rem, bold) over the mono sub; the load, bar over
+    /// figure, spans both rows in the last column.
+    private func drawerCard() -> some View {
+        let p = look.p
+        let border: RGBA = current ? look.accent : p.border
+        let shape = RoundedRectangle(cornerRadius: 18)
+        let label = multihop ? "" : look.regionLabels.current
+        return HStack(spacing: 14) {
+            RegionFlag(svg: flagNode, width: 74, height: 52, circle: 52)
+                .padding(.horizontal, -11)
+            VStack(alignment: .leading, spacing: 8) {
+                if let role = roleNode {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        RoleTag(node: role, font: Fonts.bodyNS(8, .bold))
+                    }
+                } else if !label.isEmpty {
+                    CSSText(label, Fonts.bodyNS(8.8, .bold), look.accent.color, tracking: 8.8 * 0.14, uppercase: true)
+                } else {
+                    // An empty first row: the row gap stays.
+                    Color.clear.frame(height: 0)
+                }
+                texts(name: Fonts.bodyNS(18.4, .bold), sub: Fonts.monoNS(10.24), subTop: 1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let load = loadNode {
+                LoadMeter(load: load, kind: .stacked)
+            } else {
+                // The load is hidden in multihop; its column, and the gap
+                // before it, are still there.
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        // The padding and the 1px border.
+        .padding(.vertical, (multihop ? 10 : 14) + 1)
+        .padding(.horizontal, (multihop ? 14 : 16) + 1)
+        .background {
+            ZStack {
+                p.bgSurface.color
+                // radial-gradient(120% 140% at 0% 0%, accent at 0.16,
+                // transparent 60%), over the surface: an ellipse 1.2x the
+                // card wide and 1.4x high about the top-left corner, faded
+                // out 60% of the way.
+                GeometryReader { g in
+                    EllipticalGradient(stops: [
+                        .init(color: look.accent.alpha(0.16).color, location: 0),
+                        .init(color: look.accent.alpha(0).color, location: 1),
+                    ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.6)
+                        .frame(width: g.size.width * 2.4, height: g.size.height * 2.8)
+                        .position(x: 0, y: 0)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(border.color, lineWidth: 1))
+    }
+
+    /// Drawer's list rows: no border, radius 10, padding 9px 10px (44px on
+    /// the right of a row with no chevron), gap 12px; the flag 30x21 cut
+    /// to a 20px circle; the name 0.86rem, 500; the sub in the body font,
+    /// muted; a dot by the load's figure. The surface on hover; the
+    /// current row the accent's glow inside a 1.5px ring (a wrap draws
+    /// them for its head), the hover fill over the glow.
+    private func drawerRow(hover: Bool) -> some View {
+        let p = look.p
+        let ringed = current && place != .head
+        let shape = RoundedRectangle(cornerRadius: 10)
+        let fill: Color = hover ? p.bgSurface.color : (ringed ? look.accentGlow.color : Color.clear)
+        return line(gap: 12, load: .dotPct(size: 11.52, gap: 6), flag: {
+            RegionFlag(svg: flagNode, width: 30, height: 21, circle: 20)
+        }, texts: {
+            texts(name: Fonts.bodyNS(13.76, .medium), sub: Fonts.bodyNS(9.92), subColor: p.textMuted, subTop: 3)
+        })
+        .padding(look.insets(9, lone ? 44 : 10, 9, 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(fill))
+        .overlay {
+            if ringed {
+                shape.strokeBorder(look.accent.color, lineWidth: 1.5)
+            }
+        }
+        .cssTransition(hover, 0.14)
+    }
+
     // MARK: Parts
 
     /// The row's load, unless the multihop hero hides it.
@@ -630,6 +733,9 @@ struct LoadMeter: View {
         /// Sheet and drawer: no bar; the figure (min-width 30px) with a
         /// 6px dot before it (::before), `gap` apart.
         case dotPct(size: CGFloat, gap: CGFloat)
+        /// Drawer's hero card: the 42x5 bar over the figure (min-width
+        /// 30px, right-aligned), 4px apart, centred.
+        case stacked
         /// Poster: the figure big (1.15rem, 800, white, tracked -0.02em)
         /// and a 38x3 bar on white at 0.2: stacked, the figure over the
         /// bar 3px apart at the end (a row's column-reverse), else the bar
@@ -695,6 +801,12 @@ struct LoadMeter: View {
                 number(Fonts.bodyNS(size))
             }
             .frame(minWidth: 30, alignment: .leading)
+        case .stacked:
+            VStack(spacing: 4) {
+                bar(width: 42, height: 5, track: p.border)
+                number(Fonts.bodyNS(11.52))
+                    .frame(minWidth: 30, alignment: .trailing)
+            }
         case .poster(let stacked):
             let figure = number(Fonts.bodyNS(18.4, .heavy), color: RGBA(1, 1, 1), tracking: 18.4 * -0.02)
                 .frame(minWidth: 30, alignment: .trailing)

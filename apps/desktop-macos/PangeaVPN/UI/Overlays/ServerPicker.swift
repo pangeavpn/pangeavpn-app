@@ -13,6 +13,7 @@ struct ServerPickerOverlay: View {
     var body: some View {
         switch look.region {
         case .sheet: sheet
+        case .drawer: drawer
         default: full
         }
     }
@@ -81,6 +82,49 @@ struct ServerPickerOverlay: View {
         .accessibilityHidden(true)
     }
 
+    /// Drawer: a 380px panel on the right (on the right under dir="rtl"
+    /// too: left: auto), 1px rule on its left, sliding in from beyond the
+    /// right edge (translateX(100%) to 0; under dir="rtl" -100%, from the
+    /// left), 300ms on cubic-bezier(0.32, 0.72, 0, 1), opaque throughout.
+    private var drawer: some View {
+        ZStack(alignment: look.rtl ? .leading : .trailing) {
+            ClickSink()
+            panel
+                .frame(width: 379)
+                .frame(maxHeight: .infinity)
+                .padding(look.left, 1)
+                .background(look.p.bgBase.color)
+                .overlay(alignment: look.rtl ? .trailing : .leading) {
+                    Rectangle().fill(look.p.border.color).frame(width: 1)
+                }
+                .background { drawerShadows }
+                .offset(x: appeared ? 0 : (look.rtl ? -380 : 380))
+                .domGroup(overlay)
+        }
+        .onAppear {
+            withAnimation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)) { appeared = true }
+        }
+    }
+
+    /// The drawer's box-shadows as their transition (300ms ease) draws
+    /// them: from none to the scrim (0 0 0 100vmax, black at 0.45) and its
+    /// own shadow (-20px 0 50px, black at 0.4). The scrim's spread grows
+    /// from the panel with its colour; the shadow is faded in.
+    private var drawerShadows: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.black.opacity(appeared ? 0.45 : 0))
+                .padding(appeared ? -640 : 0)
+            Rectangle()
+                .fill(Color.black)
+                .shadow(color: Color.black.opacity(0.4), radius: 25, x: -20, y: 0)
+                .opacity(appeared ? 1 : 0)
+        }
+        .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.3), value: appeared)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     /// The header over the scrolling list.
     private var panel: some View {
         VStack(spacing: 0) {
@@ -114,6 +158,7 @@ struct ServerPickerOverlay: View {
         case .chips: return look.insets(10, 40, 30, 40)
         case .sheet: return look.insets(8, 22, 30, 22)
         case .poster: return look.insets(12, 22, 30, 28)
+        case .drawer: return look.insets(10, 8, 24, 10)
         default: return look.insets(14, 6, 22, 18)
         }
     }
@@ -135,6 +180,7 @@ struct PickerHeader: View {
         case .chips: chips
         case .sheet: sheet
         case .poster: poster
+        case .drawer: drawer
         default: classic
         }
     }
@@ -220,6 +266,21 @@ struct PickerHeader: View {
             close(size: 36)
         }
         .padding(look.insets(22, 28, 6, 28))
+    }
+
+    /// Drawer: row-reverse packed to the end, so the close (30px, on the
+    /// elevated fill) comes first and the title (0.95rem) after it, 12px
+    /// on; padding 16px 18px over the rule.
+    private var drawer: some View {
+        HStack(spacing: 12) {
+            close(size: 30, fill: look.p.bgElevated)
+            CSSText(title, Fonts.bodyNS(15.2, .semibold), look.p.textPrimary.color)
+                .domText(titleNode)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 18)
+        .modifier(BottomRule())
     }
 
     /// .server-picker-overlay-close: an accent circle (the base rule for
@@ -309,6 +370,12 @@ struct GroupHeading: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
+        case .drawer:
+            // 10px in from the left.
+            text(Fonts.bodyNS(8.48, .bold))
+                .padding(look.left, 10)
+                .padding(.top, afterGroup ? 16 : 0)
+                .padding(.bottom, 8)
         case .sheet:
             // 500, tracked 0.06em, 14px in from the left and 6px over its
             // group; 22px under the group before it.
@@ -367,6 +434,12 @@ struct RegionGroup: View {
             }
             .background(RoundedRectangle(cornerRadius: 14).fill(look.p.bgSurface.color))
             .clipShape(RoundedRectangle(cornerRadius: 14))
+        case .drawer:
+            VStack(spacing: 1) {
+                ForEach(items, id: \.nid) { item in
+                    PickerItem(item: item)
+                }
+            }
         case .poster:
             // A grid of as many 240px-or-wider columns as fit, gap 10px.
             AutoFillGrid(minColumn: 240, spacing: 10) {
@@ -481,6 +554,7 @@ struct PickerItem: View {
         // No border, radius or fill: a cell of the group's card.
         case .sheet: stack
         case .poster: posterWrap
+        case .drawer: drawerWrap
         default: classicWrap
         }
     }
@@ -568,6 +642,24 @@ struct PickerItem: View {
         }
     }
 
+    /// Drawer: no border, radius 10; the surface on hover; the current
+    /// region's the accent's glow inside a 1.5px ring (an inset shadow,
+    /// under the head's own hover fill), hover or not.
+    private var drawerWrap: some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        let fill: Color = current ? look.accentGlow.color : (hover ? look.p.bgSurface.color : Color.clear)
+        return stack
+            .background {
+                ZStack {
+                    shape.fill(fill)
+                    if current {
+                        shape.strokeBorder(look.accent.color, lineWidth: 1.5)
+                    }
+                }
+            }
+            .clipShape(shape)
+    }
+
     @ViewBuilder
     private var posterExpand: some View {
         if let expand = head?.findClass("region-expand") {
@@ -607,6 +699,10 @@ struct RegionNodes: View {
                 .padding(look.insets(4, 14, 8, 56))
                 .modifier(TopRule(color: look.p.border))
                 .background(look.p.bgElevated.color)
+        case .drawer:
+            // No rule; padding 0 8px 6px 50px.
+            column
+                .padding(look.insets(0, 8, 6, 50))
         case .poster:
             // No rule; cards that wrap, 6px apart, sharing out each line
             // (flex: 1 1 200px), 8px under the region.
@@ -658,6 +754,7 @@ struct RegionExpand: View {
     private var width: CGFloat {
         switch look.region {
         case .ledger, .chips: return 32
+        case .drawer: return 34
         case .sheet: return 40
         default: return 42
         }
@@ -665,7 +762,7 @@ struct RegionExpand: View {
 
     private var hairline: Bool {
         switch look.region {
-        case .ledger, .chips, .sheet: return false
+        case .ledger, .chips, .sheet, .drawer: return false
         default: return true
         }
     }
@@ -722,6 +819,8 @@ struct RegionExpand: View {
                 .fill(color.color)
                 .padding(look.left, -40)
                 .clipped()
+        case .drawer:
+            RoundedRectangle(cornerRadius: 10).fill(color.color)
         default:
             color.color
         }
@@ -794,6 +893,7 @@ struct RegionNodeRow: View {
     private var loadKind: LoadMeter.Kind {
         switch look.region {
         case .sheet: return .dotPct(size: 11.84, gap: 5)
+        case .drawer: return .dotPct(size: 11.52, gap: 6)
         default: return .classic
         }
     }
