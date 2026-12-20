@@ -491,6 +491,7 @@ struct ServerPanel: View {
     private var actionsGap: CGFloat {
         switch look.region {
         case .ledger: return 0
+        case .chips: return 6
         default: return 7
         }
     }
@@ -527,7 +528,7 @@ struct ServerActions: View {
 /// region style draws it: the icon in a 25px cell where the style keeps
 /// it, the label, and the count of regions left out (which keeps its own
 /// colour when the label takes the accent on hover). It takes the row's
-/// free width (flex: 1).
+/// free width (flex: 1), but in chips (flex: none).
 struct RegionMoreButton: View {
     let node: UiNode
     let doc: UiDocument
@@ -539,7 +540,7 @@ struct RegionMoreButton: View {
                 .opacity(node.disabled ? 0.5 : 1)
                 .cssTransition(hover, 0.14)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: look.region == .chips ? nil : CGFloat.infinity)
     }
 
     private var label: String { doc["serverPickerLabel"]?.textContent ?? "" }
@@ -563,6 +564,18 @@ struct RegionMoreButton: View {
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(look.p.border.color).frame(height: 1)
                 }
+        case .chips:
+            // A pill as wide as its words, padding 7px 14px inside a solid
+            // 1px border (the accent on hover); no icon, and the count
+            // straight after the label, the gap still there when it is
+            // empty, "· " before it when not.
+            HStack(spacing: 10) {
+                CSSText(label, Fonts.bodyNS(12.48, .semibold), ink(hover))
+                CSSText(count.isEmpty ? "" : "\u{00B7} " + count, Fonts.monoNS(10.56), look.p.textSecondary.color)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 15)
+            .overlay(Capsule().strokeBorder((hover ? look.accent : look.p.border).color, lineWidth: 1))
         default:
             // Classic: 7px 11px inside a dashed 1px border, radius 11px;
             // solid and in the accent on hover.
