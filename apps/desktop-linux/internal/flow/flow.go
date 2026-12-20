@@ -12,8 +12,10 @@
 package flow
 
 import (
+	"encoding/json"
 	"html"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -260,6 +262,8 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 	if clickable {
 		it.Kind = Button
 	}
+	before, hasBefore := pseudoItem(n, "before", inh)
+	after, hasAfter := pseudoItem(n, "after", inh)
 	if l.Display != Flex && l.Display != Grid && isTextBlock(n) {
 		if !clickable {
 			it.Kind = Text
@@ -271,6 +275,9 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 			if t := strings.TrimRight(n.TextContent(), "\n"); t != "" {
 				it.Runs = []Run{{Text: t}}
 			}
+		}
+		if hasBefore || hasAfter {
+			return inlinePseudo(it, before, hasBefore, after, hasAfter), true
 		}
 		if it.Kind == Text && len(it.Runs) == 0 && l.HideEmpty {
 			return it, false
@@ -295,7 +302,115 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 			it.Children = append(it.Children, ci)
 		}
 	}
+	if hasBefore {
+		it.Children = append([]Item{before}, it.Children...)
+	}
+	if hasAfter {
+		it.Children = append(it.Children, after)
+	}
+	arrange(&it)
 	return it, true
+}
+
+// arrange applies order and flex-direction: row-reverse to the children.
+func arrange(it *Item) {
+	sort.SliceStable(it.Children, func(i, j int) bool { return it.Children[i].Layout.Order < it.Children[j].Layout.Order })
+	if !it.Layout.Reverse {
+		return
+	}
+	slices.Reverse(it.Children)
+	// The items now run the other way: the main start is the far end.
+	switch it.Layout.Justify {
+	case Stretch, Start:
+		it.Layout.Justify = End
+	case End:
+		it.Layout.Justify = Start
+	}
+}
+
+// PseudoNID is the nid the plan gives an element's ::before (k 1),
+// ::after (2) or the text beside them (3): negative, as no element's is,
+// and apart from a loose text's (-its nid).
+func PseudoNID(nid int64, k int) int64 { return -(1 << 52) - nid*4 - int64(k) }
+
+// pseudoItem plans n's ::before or ::after: its content as a text, or an
+// empty box (content: "") the stylesheet draws. The item carries the
+// class pseudo-before (or -after) and, after the element's first class,
+// x-before, so the stylesheet can name it (.region-row-before).
+func pseudoItem(n *uitree.Node, which string, inh inherited) (Item, bool) {
+	l := PseudoOf(n, which)
+	if !l.Content.Set || l.Content.None || l.Hidden {
+		return Item{}, false
+	}
+	text := l.Content.Text
+	if l.Content.Var != "" {
+		text = cssString(customProperty(n, l.Content.Var))
+	}
+	if l.TextAlign == 0 {
+		l.TextAlign = inh.textAlign
+	}
+	l.Upper = l.Upper || inh.upper
+	k := 1
+	if which == "after" {
+		k = 2
+	}
+	it := Item{NID: PseudoNID(n.NID, k), Tag: "::" + which, Kind: Box, Classes: []string{"pseudo-" + which}, Layout: l}
+	if len(n.Classes) > 0 {
+		it.Classes = append(it.Classes, n.Classes[0]+"-"+which)
+	}
+	if text != "" {
+		it.Kind = Text
+		it.Runs = []Run{{Text: text}}
+	}
+	return it, true
+}
+
+// inlinePseudo is a line of text with generated content before or after
+// it: a row of the pieces on one baseline, the element's text between
+// them with the element's text layout.
+func inlinePseudo(it Item, before Item, hasBefore bool, after Item, hasAfter bool) Item {
+	l := it.Layout
+	text := Item{NID: PseudoNID(it.NID, 3), Tag: "#text", Kind: Text, Runs: it.Runs,
+		Layout: Layout{TextAlign: l.TextAlign, Upper: l.Upper, NoWrap: l.NoWrap, Ellipsis: l.Ellipsis, Pre: l.Pre, StrongWeight: l.StrongWeight}}
+	it.Runs = nil
+	if it.Kind == Text {
+		it.Kind = Box
+	}
+	it.Layout.Display, it.Layout.Row, it.Layout.Column = Flex, true, false
+	if it.Layout.Align == 0 {
+		it.Layout.Align = Baseline
+	}
+	if hasBefore {
+		it.Children = append(it.Children, before)
+	}
+	if len(text.Runs) > 0 {
+		it.Children = append(it.Children, text)
+	}
+	if hasAfter {
+		it.Children = append(it.Children, after)
+	}
+	return it
+}
+
+// customProperty is var(name) as n inherits it: the nearest inline value
+// up the tree (index.ts sets them on <html>).
+func customProperty(n *uitree.Node, name string) string {
+	for x := n; x != nil; x = x.Parent() {
+		if v := x.CSS(name); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// cssString reads a CSS string value as index.ts writes one: JSON-quoted.
+func cssString(v string) string {
+	v = strings.TrimSpace(v)
+	var s string
+	if strings.HasPrefix(v, `"`) && json.Unmarshal([]byte(v), &s) == nil {
+		return s
+	}
+	return strings.Trim(v, `"'`)
 }
 
 // isTextBlock reports an element whose content is all inline: text and

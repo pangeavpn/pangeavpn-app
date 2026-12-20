@@ -6,16 +6,22 @@ import (
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"github.com/pangeavpn/pangeavpn-desktop/apps/desktop-linux/internal/flow"
 )
 
-// wrapLayout lays children out as display: flex; flex-wrap: wrap does:
-// each at its natural width, left to right, onto a new line when the next
-// would overflow, lines gap apart and their items stretched to the line's
-// height. GTK's FlowBox lines its children up in columns, which moved the
-// multihop chips off their places.
+// wrapLayout lays children out as display: flex; flex-wrap: wrap does
+// (flow.WrapPlan): each at its natural width, left to right, onto a new
+// line when the next would overflow, lines gap apart, placed by
+// justify-content, and their items stretched to the line's height. An
+// item with flex-basis: 100% takes a line of its own. GTK's FlowBox lines
+// its children up in columns, which moved the multihop chips off their
+// places.
 type wrapLayout struct {
 	gtk.LayoutManager
-	colGap, rowGap int
+	plan flow.WrapPlan
+	// full are the children with flex-basis: 100%, by widget.
+	full map[uintptr]bool
 }
 
 var wrapLayoutType = coreglib.RegisterSubclass[*wrapLayout](
@@ -28,13 +34,15 @@ var wrapLayoutType = coreglib.RegisterSubclass[*wrapLayout](
 	}),
 )
 
-// newWrapBox is a box whose children wrap as flex-wrap: wrap.
-func newWrapBox(colGap, rowGap int) *gtk.Box {
+// newWrapBox is a box whose children wrap as flex-wrap: wrap, each line
+// placed by justify (justify-content).
+func newWrapBox(colGap, rowGap int, justify flow.Align) (*gtk.Box, *wrapLayout) {
 	b := gtk.NewBox(gtk.OrientationHorizontal, 0)
 	lm := wrapLayoutType.New()
-	lm.colGap, lm.rowGap = colGap, rowGap
+	lm.plan = flow.WrapPlan{Gap: colGap, RowGap: rowGap, Justify: justify}
+	lm.full = map[uintptr]bool{}
 	b.SetLayoutManager(lm)
-	return b
+	return b, lm
 }
 
 // wrapItem is one child placed on a line.
@@ -46,26 +54,21 @@ type wrapItem struct {
 // lines places the children for a width (<0: one line) and returns them
 // with each line's height.
 func (l *wrapLayout) lines(w gtk.Widgetter, width int) ([]wrapItem, []int) {
+	parts := inlineParts(w)
+	in := make([]flow.WrapItem, len(parts))
+	for i, p := range parts {
+		_, nat, _, _ := p.Measure(gtk.OrientationHorizontal, -1)
+		in[i] = flow.WrapItem{Width: nat, FullLine: l.full[coreglib.InternObject(p).Native()]}
+	}
 	var items []wrapItem
 	var heights []int
-	x, line := 0, 0
-	for _, p := range inlineParts(w) {
-		_, nat, _, _ := p.Measure(gtk.OrientationHorizontal, -1)
-		if width >= 0 {
-			nat = min(nat, width)
-		}
-		if x > 0 && width >= 0 && x+l.colGap+nat > width {
-			x, line = 0, line+1
-		} else if x > 0 {
-			x += l.colGap
-		}
-		_, h, _, _ := p.Measure(gtk.OrientationVertical, nat)
-		if line == len(heights) {
+	for i, s := range l.plan.Lines(width, in) {
+		_, h, _, _ := parts[i].Measure(gtk.OrientationVertical, s.W)
+		for len(heights) <= s.Line {
 			heights = append(heights, 0)
 		}
-		heights[line] = max(heights[line], h)
-		items = append(items, wrapItem{w: p, x: x, line: line, width: nat})
-		x += nat
+		heights[s.Line] = max(heights[s.Line], h)
+		items = append(items, wrapItem{w: parts[i], x: s.X, line: s.Line, width: s.W})
 	}
 	return items, heights
 }
@@ -78,7 +81,7 @@ func (l *wrapLayout) measure(w gtk.Widgetter, o gtk.Orientation, forSize int) (m
 			lo, hi, _, _ := p.Measure(o, -1)
 			minimum = max(minimum, lo)
 			if i > 0 {
-				natural += l.colGap
+				natural += l.plan.Gap
 			}
 			natural += hi
 		}
@@ -87,7 +90,7 @@ func (l *wrapLayout) measure(w gtk.Widgetter, o gtk.Orientation, forSize int) (m
 	_, heights := l.lines(w, forSize)
 	for i, h := range heights {
 		if i > 0 {
-			natural += l.rowGap
+			natural += l.plan.RowGap
 		}
 		natural += h
 	}
@@ -98,7 +101,7 @@ func (l *wrapLayout) allocate(w gtk.Widgetter, width, height, baseline int) {
 	items, heights := l.lines(w, width)
 	tops := make([]int, len(heights))
 	for i := 1; i < len(heights); i++ {
-		tops[i] = tops[i-1] + heights[i-1] + l.rowGap
+		tops[i] = tops[i-1] + heights[i-1] + l.plan.RowGap
 	}
 	rtl := gtk.BaseWidget(w).Direction() == gtk.TextDirRTL
 	for _, it := range items {

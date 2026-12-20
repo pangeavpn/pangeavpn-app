@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"html"
 	"image/png"
+	"math"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/cairo"
@@ -151,10 +152,15 @@ type flag struct {
 	markup string
 	ic     *svgdraw.Icon
 	radius float64
+	// circle is clip-path: circle(r) at the centre, in place of the
+	// rounded box; ring the hairline ring (box-shadow), which a circle
+	// drops.
+	circle float64
+	ring   bool
 }
 
 func newFlag(w, h int, radius float64) *flag {
-	f := &flag{DrawingArea: gtk.NewDrawingArea(), radius: radius}
+	f := &flag{DrawingArea: gtk.NewDrawingArea(), radius: radius, ring: true}
 	f.SetContentWidth(w)
 	f.SetContentHeight(h)
 	f.SetHAlign(gtk.AlignStart)
@@ -168,7 +174,11 @@ func newFlag(w, h int, radius float64) *flag {
 		}
 		cr.Save()
 		c.NewPath()
-		svgdraw.Trace(c, svgdraw.RoundRect(0, 0, fw, fh, f.radius, f.radius))
+		if f.circle > 0 {
+			cr.Arc(fw/2, fh/2, f.circle, 0, 2*math.Pi)
+		} else {
+			svgdraw.Trace(c, svgdraw.RoundRect(0, 0, fw, fh, f.radius, f.radius))
+		}
 		cr.Clip()
 		// A flag's viewBox fills the box (preserveAspectRatio="none").
 		vb := f.ic.ViewBox
@@ -177,6 +187,9 @@ func newFlag(w, h int, radius float64) *flag {
 			f.ic.Draw(c, 0, 0, vb[2], vb[3], svgdraw.Colors{Current: [4]float64{0, 0, 0, 1}, Var: cssVar})
 		}
 		cr.Restore()
+		if !f.ring {
+			return
+		}
 		ring := token("flag_ring")
 		c.NewPath()
 		svgdraw.Trace(c, svgdraw.RoundRect(0.5, 0.5, fw-1, fh-1, f.radius-0.5, f.radius-0.5))

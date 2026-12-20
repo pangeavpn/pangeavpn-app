@@ -112,7 +112,69 @@ type Layout struct {
 	// user-agent's display: none loses to an author rule), so a hidden
 	// element still lays out, empty: a box this tall, its margins.
 	HiddenHeight int
+
+	// Content is a pseudo-element's content: a rule whose selector ends in
+	// ::before or ::after and sets it makes the box.
+	Content Content
+	// Order is a flex item's order: children are laid out by it, then
+	// as written.
+	Order int
+	// Reverse is flex-direction: row-reverse.
+	Reverse bool
+	// NoGrow is flex: none over an earlier rule's flex: 1;
+	// NoMarginAuto is a margin-inline-start that is no longer auto.
+	NoGrow, NoMarginAuto bool
+	// Tracks is a CSS grid's grid-template-columns: "auto 1fr auto", px
+	// widths, or "fill 240" for repeat(auto-fill, minmax(240px, 1fr)).
+	// Rows are auto, as many as the items need (grid.go).
+	Tracks string
+	// GridCol and GridRow place a grid item: "2", "1 / 3", "1 / -1"
+	// (empty: auto-placed).
+	GridCol, GridRow string
+	// FullLine is flex-basis: 100% in a wrapping row: the item takes a
+	// line of its own (as wide as MaxWidth allows).
+	FullLine bool
+	// MidX centres a positioned child along its parent (left: 50% and a
+	// negative margin of half its width).
+	MidX bool
+	// Behind is z-index: -1: a positioned child drawn under its parent's
+	// content (and its background, which the parent's own box draws).
+	Behind bool
+	// FracX and FracW place a positioned child by its parent's width:
+	// left: FracX, width: FracW (fractions, so 130% is 1.3), its height
+	// the width over Aspect (aspect-ratio), centred across with MidY.
+	FracX, FracW, Aspect float64
+	// ClipCircle is clip-path: circle(r) on a hand-drawn widget (a flag):
+	// the circle of that radius at its centre. NoRing drops the flag's
+	// hairline ring (box-shadow: none).
+	ClipCircle float64
+	NoRing     bool
+	// Bleed is a hand-drawn widget's negative margin, margin: -V -H as
+	// {V, H}: it takes that much less room than it draws.
+	Bleed [2]int
 }
+
+// Content is CSS content: a string, a custom property of <html> holding
+// one (var(--x), as index.ts writes them, quoted), or none. Zero is unset.
+type Content struct {
+	Set  bool
+	Text string
+	Var  string
+	None bool
+}
+
+// Str is content: "s".
+func Str(s string) Content { return Content{Set: true, Text: s} }
+
+// Var is content: var(--name).
+func Var(name string) Content { return Content{Set: true, Var: name} }
+
+// NoContent is content: none.
+var NoContent = Content{Set: true, None: true}
+
+// Zero is an explicit 0 for a size or gap, which overrides an earlier
+// rule's value where a plain 0 would leave it (0 is unset).
+const Zero = -1
 
 // Insets reads Inset: each side and whether it is set.
 func (l Layout) Insets() (v [4]int, set [4]bool) {
@@ -130,10 +192,10 @@ func (l Layout) Insets() (v [4]int, set [4]bool) {
 }
 
 func (l Layout) sig() string {
-	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v%v%d",
+	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v%v%d|%s",
 		l.Display, l.Row, l.Column, l.Cols, l.Align, l.Justify, l.Wrap, l.Grow, l.AlignSelf != 0, l.MarginStartAuto,
 		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize, l.NoPointer,
-		l.InlineLine, l.HiddenHeight)
+		l.InlineLine, l.HiddenHeight, l.Tracks) + fmt.Sprintf("|%v|%v|%v|%v", l.Radius, l.ClipCircle, l.NoRing, l.Bleed)
 }
 
 // IsRow reports children laid side by side.
@@ -212,6 +274,56 @@ func (l *Layout) merge(o Layout) {
 	if o.Inset != "" {
 		l.Inset = o.Inset
 	}
+	if o.Content.Set {
+		l.Content = o.Content
+	}
+	if o.Order != 0 {
+		l.Order = o.Order
+	}
+	l.Reverse = l.Reverse || o.Reverse
+	if o.NoGrow {
+		l.Grow = false
+	}
+	if o.NoMarginAuto {
+		l.MarginStartAuto = false
+	}
+	if o.Tracks != "" {
+		l.Tracks = o.Tracks
+	}
+	if o.GridCol != "" {
+		l.GridCol = o.GridCol
+	}
+	if o.GridRow != "" {
+		l.GridRow = o.GridRow
+	}
+	l.FullLine = l.FullLine || o.FullLine
+	l.MidX = l.MidX || o.MidX
+	l.Behind = l.Behind || o.Behind
+	if o.FracW != 0 {
+		l.FracX, l.FracW = o.FracX, o.FracW
+	}
+	if o.Aspect != 0 {
+		l.Aspect = o.Aspect
+	}
+	if o.ClipCircle != 0 {
+		l.ClipCircle = o.ClipCircle
+	}
+	l.NoRing = l.NoRing || o.NoRing
+	if o.Bleed != [2]int{} {
+		l.Bleed = o.Bleed
+	}
+}
+
+// zeroes turns the explicit zeros (Zero) a cascade left into 0.
+func (l *Layout) zeroes() {
+	for _, p := range []*int{&l.Gap, &l.RowGap, &l.Width, &l.MinWidth, &l.MaxWidth, &l.Height, &l.MinHeight, &l.MaxHeight, &l.Bleed[0], &l.Bleed[1]} {
+		if *p == Zero {
+			*p = 0
+		}
+	}
+	if l.Radius == Zero {
+		l.Radius = 0
+	}
 }
 
 // Rule is a selector and the layout it gives.
@@ -221,7 +333,9 @@ type Rule struct {
 	sel selector
 }
 
-var rules []Rule
+// rules are the elements' rules; pseudoRules the ::before and ::after
+// ones, kept apart so an element is not matched against them thrice.
+var rules, pseudoRules []Rule
 
 // Register adds rules; later rules win over earlier ones of the same or
 // lower specificity, as in CSS. The screens' rule files call it from init.
@@ -232,13 +346,31 @@ func Register(rs ...Rule) {
 			panic(fmt.Sprintf("flow: rule %q: %v", r.Sel, err))
 		}
 		r.sel = s
-		rules = append(rules, r)
+		if s.pseudo != "" {
+			pseudoRules = append(pseudoRules, r)
+		} else {
+			rules = append(rules, r)
+		}
 	}
 }
 
 // LayoutOf is the cascade of every rule that matches n, by specificity
 // then order, over the tag's default.
 func LayoutOf(n *uitree.Node) Layout {
+	l := cascade(n, "", tagDefault(n))
+	l.zeroes()
+	return l
+}
+
+// PseudoOf is the cascade for n's ::before ("before") or ::after
+// ("after"): an inline box unless a rule says otherwise.
+func PseudoOf(n *uitree.Node, which string) Layout {
+	l := cascade(n, which, Layout{})
+	l.zeroes()
+	return l
+}
+
+func tagDefault(n *uitree.Node) Layout {
 	var l Layout
 	switch n.Tag {
 	case "div", "section", "nav", "aside", "header", "footer", "main", "ul", "ol", "li", "p", "h1", "h2", "h3", "h4", "form", "label", "fieldset", "dl", "dt", "dd":
@@ -254,9 +386,18 @@ func LayoutOf(n *uitree.Node) Layout {
 			l.Display = Block
 		}
 	}
+	return l
+}
+
+// cascade lays the rules for n (or its pseudo-element) over l.
+func cascade(n *uitree.Node, pseudo string, l Layout) Layout {
+	rules := rules
+	if pseudo != "" {
+		rules = pseudoRules
+	}
 	best := make([]int, 0, 4)
 	for i := range rules {
-		if rules[i].sel.match(n) {
+		if rules[i].sel.pseudo == pseudo && rules[i].sel.match(n) {
 			best = append(best, i)
 		}
 	}
@@ -270,154 +411,4 @@ func LayoutOf(n *uitree.Node) Layout {
 		l.merge(rules[i].L)
 	}
 	return l
-}
-
-// selector is a compound selector (tag, #id, .classes) with optional
-// ancestors: ".a .b", ".a > .b".
-type selector struct {
-	parts []compound // last is the subject
-	child []bool     // child[i]: parts[i] is the direct parent of parts[i+1]
-	spec  int
-}
-
-type compound struct {
-	tag     string
-	id      string
-	classes []string
-	not     []string // :not(.x)
-}
-
-func parseSelector(s string) (selector, error) {
-	var sel selector
-	fields := strings.Fields(s)
-	direct := false
-	for _, f := range fields {
-		if f == ">" {
-			direct = true
-			continue
-		}
-		c, err := parseCompound(f)
-		if err != nil {
-			return sel, err
-		}
-		if len(sel.parts) > 0 {
-			sel.child = append(sel.child, direct)
-		}
-		direct = false
-		sel.parts = append(sel.parts, c)
-		if c.id != "" {
-			sel.spec += 100
-		}
-		sel.spec += 10 * (len(c.classes) + len(c.not))
-		if c.tag != "" {
-			sel.spec++
-		}
-	}
-	if len(sel.parts) == 0 {
-		return sel, fmt.Errorf("empty selector")
-	}
-	return sel, nil
-}
-
-func parseCompound(s string) (compound, error) {
-	var c compound
-	for s != "" {
-		// :disabled and :not(:disabled) are the one pseudo-class a rule
-		// needs: the element's disabled state, kept as a reserved class.
-		if rest, ok := strings.CutPrefix(s, ":not(:disabled)"); ok {
-			c.not = append(c.not, disabledState)
-			s = rest
-			continue
-		}
-		if rest, ok := strings.CutPrefix(s, ":disabled"); ok {
-			c.classes = append(c.classes, disabledState)
-			s = rest
-			continue
-		}
-		if rest, ok := strings.CutPrefix(s, ":not(."); ok {
-			end := strings.IndexByte(rest, ')')
-			if end < 0 {
-				return c, fmt.Errorf("unclosed :not")
-			}
-			c.not = append(c.not, rest[:end])
-			s = rest[end+1:]
-			continue
-		}
-		i := 1
-		for i < len(s) && s[i] != '.' && s[i] != '#' && s[i] != ':' {
-			i++
-		}
-		tok := s[:i]
-		switch tok[0] {
-		case '.':
-			c.classes = append(c.classes, tok[1:])
-		case '#':
-			c.id = tok[1:]
-		case ':':
-			return c, fmt.Errorf("unsupported %q", tok)
-		default:
-			c.tag = tok
-		}
-		s = s[i:]
-	}
-	return c, nil
-}
-
-// disabledState stands for :disabled among a compound's classes.
-const disabledState = ":disabled"
-
-// has is n.Has, with :disabled for the element's disabled state.
-func has(n *uitree.Node, cl string) bool {
-	if cl == disabledState {
-		return n.Disabled
-	}
-	return n.Has(cl)
-}
-
-func (c compound) match(n *uitree.Node) bool {
-	if n == nil || n.IsText() {
-		return false
-	}
-	if c.tag != "" && c.tag != "*" && n.Tag != c.tag {
-		return false
-	}
-	if c.id != "" && n.ID != c.id {
-		return false
-	}
-	for _, cl := range c.classes {
-		if !has(n, cl) {
-			return false
-		}
-	}
-	for _, cl := range c.not {
-		if has(n, cl) {
-			return false
-		}
-	}
-	return true
-}
-
-func (s selector) match(n *uitree.Node) bool {
-	last := len(s.parts) - 1
-	if !s.parts[last].match(n) {
-		return false
-	}
-	x := n.Parent()
-	for i := last - 1; i >= 0; i-- {
-		if s.child[i] {
-			if !s.parts[i].match(x) {
-				return false
-			}
-			x = x.Parent()
-			continue
-		}
-		for x != nil && !s.parts[i].match(x) {
-			x = x.Parent()
-		}
-		if x == nil {
-			return false
-		}
-		x = x.Parent()
-	}
-	return true
 }

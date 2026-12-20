@@ -71,8 +71,16 @@ type flowWidget struct {
 	spin  *spinner
 	fill  *gtk.Box // a "bar" special's fill
 
-	in      container    // where outer is packed, nil when not
-	over    *gtk.Overlay // holds the box and the positioned children
+	in   container    // where outer is packed, nil when not
+	over *gtk.Overlay // holds the box and the positioned children
+	// btnOver: over is a button's child, so its positioned children are
+	// placed from the button's border box (positioned). pos are the
+	// positioned children's layouts, by widget.
+	btnOver bool
+	pos     map[uintptr]flow.Layout
+	// gridLM and wrapLM lay out a CSS grid (Tracks) and a wrapping row.
+	gridLM  *gridLayout
+	wrapLM  *wrapLayout
 	kids    []int64
 	id      string
 	classes []string
@@ -174,32 +182,116 @@ func (f *flowView) newLabel(it flow.Item) *gtk.Label {
 	return l
 }
 
-func (f *flowView) newBox(l flow.Layout) (gtk.Widgetter, container, *gtk.Grid) {
+// newBox makes the box w's children go in (w.inner, and w.grid, w.gridLM
+// or w.wrapLM when it lays them out so) and returns it.
+func (f *flowView) newBox(w *flowWidget, l flow.Layout) gtk.Widgetter {
+	rg := l.RowGap
+	if rg == 0 {
+		rg = l.Gap
+	}
+	if l.Display == flow.Grid && l.Tracks != "" {
+		b, lm := newGridBox(flow.GridPlan{Tracks: l.Tracks, ColGap: l.Gap, RowGap: rg, Align: l.Align})
+		w.inner, w.gridLM = b, lm
+		return b
+	}
 	if l.Display == flow.Grid && l.Cols > 0 {
 		g := gtk.NewGrid()
 		g.SetColumnHomogeneous(true)
 		g.SetColumnSpacing(uint(l.Gap))
-		rg := l.RowGap
-		if rg == 0 {
-			rg = l.Gap
-		}
 		g.SetRowSpacing(uint(rg))
-		return g, g, g
+		w.inner, w.grid = g, g
+		return g
 	}
 	if l.Wrap {
-		rg := l.RowGap
-		if rg == 0 {
-			rg = l.Gap
-		}
-		b := newWrapBox(l.Gap, rg)
-		return b, b, nil
+		b, lm := newWrapBox(l.Gap, rg, l.Justify)
+		w.inner, w.wrapLM = b, lm
+		return b
 	}
 	if l.InlineLine {
 		b := newInlineLine()
-		return b, b, nil
+		w.inner = b
+		return b
 	}
 	b := box(!l.IsRow(), l.Gap)
-	return b, b, nil
+	w.inner = b
+	return b
+}
+
+// wirePositioned has w.over place its positioned children: inside a
+// button, from the button's border box (the overlay is the button's
+// content box); in a box, those placed by the box's width (FracW). The
+// rest the overlay places by their alignment and margins (placeChild).
+func (f *flowView) wirePositioned(w *flowWidget) {
+	w.pos = map[uintptr]flow.Layout{}
+	w.over.ConnectGetChildPosition(func(child gtk.Widgetter) (*gdk.Rectangle, bool) {
+		l, ok := w.pos[coreglib.InternObject(child).Native()]
+		if !ok || !w.btnOver && l.FracW == 0 {
+			// GTK's handler places it; the rectangle is copied out all the
+			// same, so it must be one.
+			r := gdk.NewRectangle(0, 0, 0, 0)
+			return &r, false
+		}
+		r := w.positioned(gtk.BaseWidget(child), l)
+		return &r, true
+	})
+}
+
+// positioned is where a position: absolute child goes in w.over: at its
+// insets from the containing box (top,end,bottom,start), centred by MidX
+// and MidY, or at FracX and FracW of the box's width and as tall as that
+// over Aspect; mirrored in RTL.
+func (w *flowWidget) positioned(c *gtk.Widget, l flow.Layout) gdk.Rectangle {
+	W, H := w.over.Width(), w.over.Height()
+	ox, oy := 0, 0
+	if w.btnOver {
+		// The overlay is the button's content box; insets are from its
+		// border box, which takes the padding and border too.
+		sc := w.btn.StyleContext()
+		p, b := sc.Padding(), sc.Border()
+		ox, oy = int(p.Left()+b.Left()), int(p.Top()+b.Top())
+		W += ox + int(p.Right()+b.Right())
+		H += oy + int(p.Bottom()+b.Bottom())
+	}
+	v, set := l.Insets()
+	_, nw, _, _ := c.Measure(gtk.OrientationHorizontal, -1)
+	cw := nw
+	switch {
+	case l.FracW > 0:
+		cw = int(math.Round(float64(W) * l.FracW))
+	case set[1] && set[3]:
+		cw = W - v[1] - v[3]
+	}
+	x := 0
+	switch {
+	case l.FracW > 0:
+		x = int(math.Round(float64(W) * l.FracX))
+	case l.MidX:
+		x = (W - cw) / 2
+	case set[3]:
+		x = v[3]
+	case set[1]:
+		x = W - v[1] - cw
+	}
+	_, ch, _, _ := c.Measure(gtk.OrientationVertical, max(cw, 0))
+	switch {
+	case l.Aspect > 0:
+		ch = int(math.Round(float64(cw) / l.Aspect))
+	case set[0] && set[2]:
+		ch = H - v[0] - v[2]
+	}
+	y := 0
+	switch {
+	case l.MidY:
+		y = (H - ch) / 2
+	case set[0]:
+		y = v[0]
+	case set[2]:
+		y = H - v[2] - ch
+	}
+	if w.over.Direction() == gtk.TextDirRTL {
+		x = W - x - cw
+	}
+	return gdk.NewRectangle(x-ox, y-oy, max(cw, 0), max(ch, 0))
 }
 
 // overlayContainer removes a positioned child from its overlay.
@@ -225,9 +317,18 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 		hover.ConnectEnter(func(float64, float64) { f.s.sess.PointerEnter(f.s.sess.Document().ByNID(nid)) })
 		w.btn.AddController(hover)
 		if len(it.Children) > 0 || it.Runs == nil {
-			c, inner, grid := f.newBox(it.Layout)
-			w.inner, w.grid = inner, grid
-			w.btn.SetChild(c)
+			c := f.newBox(w, it.Layout)
+			if strings.HasSuffix(w.sig, "|abs") {
+				// Positioned children (a poster row's flag behind its text)
+				// sit over the button's content, in an overlay.
+				w.over = gtk.NewOverlay()
+				w.over.SetChild(c)
+				w.btnOver = true
+				f.wirePositioned(w)
+				w.btn.SetChild(w.over)
+			} else {
+				w.btn.SetChild(c)
+			}
 		} else {
 			w.lbl = f.newLabel(it)
 			w.lbl.SetYAlign(0.5)
@@ -280,14 +381,14 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 	case flow.Special:
 		main = f.buildSpecial(w, it)
 	default:
-		c, inner, grid := f.newBox(it.Layout)
-		w.inner, w.grid = inner, grid
+		c := f.newBox(w, it.Layout)
 		main = c
 		if strings.HasSuffix(w.sig, "|abs") {
 			// position: absolute children sit over the box, in an overlay
 			// the size of the box's border box.
 			w.over = gtk.NewOverlay()
 			w.over.SetChild(c)
+			f.wirePositioned(w)
 		}
 		if it.Tag == "label" || it.Has("clickable") {
 			// <label> forwards its click to its control in the presenter.
@@ -299,8 +400,16 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 	}
 	w.main = gtk.BaseWidget(main)
 	w.outer = main
-	if w.over != nil {
+	if w.over != nil && !w.btnOver {
 		w.outer = w.over
+	}
+	if w.flag != nil && (it.Layout.Bleed != [2]int{}) {
+		// margin: -V -H: the flag draws past the room it takes.
+		w.outer = newBleed(w.flag, it.Layout.Bleed[0], it.Layout.Bleed[1])
+	}
+	if it.Has("pseudo-before") || it.Has("pseudo-after") {
+		// A pseudo-element's press is its element's.
+		gtk.BaseWidget(w.outer).SetCanTarget(false)
 	}
 	l := it.Layout
 	if l.Width > 0 || l.MinWidth > 0 || l.Height > 0 || l.MinHeight > 0 {
@@ -490,11 +599,42 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 	flowIndex := 0
 	outs := make([]gtk.Widgetter, len(it.Children))
 	nids := make([]int64, len(it.Children))
+	relaid := false
 	for i, c := range it.Children {
 		outs[i] = f.render(c)
 		nids[i] = c.NID
 		cw := f.nodes[c.NID]
-		f.placeChild(gtk.BaseWidget(outs[i]), c, pl, row, flowIndex, inFlow)
+		key := coreglib.InternObject(outs[i]).Native()
+		switch {
+		case w.gridLM != nil:
+			if old, ok := w.gridLM.items[key]; !ok || old.GridCol != c.Layout.GridCol || old.GridRow != c.Layout.GridRow || old.AlignSelf != c.Layout.AlignSelf {
+				relaid = true
+			}
+			w.gridLM.items[key] = c.Layout
+		case w.wrapLM != nil:
+			if w.wrapLM.full[key] != c.Layout.FullLine {
+				relaid = true
+			}
+			w.wrapLM.full[key] = c.Layout.FullLine
+		}
+		if c.Layout.Abs && w.over != nil {
+			if old, ok := w.pos[key]; !ok || old.Inset != c.Layout.Inset || old.MidX != c.Layout.MidX || old.MidY != c.Layout.MidY || old.FracX != c.Layout.FracX || old.FracW != c.Layout.FracW || old.Aspect != c.Layout.Aspect {
+				relaid = true
+			}
+			w.pos[key] = c.Layout
+		}
+		if c.Layout.Abs && w.over != nil && (w.btnOver || c.Layout.FracW > 0) {
+			// Placed by positioned: its rectangle is its box.
+			cb := gtk.BaseWidget(outs[i])
+			cb.SetHAlign(gtk.AlignFill)
+			cb.SetVAlign(gtk.AlignFill)
+			cb.SetMarginTop(0)
+			cb.SetMarginEnd(0)
+			cb.SetMarginBottom(0)
+			cb.SetMarginStart(0)
+		} else {
+			f.placeChild(gtk.BaseWidget(outs[i]), c, pl, row, flowIndex, inFlow)
+		}
 		if !c.Layout.Abs {
 			flowIndex++
 		}
@@ -545,6 +685,12 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			w.sw.SetPolicy(hp, vp)
 		}
 	}
+	if relaid {
+		gtk.BaseWidget(w.inner).QueueResize()
+		if w.over != nil {
+			w.over.QueueAllocate()
+		}
+	}
 	if slices.Equal(nids, w.kids) {
 		return
 	}
@@ -570,6 +716,17 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			w.inner.(interface{ Append(gtk.Widgetter) }).Append(outs[i])
 		}
 		cw.in = w.inner
+	}
+	if w.over != nil {
+		// z-index: -1: drawn first, under the content (the overlay draws
+		// its children in order, its own child among them).
+		var prev gtk.Widgetter
+		for i, c := range it.Children {
+			if c.Layout.Abs && c.Layout.Behind {
+				gtk.BaseWidget(outs[i]).InsertAfter(w.over, prev)
+				prev = outs[i]
+			}
+		}
 	}
 	w.kids = nids
 }
@@ -655,6 +812,15 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 		if it.Layout.MidY {
 			c.SetVAlign(gtk.AlignCenter)
 		}
+		if it.Layout.MidX {
+			c.SetHAlign(gtk.AlignCenter)
+		}
+		return
+	}
+	if parent.Display == flow.Grid && parent.Tracks != "" {
+		// The grid places and aligns it in its cell (gridLayout).
+		c.SetHAlign(gtk.AlignFill)
+		c.SetVAlign(gtk.AlignFill)
 		return
 	}
 	if parent.Display == flow.Grid {
@@ -666,6 +832,10 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 		c.SetVAlign(align(cross))
 		if !expand && mainAlign == gtk.AlignFill {
 			mainAlign = gtk.AlignStart
+		}
+		if it.Layout.FullLine && parent.Wrap {
+			// flex-basis: 100%: its line is its width.
+			mainAlign = gtk.AlignFill
 		}
 		c.SetHAlign(mainAlign)
 		c.SetHExpand(expand)
@@ -767,6 +937,8 @@ func (f *flowView) buildSpecial(w *flowWidget, it flow.Item) gtk.Widgetter {
 			fw, fh = 25, 18
 		}
 		w.flag = newFlag(fw, fh, it.Layout.Radius)
+		w.flag.circle = it.Layout.ClipCircle
+		w.flag.ring = !it.Layout.NoRing && it.Layout.ClipCircle == 0
 		return w.flag
 	case "bar":
 		// .load-bar: a track the element's size, its first child (.load-fill)
@@ -780,9 +952,7 @@ func (f *flowView) buildSpecial(w *flowWidget, it flow.Item) gtk.Widgetter {
 		return b
 	}
 	// Unknown: lay the children out as a box.
-	c, inner, grid := f.newBox(it.Layout)
-	w.inner, w.grid = inner, grid
-	return c
+	return f.newBox(w, it.Layout)
 }
 
 func (f *flowView) updateSpecial(w *flowWidget, it flow.Item) {
