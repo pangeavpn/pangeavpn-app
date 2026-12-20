@@ -54,6 +54,11 @@ func updateEntryPop(s *Shell, slot *gtk.Box, d *uitree.Document) {
 		return
 	}
 	var anchor gtk.Widgetter = s.main.regions
+	if n := d.Get("regionSlots"); n != nil && !tilesStyle(s.theme) {
+		if fw := s.flow.nodes[n.NID]; fw != nil {
+			anchor = fw.main
+		}
+	}
 	if t := s.entryTile(); t != nil {
 		anchor = t
 	}
@@ -94,6 +99,17 @@ func updateEntryPop(s *Shell, slot *gtk.Box, d *uitree.Document) {
 // is on, else nil.
 func (s *Shell) entryTile() *gtk.Widget {
 	d := s.sess.Document()
+	if !tilesStyle(s.theme) {
+		// The flow view's row (screen_hero.go).
+		if n := d.Get("regionSlots"); n != nil {
+			if e := n.FindClass("region-entry-slot"); e != nil {
+				if fw := s.flow.nodes[e.NID]; fw != nil && fw.main.IsDrawable() {
+					return fw.main
+				}
+			}
+		}
+		return nil
+	}
 	for _, t := range s.main.tiles {
 		if !t.btn.Visible() {
 			continue

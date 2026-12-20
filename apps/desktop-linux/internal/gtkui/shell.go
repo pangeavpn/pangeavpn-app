@@ -226,6 +226,11 @@ func (s *Shell) applyTheme(t views.Theme) {
 	adw.StyleManagerGetDefault().SetColorScheme(scheme)
 	setClass(s.win, "light", t.Light)
 	setClass(s.win, "rtl", t.RTL)
+	for _, st := range regionStyles {
+		// window.pangea.region-ledger and its kin: GTK CSS has no
+		// :root[data-region-style].
+		setClass(s.win, "region-"+st, regionStyleOf(t) == st)
+	}
 	dir := gtk.TextDirLTR
 	if t.RTL {
 		dir = gtk.TextDirRTL
