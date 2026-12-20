@@ -127,3 +127,113 @@ func TestClassicHero(t *testing.T) {
 		t.Errorf("role: %+v", r.Layout)
 	}
 }
+
+// pickerDoc is the picker's list as render.go fills it, under an <html>
+// in the region style: a group heading (nid 3), the group (5) with a row
+// (10) and an expandable region (30: head 31, row 32, chevron 34, servers
+// 40).
+func pickerDoc(t *testing.T, style string, open bool) *uitree.Document {
+	t.Helper()
+	nodes := dom.NodeJSON{NID: 40, Tag: "div", Classes: []string{"region-nodes"}, Attrs: map[string]string{"hidden": ""}, Hidden: true}
+	if open {
+		nodes = dom.NodeJSON{NID: 40, Tag: "div", Classes: []string{"region-nodes"}, Children: []int64{41}}
+	}
+	return doc(t,
+		dom.NodeJSON{NID: 1, Tag: "html", Attrs: map[string]string{"data-region-style": style}, Style: map[string]string{
+			"--region-current-label": `"Your location"`, "--region-column-location": `"Location"`, "--region-column-load": `"Load"`,
+		}, Children: []int64{2}},
+		dom.NodeJSON{NID: 2, Tag: "div", ID: "serverPickerOverlayList", Classes: []string{"server-picker-overlay-list"}, Children: []int64{3, 5}},
+		el(3, "p", []string{"region-group-heading"}, 4),
+		text(4, "All regions"),
+		el(5, "div", []string{"region-group"}, 10, 30),
+		dom.NodeJSON{NID: 10, Tag: "button", Classes: []string{"region-row"}, Attrs: map[string]string{"aria-current": "true", "data-key": "us-east"}, Children: []int64{11, 12, 17}},
+		svgEl(11, "region-flag"),
+		el(12, "span", []string{"region-text"}, 13),
+		el(13, "span", []string{"region-name"}, 14),
+		text(14, "New Jersey"),
+		el(17, "div", []string{"server-picker-overlay-item-load", "load-low"}, 18, 20),
+		el(18, "span", []string{"load-bar"}, 19),
+		dom.NodeJSON{NID: 19, Tag: "span", Classes: []string{"load-fill"}, Style: map[string]string{"width": "20%"}},
+		el(20, "span", []string{"load-pct"}, 21),
+		text(21, "20%"),
+		dom.NodeJSON{NID: 30, Tag: "div", Classes: []string{"region-wrap"}, Attrs: map[string]string{"data-current": "false"}, Children: []int64{31, 40}},
+		el(31, "div", []string{"region-head"}, 32, 34),
+		el(32, "button", []string{"region-row"}, 33),
+		svgEl(33, "region-flag"),
+		dom.NodeJSON{NID: 34, Tag: "button", Classes: []string{"region-expand"}, Attrs: map[string]string{"aria-expanded": "false"}, Children: []int64{35}},
+		svgEl(35),
+		nodes,
+		el(41, "button", []string{"region-node"}, 42),
+		el(42, "span", []string{"region-node-id"}, 43),
+		text(43, "lon-1"),
+	)
+}
+
+// plan builds the element nid and returns it with its items by nid.
+func plan(t *testing.T, d *uitree.Document, nid int64) (Item, map[int64]Item) {
+	t.Helper()
+	it, ok := Build(d.ByNID(nid))
+	if !ok {
+		t.Fatal("no plan")
+	}
+	by := map[int64]Item{}
+	var walk func(Item)
+	walk = func(i Item) {
+		by[i.NID] = i
+		for _, c := range i.Children {
+			walk(c)
+		}
+	}
+	walk(it)
+	return it, by
+}
+
+func TestLedger(t *testing.T) {
+	_, by := heroPlan(t, "ledger", false)
+	if by[5].Layout.Gap != 0 {
+		t.Errorf("slots gap %d", by[5].Layout.Gap)
+	}
+	m, ok := by[PseudoNID(10, 1)]
+	if !ok || !m.Layout.Abs || !m.Layout.MidY || m.Layout.Inset != ",,,2" || m.Layout.Width != 6 || !m.Has("region-row-before") {
+		t.Errorf("marker: %+v", m)
+	}
+	if f := by[11].Layout; f.Width != 18 || f.Height != 13 || f.Radius != 1 {
+		t.Errorf("flag: %+v", f)
+	}
+	if tx := by[12].Layout; !tx.IsRow() || tx.Align != Baseline || tx.Gap != 10 || !tx.Grow {
+		t.Errorf("text: %+v", tx)
+	}
+	if b := by[18].Layout; b.Width != 50 || b.Height != 8 {
+		t.Errorf("bar: %+v", b)
+	}
+	if _, ok := by[51]; ok {
+		t.Error("the door's icon shows")
+	}
+	if a, tx := by[PseudoNID(53, 1)], by[PseudoNID(53, 3)]; a.Plain() != "→ " || tx.Plain() != "All regions" || !tx.Layout.Upper {
+		t.Errorf("door label: %+v", by[53])
+	}
+
+	_, by = plan(t, pickerDoc(t, "ledger", false), 2)
+	g := by[5]
+	if g.Layout.Gap != 0 || len(g.Children) != 4 {
+		t.Fatalf("group: %+v", g)
+	}
+	if loc := g.Children[0]; loc.Plain() != "Location" || !loc.Layout.Upper || loc.Layout.Abs {
+		t.Errorf("LOCATION: %+v", loc)
+	}
+	if load := g.Children[3]; load.Plain() != "Load" || !load.Layout.Abs || load.Layout.Inset != "0,0,," {
+		t.Errorf("LOAD: %+v", load)
+	}
+	if h := by[PseudoNID(3, 1)]; h.Plain() != "# " {
+		t.Errorf("heading: %+v", by[3])
+	}
+	if r := by[10].Layout; r.Gap != 12 || by[11].Layout.Width != 18 || by[34].Layout.Width != 32 {
+		t.Errorf("row: %+v", r)
+	}
+
+	rtl := pickerDoc(t, "ledger", false)
+	rtl.Root().Attrs["dir"] = "rtl"
+	if _, by := plan(t, rtl, 2); by[PseudoNID(10, 1)].Layout.Inset != ",2,," {
+		t.Errorf("rtl marker: %+v", by[PseudoNID(10, 1)].Layout)
+	}
+}
