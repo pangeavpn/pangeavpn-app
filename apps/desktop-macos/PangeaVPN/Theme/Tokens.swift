@@ -187,6 +187,23 @@ struct Palette {
     )
 }
 
+/// html[data-region-style]: which of styles.css's region list layouts is
+/// drawn (Settings, Appearance, "Region list"). Classic is the unscoped
+/// rules; tiles restyles only the hero, and its picker is classic's.
+enum RegionStyle: String {
+    case tiles, classic, ledger, chips, sheet, poster, drawer
+}
+
+/// What some region layouts draw from CSS (content: var(--region-…)), as
+/// applyRegionStyle writes it on <html>, in the user's language.
+struct RegionLabels: Equatable {
+    /// --region-current-label: the drawer card's "Your location".
+    var current = ""
+    /// --region-column-location / --region-column-load: ledger's columns.
+    var columnLocation = ""
+    var columnLoad = ""
+}
+
 /// The look the tree asks for: theme from body[data-theme], accent from
 /// <html>'s --accent-rgb / --accent-hover (applyAccent in index.ts), and
 /// direction from <html dir>. Views read it from the environment.
@@ -196,8 +213,13 @@ struct Look: Equatable {
     var accentHover: RGBA = RGBA(hex: 0xA84A25)
     var rtl: Bool = false
     var regionStyle: String = "tiles"
+    var regionLabels = RegionLabels()
 
     var p: Palette { light ? .light : .dark }
+
+    /// The region layout; one the stylesheet does not know draws as tiles,
+    /// the default (view.ResolveRegionStyle).
+    var region: RegionStyle { RegionStyle(rawValue: regionStyle) ?? .tiles }
 
     /// --accent-glow: rgb(var(--accent-rgb) / 0.15), 0.10 on cream.
     var accentGlow: RGBA { accent.alpha(light ? 0.10 : 0.15) }
@@ -205,8 +227,20 @@ struct Look: Equatable {
     /// --accent-text.
     var accentText: RGBA { RGBA(hex: 0xFBF9F2) }
 
+    /// The physical left and right edges: CSS's padding, margin, left and
+    /// right stay where they are under dir="rtl", where SwiftUI's leading
+    /// and trailing turn round.
+    var left: Edge.Set { rtl ? .trailing : .leading }
+    var right: Edge.Set { rtl ? .leading : .trailing }
+
+    /// A CSS padding (top, right, bottom, left: physical) as insets.
+    func insets(_ top: CGFloat, _ right: CGFloat, _ bottom: CGFloat, _ left: CGFloat) -> EdgeInsets {
+        EdgeInsets(top: top, leading: rtl ? right : left, bottom: bottom, trailing: rtl ? left : right)
+    }
+
     static func == (a: Look, b: Look) -> Bool {
-        a.light == b.light && a.accent == b.accent && a.accentHover == b.accentHover && a.rtl == b.rtl && a.regionStyle == b.regionStyle
+        a.light == b.light && a.accent == b.accent && a.accentHover == b.accentHover && a.rtl == b.rtl
+            && a.regionStyle == b.regionStyle && a.regionLabels == b.regionLabels
     }
 
     /// Reads <html> and <body> as index.ts left them.
@@ -224,7 +258,21 @@ struct Look: Equatable {
         }
         look.rtl = html?.attr("dir") == "rtl"
         look.regionStyle = html?.attr("data-region-style") ?? "tiles"
+        look.regionLabels = RegionLabels(
+            current: cssString(html?.css("--region-current-label")),
+            columnLocation: cssString(html?.css("--region-column-location")),
+            columnLoad: cssString(html?.css("--region-column-load"))
+        )
         return look
+    }
+
+    /// A CSS string as the presenter writes one (clientkit.JSONQuote): in
+    /// double quotes, with JSON's escapes.
+    static func cssString(_ raw: String?) -> String {
+        guard let raw, let data = raw.trimmingCharacters(in: .whitespaces).data(using: .utf8),
+              let text = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? String
+        else { return "" }
+        return text
     }
 }
 

@@ -488,7 +488,8 @@ struct ServerPanel: View {
     }
 }
 
-/// .hero-server-actions: gap 7px.
+/// .hero-server-actions: gap 7px, packed from the start: with the "All
+/// regions" button hidden, Multihop and the rotate button lead.
 struct ServerActions: View {
     let doc: UiDocument
     @Environment(\.look) private var look
@@ -497,8 +498,6 @@ struct ServerActions: View {
         HStack(spacing: 7) {
             if let more = doc["serverPickerBtn"], more.shown {
                 RegionMoreButton(node: more, doc: doc)
-            } else {
-                Spacer(minLength: 0)
             }
             if let mh = doc["multihopBtn"], mh.shown {
                 MultihopButton(node: mh)
@@ -512,40 +511,80 @@ struct ServerActions: View {
             }
         }
         .frame(minHeight: 30)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Tiles' .region-more: a bare link-like row (padding 6px 4px), the icon in
-/// a 25px cell, the underlined label, the count pushed to the end; the
-/// accent on hover.
+/// .region-more (#serverPickerBtn), the door to the full list, as the
+/// region style draws it: the icon in a 25px cell where the style keeps
+/// it, the label, and the count of regions left out (which keeps its own
+/// colour when the label takes the accent on hover). It takes the row's
+/// free width (flex: 1).
 struct RegionMoreButton: View {
     let node: UiNode
     let doc: UiDocument
     @Environment(\.look) private var look
 
     var body: some View {
-        let tiles = look.regionStyle == "tiles"
         NodeButton(node) { hover in
-            let color = hover ? look.accent.color : look.p.textSecondary.color
-            HStack(spacing: 10) {
-                NodeIcon(node: node.findClass("region-more-icon"), size: 16, color: color)
-                    .frame(width: 25)
-                CSSText(doc["serverPickerLabel"]?.textContent ?? "", Fonts.bodyNS(12.48, .semibold), color, underlineOffset: tiles ? 3 : nil)
-                Spacer(minLength: 0)
-                CSSText(doc["regionMoreCount"]?.textContent ?? "", Fonts.monoNS(10.56), hover ? color : look.p.textSecondary.color)
-            }
-            .padding(tiles ? EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4) : EdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 11))
-            .overlay {
-                if !tiles {
+            chrome(hover: hover)
+                .opacity(node.disabled ? 0.5 : 1)
+                .cssTransition(hover, 0.14)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var label: String { doc["serverPickerLabel"]?.textContent ?? "" }
+    private var count: String { doc["regionMoreCount"]?.textContent ?? "" }
+
+    @ViewBuilder
+    private func chrome(hover: Bool) -> some View {
+        switch look.region {
+        case .tiles:
+            // A bare link-like row (padding 6px 4px), the label underlined.
+            spread(hover: hover, underline: true)
+                .padding(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
+        default:
+            // Classic: 7px 11px inside a dashed 1px border, radius 11px;
+            // solid and in the accent on hover.
+            spread(hover: hover)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .overlay {
                     RoundedRectangle(cornerRadius: 11)
                         .strokeBorder(hover ? look.accent.color : look.p.border.color,
                                       style: StrokeStyle(lineWidth: 1, dash: hover ? [] : [3, 3]))
                 }
-            }
-            .opacity(node.disabled ? 0.5 : 1)
-            .cssTransition(hover, 0.14)
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    /// The label's colour: secondary, the accent on hover.
+    private func ink(_ hover: Bool) -> Color {
+        hover ? look.accent.color : look.p.textSecondary.color
+    }
+
+    /// The icon, the label and the count, 10px apart, the count pushed to
+    /// the end by its margin-left: auto. That margin is physical: under
+    /// dir="rtl" it is past the count, which then keeps by the label.
+    private func spread(hover: Bool, icon: Bool = true, underline: Bool = false) -> some View {
+        let color = ink(hover)
+        return HStack(spacing: 0) {
+            if icon {
+                NodeIcon(node: node.findClass("region-more-icon"), size: 16, color: color)
+                    .frame(width: 25)
+                    .padding(.trailing, 10)
+            }
+            CSSText(label, Fonts.bodyNS(12.48, .semibold), color, underlineOffset: underline ? 3 : nil)
+            if look.rtl {
+                Color.clear.frame(width: 10, height: 0)
+            } else {
+                Spacer(minLength: 10)
+            }
+            CSSText(count, Fonts.monoNS(10.56), look.p.textSecondary.color)
+            if look.rtl {
+                Spacer(minLength: 0)
+            }
+        }
     }
 }
 
