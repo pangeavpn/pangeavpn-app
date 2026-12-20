@@ -1,0 +1,268 @@
+/*
+ * styles.css "2 · LEDGER", window.pangea.region-ledger: a dense
+ * monospace table, hairline rules, no cards. flow/rules_region_ledger.go
+ * carries the layout. A rule here ties with region-base.css's and
+ * picker.css's of the same shape and wins by coming later; their state
+ * rules are restated so the ledger's beat them as in the renderer.
+ *
+ * Padding, borders and the marker's left: 2px are physical, as in the
+ * renderer: right to left they stay where they are.
+ *
+ * Mono is DejaVu Sans Mono: line-height: normal is round(0.928 * size) +
+ * round(0.236 * size), as the sans.
+ */
+
+/* Rows, the door and the picker's regions: flat, a hairline under each. */
+window.pangea.region-ledger button.region-row,
+window.pangea.region-ledger button.region-row:hover,
+window.pangea.region-ledger button.region-row.aria-current,
+window.pangea.region-ledger button.region-more,
+window.pangea.region-ledger button.region-more:hover,
+window.pangea.region-ledger box.region-wrap,
+window.pangea.region-ledger box.region-wrap:hover,
+window.pangea.region-ledger box.region-wrap.data-current-true {
+  border-radius: 0;
+  border-style: none none solid;
+  border-width: 0 0 1px;
+  border-color: @border;
+  background: none;
+  box-shadow: none;
+}
+
+window.pangea.region-ledger box.region-slots {
+  border-top: 1px solid @border;
+}
+
+window.pangea.region-ledger box.hero-server-actions {
+  margin-top: 0;
+}
+
+/* padding 8px 4px 8px 16px, in the mono stack. */
+window.pangea.region-ledger button.region-row {
+  padding: 8px 4px 8px 16px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+}
+
+window.pangea.region-ledger button.region-row:hover:not(:disabled) {
+  background-color: @bg_surface;
+}
+
+/* The marker: a 6px square, radius 1, the accent on the current row. */
+window.pangea.region-ledger box.region-row-before {
+  border-radius: 1px;
+  background-color: transparent;
+}
+
+window.pangea.region-ledger button.region-row.aria-current box.region-row-before {
+  background-color: @accent;
+}
+
+window.pangea.region-ledger button.region-row.aria-current label.region-name {
+  color: @accent;
+}
+
+/* 18x13, radius 1, grey and dimmed until hovered or current. */
+window.pangea.region-ledger drawingarea.region-flag {
+  min-width: 0;
+  min-height: 0;
+  filter: grayscale(1) contrast(1.1);
+  opacity: 0.75;
+}
+
+window.pangea.region-ledger button.region-row:hover drawingarea.region-flag,
+window.pangea.region-ledger button.region-row.aria-current drawingarea.region-flag {
+  filter: none;
+  opacity: 1;
+}
+
+/* 0.74rem 600, 0.06em: normal is 14px. */
+window.pangea.region-ledger label.region-name {
+  font-size: 11.84px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.71px;
+}
+
+/* 0.62rem, muted: normal is 11px. */
+window.pangea.region-ledger label.region-sub {
+  font-size: 9.92px;
+  line-height: 11px;
+  color: @text_muted;
+}
+
+/* Ten cells of 4px, 1px apart: the track in the border colour, the fill
+   (its inline width) in the load's. */
+window.pangea.region-ledger box.load-bar {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(to right, @border 0px, @border 4px, transparent 4px, transparent 5px);
+}
+
+window.pangea.region-ledger box.load-fill {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(to right, @success 0px, @success 4px, transparent 4px, transparent 5px);
+}
+
+window.pangea.region-ledger .load-mid box.load-fill {
+  background-image: repeating-linear-gradient(to right, @warning 0px, @warning 4px, transparent 4px, transparent 5px);
+}
+
+window.pangea.region-ledger .load-high box.load-fill {
+  background-image: repeating-linear-gradient(to right, @danger 0px, @danger 4px, transparent 4px, transparent 5px);
+}
+
+/* 0.66rem in the row's mono: normal is 12px. */
+window.pangea.region-ledger label.load-pct {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  line-height: 12px;
+}
+
+/* The door: padding 8px 4px; "→ ALL REGIONS", 0.68rem mono, 0.08em. */
+window.pangea.region-ledger button.region-more {
+  padding: 8px 4px;
+}
+
+window.pangea.region-ledger button.region-more:hover:not(:disabled) {
+  background-color: @bg_surface;
+}
+
+window.pangea.region-ledger box.region-more-label {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.88px;
+  font-weight: 600;
+  letter-spacing: 0.87px;
+}
+
+window.pangea.region-ledger box.region-more-label label {
+  line-height: 13px;
+}
+
+/* The entry slot keeps the ledger's solid rule (its dash is the base's). */
+window.pangea.region-ledger .flow-hero button.region-row.region-entry-slot {
+  border-style: none none solid;
+}
+
+/* ── The picker ─────────────────────────────────────────── */
+
+window.pangea.region-ledger box.server-picker-overlay-header {
+  padding: 14px 24px;
+}
+
+/* "$ SELECT REGION": 0.8rem mono, 0.14em, the prompt in the accent;
+   normal is 15px. */
+window.pangea.region-ledger box.server-picker-overlay-title {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 12.8px;
+  font-weight: 600;
+  letter-spacing: 1.79px;
+  color: @text_primary;
+}
+
+window.pangea.region-ledger box.server-picker-overlay-title label {
+  line-height: 15px;
+}
+
+window.pangea.region-ledger box.server-picker-overlay-title label.server-picker-overlay-title-before {
+  color: @accent;
+}
+
+window.pangea.region-ledger button.server-picker-overlay-close {
+  border-radius: 4px;
+}
+
+window.pangea.region-ledger box.server-picker-overlay-list {
+  padding: 8px 24px 24px;
+}
+
+/* "# ALL REGIONS": the heading in the mono stack, 18px above each. */
+window.pangea.region-ledger box.region-group-heading {
+  margin: 18px 0 8px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 8.48px;
+  font-weight: 700;
+  letter-spacing: 1.27px;
+  color: @text_muted;
+}
+
+window.pangea.region-ledger box.region-group-heading label {
+  line-height: 10px;
+}
+
+window.pangea.region-ledger label.region-group-heading-before {
+  color: @accent;
+}
+
+/* The column heads: 700 0.56rem/1 mono, 0.12em, muted, padding 6px 4px
+   6px 16px; LOCATION ruled off in the muted colour, LOAD 44px in from
+   the end. */
+window.pangea.region-ledger label.region-group-before,
+window.pangea.region-ledger label.region-group-after {
+  padding: 6px 4px 6px 16px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 8.96px;
+  font-weight: 700;
+  line-height: 9px;
+  letter-spacing: 1.08px;
+  color: @text_muted;
+}
+
+window.pangea.region-ledger label.region-group-before {
+  border-bottom: 1px solid @text_muted;
+}
+
+window.pangea.region-ledger label.region-group-after {
+  padding-right: 44px;
+}
+
+/* Rows: padding 10px 4px 10px 16px, those without a chevron 36px at the
+   end so the load figures line up; 0.78rem names, 0.64rem ids. */
+window.pangea.region-ledger .server-picker-overlay-list button.region-row {
+  padding: 10px 4px 10px 16px;
+}
+
+window.pangea.region-ledger .server-picker-overlay-list box.region-group > button.region-row {
+  padding-right: 36px;
+}
+
+window.pangea.region-ledger .server-picker-overlay-list label.region-name {
+  font-size: 12.48px;
+  line-height: 15px;
+}
+
+window.pangea.region-ledger .server-picker-overlay-list label.region-sub {
+  margin: 0;
+  font-size: 10.24px;
+  line-height: 12px;
+}
+
+window.pangea.region-ledger .region-head button.region-row,
+window.pangea.region-ledger .region-head button.region-row:hover,
+window.pangea.region-ledger .region-head button.region-row.aria-current {
+  border: none;
+}
+
+window.pangea.region-ledger .server-picker-overlay-list button.region-expand {
+  border: none;
+  border-radius: 0;
+}
+
+window.pangea.region-ledger .server-picker-overlay-list box.region-nodes {
+  border: none;
+  padding: 0 0 6px 46px;
+}
+
+window.pangea.region-ledger .server-picker-overlay-list button.region-node {
+  border-radius: 0;
+  padding: 5px 4px 5px 12px;
+  border-left: 1px dashed @border;
+}
+
+window.pangea.region-ledger label.region-node-badge {
+  border-radius: 0;
+}
