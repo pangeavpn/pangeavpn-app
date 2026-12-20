@@ -97,7 +97,7 @@ public sealed class ModalBackdrop : Grid
     }
 
     // Premultiplied BGRA source-over at an offset.
-    private static void Over(float[] dst, int dw, int dh, byte[] src, int sw, int sh, int ox, int oy)
+    internal static void Over(float[] dst, int dw, int dh, byte[] src, int sw, int sh, int ox, int oy)
     {
         for (var y = 0; y < sh; y++)
         {
@@ -130,7 +130,7 @@ public sealed class ModalBackdrop : Grid
     }
 
     /// <summary>Three box blurs whose combined variance is sigma² (Kovesi's "boxes for Gauss"), edges clamped.</summary>
-    private static void Blur(float[] buf, int w, int h, double sigma)
+    internal static void Blur(float[] buf, int w, int h, double sigma)
     {
         const int n = 3;
         var wIdeal = Math.Sqrt(12 * sigma * sigma / n + 1);

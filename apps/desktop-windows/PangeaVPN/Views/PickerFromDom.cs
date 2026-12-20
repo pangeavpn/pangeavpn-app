@@ -14,6 +14,19 @@ internal static class PickerFromDom
 {
     public static ServerPickerState Build(UiDocument d)
     {
+        var state = Groups(d);
+        // applyRegionStyle: html[data-region-style] and the ledger's column titles on html's style.
+        var html = d.Root;
+        return state with
+        {
+            Layout = RegionLayouts.Parse(html?.Attr("data-region-style")),
+            ColumnLocation = RegionLayouts.CssString(html?.Css("--region-column-location")),
+            ColumnLoad = RegionLayouts.CssString(html?.Css("--region-column-load")),
+        };
+    }
+
+    private static ServerPickerState Groups(UiDocument d)
+    {
         var list = d["serverPickerOverlayList"];
         if (list is null)
         {
@@ -100,6 +113,7 @@ internal static class PickerFromDom
     public static string Signature(ServerPickerState state)
     {
         var sb = new System.Text.StringBuilder(state.Empty ?? "");
+        sb.Append('\u0004').Append(state.Layout).Append(state.ColumnLocation).Append('\u0004').Append(state.ColumnLoad);
         foreach (var g in state.Groups)
         {
             sb.Append('\u0001').Append(g.Heading);
