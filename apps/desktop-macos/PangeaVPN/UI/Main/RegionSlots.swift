@@ -14,6 +14,17 @@ struct RegionSlots: View {
         switch look.region {
         case .tiles:
             tiles(rows, multihop: multihop)
+        case .ledger:
+            // gap 0 under a 1px rule (border-top: it takes its room).
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.nid) { row in
+                    RegionRow(row: row, place: .slot, multihop: multihop)
+                }
+            }
+            .padding(.top, 1)
+            .overlay(alignment: .top) {
+                Rectangle().fill(look.p.border.color).frame(height: 1)
+            }
         default:
             VStack(spacing: 7) {
                 ForEach(rows, id: \.nid) { row in
@@ -69,6 +80,9 @@ struct RegionRow: View {
     /// .region-entry-slot.is-missing: no entry to show, its name in amber.
     private var missing: Bool { entrySlot && row.has("is-missing") }
     private var flagNode: UiNode? { row.findClass("region-flag") }
+    /// .region-group > .region-row: a picker row with no chevron, which
+    /// some styles pad on the right to keep the load column.
+    private var lone: Bool { place == .picker && (row.parent?.has("region-group") ?? false) }
 
     var body: some View {
         NodeButton(row) { hover in
@@ -84,6 +98,8 @@ struct RegionRow: View {
         switch look.region {
         case .tiles where place == .slot:
             tile(hover: hover)
+        case .ledger:
+            ledger(hover: hover)
         default:
             classic(hover: hover)
         }
@@ -172,6 +188,72 @@ struct RegionRow: View {
         .cssTransition(hover, 0.14)
     }
 
+    // MARK: Ledger
+
+    /// Ledger: a mono table row with a rule under it and no card. Padding
+    /// 8px 4px 8px 16px (10px in the list, and 36px on the right of a row
+    /// with no chevron, which keeps the load column), gap 8px (12px in the
+    /// list), the surface on hover. The current row is marked by a 6px
+    /// accent square at left 2px and its name in the accent. The flag is
+    /// grey (grayscale, contrast 1.1, at 0.75) but on hover and on the
+    /// current row. A head's rule is its wrap's.
+    private func ledger(hover: Bool) -> some View {
+        let p = look.p
+        let list = place != .slot
+        let ruled = place != .head
+        let lit = hover || current
+        let gap: CGFloat = list ? 12 : 8
+        let pad: CGFloat = list ? 10 : 8
+        return HStack(spacing: 0) {
+            RegionFlag(svg: flagNode, width: 18, height: 13, radius: 1)
+                .grayscale(lit ? 0 : 1)
+                .contrast(lit ? 1 : 1.1)
+                .opacity(lit ? 1 : 0.75)
+            // .region-text: flex: 1, a row, name and sub on one baseline.
+            ledgerTexts(name: Fonts.monoNS(list ? 12.48 : 11.84, .semibold), sub: Fonts.monoNS(list ? 10.24 : 9.92))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, gap)
+            trailing(gap: gap, load: .ledger(mono: true), mono: true, pushed: false)
+        }
+        .padding(look.insets(pad, lone ? 36 : 4, pad, 16))
+        // ::before: 6x6, radius 1px, at left 2px, centred on the padding box.
+        .overlay(alignment: look.rtl ? .trailing : .leading) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(current ? look.accent.color : Color.clear)
+                .frame(width: 6, height: 6)
+                .padding(look.left, 2)
+        }
+        .padding(.bottom, ruled ? 1 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(hover ? p.bgSurface.color : Color.clear)
+        .overlay(alignment: .bottom) {
+            if ruled {
+                Rectangle().fill(p.border.color).frame(height: 1)
+            }
+        }
+        .cssTransition(hover, 0.14)
+    }
+
+    /// Ledger's .region-text: the name (uppercase, tracked 0.06em) and the
+    /// muted sub, 10px apart on one baseline.
+    private func ledgerTexts(name: NSFont, sub: NSFont) -> some View {
+        let p = look.p
+        let ink: RGBA = current ? look.accent : (missing ? p.warning : p.textPrimary)
+        // Both lines are line-height: normal, so their baselines are their
+        // rounded ascents below their tops.
+        let drop = max(0, name.ascender.rounded() - sub.ascender.rounded())
+        return HStack(alignment: .top, spacing: 10) {
+            CSSText(row.findClass("region-name")?.textContent ?? "", name, ink.color, tracking: name.pointSize * 0.06,
+                    uppercase: true)
+                .truncationMode(.tail)
+            if let subNode = row.findClass("region-sub"), subNode.shown, !subNode.textContent.isEmpty {
+                CSSText(subNode.textContent, sub, p.textMuted.color, lineHeight: cssNormalLineHeight(sub))
+                    .truncationMode(.tail)
+                    .padding(.top, drop)
+            }
+        }
+    }
+
     // MARK: Parts
 
     /// The row's load, unless the multihop hero hides it.
@@ -208,14 +290,38 @@ struct RegionRow: View {
     /// and the role tag. The load's margin-left: auto, and the role's
     /// margin-inline-start: auto, give them the room that is left before
     /// them. Under dir="rtl" the load's margin is still on its left, past
-    /// it: the load keeps by the text and the room is left beyond.
+    /// it: the load keeps by the text and the room is left beyond. Where
+    /// the text takes the room itself (flex: 1), `pushed` is false.
     @ViewBuilder
-    private func trailing(gap: CGFloat, load kind: LoadMeter.Kind, mono: Bool) -> some View {
+    private func trailing(gap: CGFloat, load kind: LoadMeter.Kind, mono: Bool, pushed: Bool = true) -> some View {
         let load = loadNode
         let badge = badgeNode
         let role = roleNode
         let hug = look.rtl && load != nil
         let tagFont = mono ? Fonts.monoNS(8, .bold) : Fonts.bodyNS(8, .bold)
+        if !pushed {
+            HStack(spacing: 0) {
+                if let load {
+                    LoadMeter(load: load, kind: kind)
+                        .padding(.leading, gap)
+                }
+                if let badge {
+                    EntryBadge(node: badge, font: tagFont)
+                        .padding(look.left, 8)
+                        .padding(.leading, gap)
+                }
+                if let role {
+                    RoleTag(node: role, font: tagFont)
+                        .padding(.leading, gap)
+                }
+            }
+        } else {
+            pushedTrailing(gap: gap, kind: kind, load: load, badge: badge, role: role, hug: hug, tagFont: tagFont)
+        }
+    }
+
+    private func pushedTrailing(gap: CGFloat, kind: LoadMeter.Kind, load: UiNode?, badge: UiNode?, role: UiNode?,
+                                hug: Bool, tagFont: NSFont) -> some View {
         HStack(spacing: 0) {
             if load != nil || role != nil {
                 if hug {
@@ -305,6 +411,9 @@ struct LoadMeter: View {
         case classic
         /// Tiles' hero: a 34x4 bar over the percentage (0.66rem), at the end.
         case tile
+        /// Ledger: ten 4px cells, then the percentage (0.66rem) in the
+        /// row's mono, or in the body font in a server's row.
+        case ledger(mono: Bool)
     }
 
     let load: UiNode
@@ -338,6 +447,33 @@ struct LoadMeter: View {
                 bar(width: 34, height: 4, track: p.border)
                 number(Fonts.bodyNS(10.56))
             }
+        case .ledger(let mono):
+            HStack(spacing: 6) {
+                cells(track: p.border)
+                number(mono ? Fonts.monoNS(10.56) : Fonts.bodyNS(10.56))
+                    .frame(minWidth: 30, alignment: .trailing)
+            }
+        }
+    }
+
+    /// Ledger's segmented meter: a 50x8 bar, square, its track the border
+    /// colour (an inset shadow), masked to ten 4px cells 1px apart from
+    /// the left, as the repeating gradient runs.
+    private func cells(track: RGBA) -> some View {
+        ZStack(alignment: .leading) {
+            Rectangle().fill(track.color)
+            Rectangle().fill(fill.color)
+                .frame(width: 50 * fraction)
+        }
+        .frame(width: 50, height: 8)
+        .mask {
+            HStack(spacing: 1) {
+                ForEach(0..<10, id: \.self) { _ in
+                    Rectangle().frame(width: 4)
+                }
+            }
+            .frame(width: 50, alignment: .leading)
+            .environment(\.layoutDirection, .leftToRight)
         }
     }
 

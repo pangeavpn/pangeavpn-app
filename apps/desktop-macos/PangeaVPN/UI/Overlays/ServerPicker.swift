@@ -54,35 +54,63 @@ struct ServerPickerOverlay: View {
     /// .server-picker-overlay-list's padding, physical as CSS's is.
     private var listPadding: EdgeInsets {
         switch look.region {
+        case .ledger: return look.insets(8, 24, 24, 24)
         default: return look.insets(14, 6, 22, 18)
         }
     }
 }
 
 /// .server-picker-overlay-header: the title and the close button,
-/// space-between, gap 12px, padding 20px 24px over a 1px rule.
+/// space-between, gap 12px.
 struct PickerHeader: View {
     let doc: UiDocument
     let header: UiNode?
     @Environment(\.look) private var look
 
     private var titleNode: UiNode? { header?.findClass("server-picker-overlay-title") }
+    private var title: String { titleNode?.textContent ?? "" }
 
     var body: some View {
-        let p = look.p
+        switch look.region {
+        case .ledger: ledger
+        default: classic
+        }
+    }
+
+    /// Classic: padding 20px 24px over a 1px rule, the title 1.1rem
+    /// semibold, a 36px close.
+    private var classic: some View {
         HStack(spacing: 12) {
-            CSSText(titleNode?.textContent ?? "", Fonts.bodyNS(17.6, .semibold), p.textPrimary.color)
+            CSSText(title, Fonts.bodyNS(17.6, .semibold), look.p.textPrimary.color)
                 .domText(titleNode)
             Spacer(minLength: 0)
             close(size: 36)
         }
         .padding(.vertical, 20)
         .padding(.horizontal, 24)
-        // border-bottom: 1px takes its room (77px, not 76).
-        .padding(.bottom, 1)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(p.border.color).frame(height: 1)
+        .modifier(BottomRule())
+    }
+
+    /// Ledger: padding 14px 24px over the rule, the title in uppercase
+    /// mono (0.8rem, tracked 0.14em) after an accent "$ " (::before), a
+    /// 28px close.
+    private var ledger: some View {
+        let font = Fonts.monoNS(12.8, .semibold)
+        return HStack(spacing: 12) {
+            HStack(spacing: 0) {
+                CSSText("$ ", font, look.accent.color, tracking: 12.8 * 0.14)
+                CSSText(title, font, look.p.textPrimary.color, tracking: 12.8 * 0.14, uppercase: true)
+            }
+            // Generated content is part of the heading's text, as
+            // Chromium reads it.
+            .accessibilityElement(children: .combine)
+            .domText(titleNode)
+            Spacer(minLength: 0)
+            close(size: 28)
         }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 24)
+        .modifier(BottomRule())
     }
 
     /// .server-picker-overlay-close: an accent circle (the base rule for
@@ -93,6 +121,19 @@ struct PickerHeader: View {
         if let node = doc["serverPickerOverlayCloseBtn"] {
             CloseButton(node: node, size: size, fill: fill, bars: bars)
         }
+    }
+}
+
+/// border-bottom: 1px solid var(--border), which takes its room.
+private struct BottomRule: ViewModifier {
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, 1)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(look.p.border.color).frame(height: 1)
+            }
     }
 }
 
@@ -121,18 +162,34 @@ struct PickerList: View {
     }
 }
 
-/// .region-group-heading: 0.53rem, bold, tracked, uppercase, muted; 8px
-/// above its group and 16px under the group before it.
+/// .region-group-heading: 0.53rem, bold, tracked 0.15em, uppercase,
+/// muted; 8px above its group and 16px under the group before it.
 struct GroupHeading: View {
     let node: UiNode
     let afterGroup: Bool
     @Environment(\.look) private var look
 
     var body: some View {
-        let p = look.p
-        CSSText(node.textContent, Fonts.bodyNS(8.48, .bold), p.textMuted.color, tracking: 8.48 * 0.15, uppercase: true)
-            .padding(.top, afterGroup ? 16 : 0)
+        switch look.region {
+        case .ledger:
+            // In mono after an accent "# ", 18px under whatever is above.
+            let font = Fonts.monoNS(8.48, .bold)
+            HStack(spacing: 0) {
+                CSSText("# ", font, look.accent.color, tracking: 8.48 * 0.15)
+                text(font)
+            }
+            .accessibilityElement(children: .combine)
+            .padding(.top, 18)
             .padding(.bottom, 8)
+        default:
+            text(Fonts.bodyNS(8.48, .bold))
+                .padding(.top, afterGroup ? 16 : 0)
+                .padding(.bottom, 8)
+        }
+    }
+
+    private func text(_ font: NSFont, tracking: CGFloat = 0.15) -> some View {
+        CSSText(node.textContent, font, look.p.textMuted.color, tracking: font.pointSize * tracking, uppercase: true)
     }
 }
 
@@ -141,13 +198,54 @@ struct RegionGroup: View {
     let group: UiNode
     @Environment(\.look) private var look
 
+    private var items: [UiNode] { group.elements.filter { $0.shown } }
+
     var body: some View {
-        let items = group.elements.filter { $0.shown }
-        VStack(spacing: 8) {
-            ForEach(items, id: \.nid) { item in
-                PickerItem(item: item)
+        switch look.region {
+        case .ledger:
+            // gap 0, under the columns' heads (::before and ::after).
+            VStack(spacing: 0) {
+                LedgerColumns()
+                ForEach(items, id: \.nid) { item in
+                    PickerItem(item: item)
+                }
+            }
+        default:
+            VStack(spacing: 8) {
+                ForEach(items, id: \.nid) { item in
+                    PickerItem(item: item)
+                }
             }
         }
+    }
+}
+
+/// Ledger's column heads, a group's ::before and ::after: the location
+/// over a 1px muted rule (padding 6px 4px 6px 16px) and, at the end, the
+/// load (padding-right 44px), in 0.56rem bold mono at line-height 1,
+/// tracked 0.12em, uppercase, muted. The words are the page's
+/// (--region-column-location, --region-column-load).
+private struct LedgerColumns: View {
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let p = look.p
+        let font = Fonts.monoNS(8.96, .bold)
+        let line = cssLineHeight(8.96, 1)
+        CSSText(look.regionLabels.columnLocation, font, p.textMuted.color, tracking: 8.96 * 0.12, lineHeight: line,
+                uppercase: true)
+            .padding(look.insets(6, 4, 6, 16))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 1)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(p.textMuted.color).frame(height: 1)
+            }
+            // inset-inline-end: 0, so at the start of the row under rtl.
+            .overlay(alignment: .topTrailing) {
+                CSSText(look.regionLabels.columnLoad, font, p.textMuted.color, tracking: 8.96 * 0.12, lineHeight: line,
+                        uppercase: true)
+                    .padding(look.insets(6, 44, 6, 16))
+            }
     }
 }
 
@@ -185,29 +283,53 @@ struct PickerItem: View {
                     .id(row.key)
             }
             if let expand = head?.findClass("region-expand") {
-                RegionExpand(node: expand)
+                RegionExpand(node: expand, current: current)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Classic: radius 12, a 1px border (grey on hover, the accent on the
-    /// current region's), the surface or the accent's glow; the servers
-    /// under a hairline.
-    private var wrap: some View {
-        let p = look.p
-        return VStack(spacing: 0) {
+    /// The head over the region's servers, when open.
+    private var stack: some View {
+        VStack(spacing: 0) {
             headLine
             if let nodes {
                 RegionNodes(nodes: nodes)
             }
         }
-        // The 1px CSS border's room (strokeBorder takes none).
-        .padding(1)
-        .background(RoundedRectangle(cornerRadius: 12).fill((current ? look.accentGlow : p.bgSurface).color))
-        .overlay(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder((current ? look.accent : (hover ? p.textMuted : p.borderSubtle)).color, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var wrap: some View {
+        switch look.region {
+        case .ledger: ledgerWrap
+        default: classicWrap
+        }
+    }
+
+    /// Classic: radius 12, a 1px border (grey on hover, the accent on the
+    /// current region's), the surface or the accent's glow; the servers
+    /// under a hairline.
+    private var classicWrap: some View {
+        let p = look.p
+        return stack
+            // The 1px CSS border's room (strokeBorder takes none).
+            .padding(1)
+            .background(RoundedRectangle(cornerRadius: 12).fill((current ? look.accentGlow : p.bgSurface).color))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .strokeBorder((current ? look.accent : (hover ? p.textMuted : p.borderSubtle)).color, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// Ledger: no card, only the rule under it, whether current or
+    /// hovered (the base hover rule is the less specific).
+    private var ledgerWrap: some View {
+        stack
+            .padding(.bottom, 1)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(look.p.border.color).frame(height: 1)
+            }
+            .clipped()
     }
 }
 
@@ -220,24 +342,63 @@ struct RegionNodes: View {
     private var items: [UiNode] { nodes.elements.filter { $0.has("region-node") && $0.shown } }
 
     var body: some View {
-        let p = look.p
+        switch look.region {
+        case .ledger:
+            // No rule; indented 46px under the flag column.
+            column
+                .padding(look.insets(0, 0, 6, 46))
+        default:
+            column
+                .padding(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
+                .modifier(TopRule(color: look.p.borderSubtle))
+        }
+    }
+
+    private var column: some View {
         VStack(spacing: 0) {
             ForEach(items, id: \.nid) { node in
                 RegionNodeRow(node: node)
             }
         }
-        .padding(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
-        .overlay(alignment: .top) {
-            Rectangle().fill(p.borderSubtle.color).frame(height: 1)
-        }
     }
 }
 
-/// .region-expand: a 42px column with a hairline before it, the chevron
-/// turning over when expanded.
+/// border-top: 1px solid, which takes its room.
+private struct TopRule: ViewModifier {
+    let color: RGBA
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, 1)
+            .overlay(alignment: .top) {
+                Rectangle().fill(color.color).frame(height: 1)
+            }
+    }
+}
+
+/// .region-expand: a column the head's height with the chevron in it,
+/// turning over when expanded; the elevated fill and the accent on hover.
+/// Classic draws a hairline on its left (physical, so on its outer side
+/// under dir="rtl").
 struct RegionExpand: View {
     let node: UiNode
+    /// The wrap is the current region's.
+    var current = false
     @Environment(\.look) private var look
+
+    private var width: CGFloat {
+        switch look.region {
+        case .ledger: return 32
+        default: return 42
+        }
+    }
+
+    private var hairline: Bool {
+        switch look.region {
+        case .ledger: return false
+        default: return true
+        }
+    }
 
     var body: some View {
         let p = look.p
@@ -246,11 +407,13 @@ struct RegionExpand: View {
             NodeIcon(node: node, size: 15, color: (hover ? look.accent : p.textMuted).color)
                 .rotationEffect(.degrees(expanded ? 180 : 0))
                 .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.2), value: expanded)
-                .frame(width: 42)
+                .frame(width: width)
                 .frame(maxHeight: .infinity)
                 .background(hover ? p.bgElevated.color : Color.clear)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(p.borderSubtle.color).frame(width: 1)
+                .overlay(alignment: look.rtl ? .trailing : .leading) {
+                    if hairline {
+                        Rectangle().fill(p.borderSubtle.color).frame(width: 1)
+                    }
                 }
                 .cssTransition(hover, 0.14)
         }
@@ -268,12 +431,34 @@ struct RegionNodeRow: View {
     private var load: UiNode? { node.findClass("server-picker-overlay-item-load") }
 
     var body: some View {
-        let p = look.p
         NodeButton(node) { hover in
+            content(hover: hover)
+                .cssTransition(hover, 0.14)
+        }
+    }
+
+    @ViewBuilder
+    private func content(hover: Bool) -> some View {
+        let p = look.p
+        let fill = hover ? p.bgElevated.color : Color.clear
+        switch look.region {
+        case .ledger:
+            // Square, padding 5px 4px 5px 12px after a 1px dashed rule on
+            // the left; the badge square too; the load's figure in the
+            // body font (font-family: inherit, from the list).
+            line(hover: hover, load: .ledger(mono: false), badgeRadius: 0)
+                .padding(look.insets(5, 4, 5, 12))
+                .padding(look.left, 1)
+                .background(fill)
+                .overlay(alignment: look.rtl ? .trailing : .leading) {
+                    VerticalRule()
+                        .stroke(p.border.color, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(width: 1)
+                }
+        default:
             line(hover: hover, load: .classic)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(hover ? p.bgElevated.color : .clear))
-                .cssTransition(hover, 0.14)
+                .background(RoundedRectangle(cornerRadius: 8).fill(fill))
         }
     }
 
@@ -305,5 +490,16 @@ struct RegionNodeRow: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+}
+
+/// A vertical line down the middle of its frame, for a dashed border on
+/// one side.
+private struct VerticalRule: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        return path
     }
 }
