@@ -576,6 +576,17 @@ struct RegionMoreButton: View {
             .padding(.vertical, 8)
             .padding(.horizontal, 15)
             .overlay(Capsule().strokeBorder((hover ? look.accent : look.p.border).color, lineWidth: 1))
+        case .sheet:
+            // A grouped-list cell: no border, radius 14, the surface,
+            // padding 9px 12px; no icon, the label (0.82rem, 500) in the
+            // accent whatever the hover, and a "›" after the count
+            // (::after, there when the count is empty too) in the system
+            // font at 1rem.
+            spread(hover: hover, icon: false, font: Fonts.bodyNS(13.12, .medium), color: look.accent.color,
+                   suffix: " \u{203A}", suffixFont: Fonts.bodyNS(16))
+                .padding(.vertical, 9)
+                .padding(.horizontal, 12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(look.p.bgSurface.color))
         default:
             // Classic: 7px 11px inside a dashed 1px border, radius 11px;
             // solid and in the accent on hover.
@@ -600,8 +611,9 @@ struct RegionMoreButton: View {
     /// dir="rtl" it is past the count, which then keeps by the label.
     private func spread(hover: Bool, icon: Bool = true, font: NSFont = Fonts.bodyNS(12.48, .semibold),
                         tracking: CGFloat = 0, uppercase: Bool = false, prefix: String = "",
-                        underline: Bool = false) -> some View {
-        let color = ink(hover)
+                        underline: Bool = false, color fixed: Color? = nil, suffix: String = "",
+                        suffixFont: NSFont? = nil) -> some View {
+        let color = fixed ?? ink(hover)
         return HStack(spacing: 0) {
             if icon {
                 NodeIcon(node: node.findClass("region-more-icon"), size: 16, color: color)
@@ -615,10 +627,28 @@ struct RegionMoreButton: View {
             } else {
                 Spacer(minLength: 10)
             }
-            CSSText(count, Fonts.monoNS(10.56), look.p.textSecondary.color)
+            countText(suffix: suffix, suffixFont: suffixFont)
             if look.rtl {
                 Spacer(minLength: 0)
             }
+        }
+    }
+
+    /// .region-more-count (mono, 0.66rem, secondary) with what a style's
+    /// ::after adds, in the count's font or in `suffixFont`, on one
+    /// baseline: the line is the bigger font's, the count dropped to it.
+    @ViewBuilder
+    private func countText(suffix: String = "", suffixFont: NSFont? = nil) -> some View {
+        let mono = Fonts.monoNS(10.56)
+        let ink = look.p.textSecondary.color
+        if let big = suffixFont {
+            HStack(alignment: .top, spacing: 0) {
+                CSSText(count, mono, ink)
+                    .padding(.top, max(0, big.ascender.rounded() - mono.ascender.rounded()))
+                CSSText(suffix, big, ink)
+            }
+        } else {
+            CSSText(count + suffix, mono, ink)
         }
     }
 }
