@@ -483,7 +483,15 @@ struct ServerPanel: View {
                     .zIndex(1)
             }
             ServerActions(doc: doc)
-                .padding(.top, 7)
+                .padding(.top, actionsGap)
+        }
+    }
+
+    /// .hero-server-actions' margin-top, which some region styles change.
+    private var actionsGap: CGFloat {
+        switch look.region {
+        case .ledger: return 0
+        default: return 7
         }
     }
 }
@@ -544,6 +552,17 @@ struct RegionMoreButton: View {
             // A bare link-like row (padding 6px 4px), the label underlined.
             spread(hover: hover, underline: true)
                 .padding(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
+        case .ledger:
+            // A table row, 8px 4px over the rows' 1px rule: no icon, the
+            // label in uppercase mono after an arrow (::before "→ "), the
+            // surface on hover.
+            spread(hover: hover, icon: false, font: Fonts.monoNS(10.88, .semibold), tracking: 10.88 * 0.08,
+                   uppercase: true, prefix: "\u{2192} ")
+                .padding(EdgeInsets(top: 8, leading: 4, bottom: 9, trailing: 4))
+                .background(hover ? look.p.bgSurface.color : Color.clear)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(look.p.border.color).frame(height: 1)
+                }
         default:
             // Classic: 7px 11px inside a dashed 1px border, radius 11px;
             // solid and in the accent on hover.
@@ -566,7 +585,9 @@ struct RegionMoreButton: View {
     /// The icon, the label and the count, 10px apart, the count pushed to
     /// the end by its margin-left: auto. That margin is physical: under
     /// dir="rtl" it is past the count, which then keeps by the label.
-    private func spread(hover: Bool, icon: Bool = true, underline: Bool = false) -> some View {
+    private func spread(hover: Bool, icon: Bool = true, font: NSFont = Fonts.bodyNS(12.48, .semibold),
+                        tracking: CGFloat = 0, uppercase: Bool = false, prefix: String = "",
+                        underline: Bool = false) -> some View {
         let color = ink(hover)
         return HStack(spacing: 0) {
             if icon {
@@ -574,7 +595,8 @@ struct RegionMoreButton: View {
                     .frame(width: 25)
                     .padding(.trailing, 10)
             }
-            CSSText(label, Fonts.bodyNS(12.48, .semibold), color, underlineOffset: underline ? 3 : nil)
+            CSSText(prefix + label, font, color, tracking: tracking, uppercase: uppercase,
+                    underlineOffset: underline ? 3 : nil)
             if look.rtl {
                 Color.clear.frame(width: 10, height: 0)
             } else {
