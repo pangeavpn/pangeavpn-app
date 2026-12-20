@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// #regionSlots: the hero's one or two region rows. Tiles (the default
-/// region style) lays them out as a two-column grid of flag-first cards;
-/// every other style falls back to the classic stacked rows.
+/// #regionSlots: the hero's one or two region rows, laid out as the region
+/// style (html[data-region-style]) lays out .region-slots. Classic, the
+/// unscoped rules, stacks the rows 7px apart.
 struct RegionSlots: View {
     let slots: UiNode
     @Environment(\.look) private var look
@@ -11,66 +11,82 @@ struct RegionSlots: View {
     var body: some View {
         let rows = slots.elements.filter { $0.has("region-row") && $0.shown }
         let multihop = slots.has("is-multihop")
-        if look.regionStyle == "tiles" {
-            // grid-template-columns: 1fr 1fr; gap 8px (column-gap 22px with
-            // the multihop arrow between the two).
-            let columnGap: CGFloat = multihop ? 22 : 8
-            Grid(horizontalSpacing: columnGap, verticalSpacing: 8) {
-                ForEach(Array(stride(from: 0, to: rows.count, by: 2)), id: \.self) { i in
-                    GridRow {
-                        RegionRow(row: rows[i], variant: .tile, multihop: multihop)
-                        if i + 1 < rows.count {
-                            RegionRow(row: rows[i + 1], variant: .tile, multihop: multihop)
-                        } else {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
+        switch look.region {
+        case .tiles:
+            tiles(rows, multihop: multihop)
+        default:
+            VStack(spacing: 7) {
+                ForEach(rows, id: \.nid) { row in
+                    RegionRow(row: row, place: .slot, multihop: multihop)
+                }
+            }
+        }
+    }
+
+    /// Tiles: grid-template-columns: 1fr 1fr; gap 8px (column-gap 22px with
+    /// the multihop arrow between the two).
+    private func tiles(_ rows: [UiNode], multihop: Bool) -> some View {
+        let columnGap: CGFloat = multihop ? 22 : 8
+        return Grid(horizontalSpacing: columnGap, verticalSpacing: 8) {
+            ForEach(Array(stride(from: 0, to: rows.count, by: 2)), id: \.self) { i in
+                GridRow {
+                    RegionRow(row: rows[i], place: .slot, multihop: multihop)
+                    if i + 1 < rows.count {
+                        RegionRow(row: rows[i + 1], place: .slot, multihop: multihop)
+                    } else {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     }
                 }
             }
-            .overlay {
-                if multihop {
-                    Text(look.rtl ? "\u{2190}" : "\u{2192}")
-                        .font(Fonts.body(16))
-                        .foregroundStyle(look.accent.color)
-                        .allowsHitTesting(false)
-                        // The stylesheet's ::after, no element of the
-                        // page: the tiles' Entry and Exit tags say it.
-                        .accessibilityHidden(true)
-                }
-            }
-        } else {
-            VStack(spacing: 7) {
-                ForEach(rows, id: \.nid) { row in
-                    RegionRow(row: row, variant: .classic, multihop: multihop)
-                }
+        }
+        .overlay {
+            if multihop {
+                Text(look.rtl ? "\u{2190}" : "\u{2192}")
+                    .font(Fonts.body(16))
+                    .foregroundStyle(look.accent.color)
+                    .allowsHitTesting(false)
+                    // The stylesheet's ::after, no element of the
+                    // page: the tiles' Entry and Exit tags say it.
+                    .accessibilityHidden(true)
             }
         }
     }
 }
 
-/// One .region-row: the flag, the name over the sub line, and either the
-/// load meter or, in multihop, the Entry/Exit tag.
+/// One .region-row, drawn as its region style draws it where it is: in the
+/// hero's slots, straight in a picker group, or as the head of a
+/// .region-wrap, whose wrap draws the border and the fill.
 struct RegionRow: View {
-    /// picker: the full list's roomier row; head: a picker row inside a
-    /// .region-wrap, which draws the border and fill itself.
-    enum Variant { case tile, classic, picker, head }
+    enum Place { case slot, picker, head }
     let row: UiNode
-    let variant: Variant
+    let place: Place
+    /// .region-slots.is-multihop: the load gives way to the Entry/Exit tag.
     var multihop = false
     @Environment(\.look) private var look
 
     private var current: Bool { row.attr("aria-current") == "true" }
     private var entrySlot: Bool { row.has("region-entry-slot") }
-    private var missing: Bool { row.has("is-missing") }
+    /// .region-entry-slot.is-missing: no entry to show, its name in amber.
+    private var missing: Bool { entrySlot && row.has("is-missing") }
+    private var flagNode: UiNode? { row.findClass("region-flag") }
 
     var body: some View {
         NodeButton(row) { hover in
-            switch variant {
-            case .tile: tile(hover: hover)
-            case .classic, .picker, .head: classic(hover: hover)
-            }
+            content(hover: hover)
         }
-        .opacity(row.disabled ? 0.5 : 1)
+        // .region-row.is-entry (the pinned entry's region, which cannot be
+        // the exit) is 0.55; any other disabled button 0.4.
+        .opacity(row.has("is-entry") ? 0.55 : (row.disabled ? 0.4 : 1))
+    }
+
+    @ViewBuilder
+    private func content(hover: Bool) -> some View {
+        switch look.region {
+        case .tiles where place == .slot:
+            tile(hover: hover)
+        default:
+            classic(hover: hover)
+        }
     }
 
     // MARK: Tiles
@@ -81,14 +97,14 @@ struct RegionRow: View {
         let p = look.p
         let borderColor: RGBA = current ? look.accent : (hover ? p.textMuted : p.borderSubtle)
         return VStack(alignment: .leading, spacing: 10) {
-            RegionFlag(svg: row.findClass("region-flag"), width: 38, height: 27, radius: 5)
-            texts(nameSize: 14.72, nameWeight: .bold, subSize: 9.92, subOpacity: 0.8)
+            RegionFlag(svg: flagNode, width: 38, height: 27, radius: 5)
+            texts(name: Fonts.bodyNS(14.72, .bold), sub: Fonts.monoNS(9.92), subOpacity: 0.8)
         }
         // 12px padding inside a 1px border, which strokeBorder leaves out.
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            trailing(tile: true)
+            tileCorner
                 .padding(.top, 13)
                 .padding(.trailing, 13)
         }
@@ -113,114 +129,251 @@ struct RegionRow: View {
         .cssTransition(hover, 0.14)
     }
 
+    /// The tile's top-end corner: the Entry/Exit tag or the stacked load.
+    @ViewBuilder
+    private var tileCorner: some View {
+        if let role = roleNode {
+            RoleTag(node: role, font: Fonts.bodyNS(8, .bold))
+        } else if let load = loadNode {
+            LoadMeter(load: load, kind: .tile)
+        }
+    }
+
     // MARK: Classic
 
     /// padding 7px 11px, radius 11px, gap 8px; the picker's list uses
-    /// bigger rows (13px 12px, gap 12px, a 30x21 flag).
+    /// bigger rows (13px 12px, gap 12px, a 30x21 flag). The border goes
+    /// grey on hover, over the current row's accent too (the hover rule
+    /// is the more specific).
     private func classic(hover: Bool) -> some View {
         let p = look.p
-        let picker = variant == .picker || variant == .head
-        let bare = variant == .head
-        let borderColor: RGBA = current ? look.accent : (hover ? p.textMuted : p.borderSubtle)
-        return HStack(spacing: picker ? 12 : 8) {
-            RegionFlag(svg: row.findClass("region-flag"), width: picker ? 30 : 25, height: picker ? 21 : 18, radius: 2.5)
-            texts(nameSize: picker ? 14.4 : 13.12, nameWeight: .semibold, subSize: picker ? 9.92 : 10.56,
-                  subOpacity: 1, subTop: picker ? 3 : 1)
-            Spacer(minLength: 0)
-            trailing(tile: false)
-        }
+        let list = place != .slot
+        let bare = place == .head
+        let border: RGBA = hover ? p.textMuted : (current ? look.accent : p.borderSubtle)
+        // --accent-glow over whatever is under the row, as the CSS has it.
+        let fill: RGBA = current ? look.accentGlow : p.bgSurface
         // The CSS border takes a pixel each side that strokeBorder does not;
         // the head's border is its wrap's, which pads itself.
-        .padding(.vertical, (picker ? 13 : 7) + (bare ? 0 : 1))
-        .padding(.horizontal, (picker ? 12 : 11) + (bare ? 0 : 1))
+        let edge: CGFloat = bare ? 0 : 1
+        return line(gap: list ? 12 : 8, load: .classic, flag: {
+            RegionFlag(svg: flagNode, width: list ? 30 : 25, height: list ? 21 : 18, radius: 2.5)
+        }, texts: {
+            texts(name: Fonts.bodyNS(list ? 14.4 : 13.12, .semibold), sub: Fonts.monoNS(list ? 9.92 : 10.56),
+                  subTop: list ? 3 : 1)
+        })
+        .padding(.vertical, (list ? 13 : 7) + edge)
+        .padding(.horizontal, (list ? 12 : 11) + edge)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 11).fill(bare ? Color.clear : (current ? look.accentGlow.over(p.bgSurface) : p.bgSurface).color))
+        .background(RoundedRectangle(cornerRadius: 11).fill(bare ? Color.clear : fill.color))
         .overlay(
             RoundedRectangle(cornerRadius: 11)
-                .strokeBorder(bare ? Color.clear : borderColor.color, style: StrokeStyle(lineWidth: 1, dash: entrySlot ? [4, 3] : []))
+                .strokeBorder(bare ? Color.clear : border.color, style: StrokeStyle(lineWidth: 1, dash: entrySlot ? [4, 3] : []))
         )
         .cssTransition(hover, 0.14)
     }
 
     // MARK: Parts
 
-    private func texts(nameSize: CGFloat, nameWeight: NSFont.Weight, subSize: CGFloat, subOpacity: Double,
-                       subTop: CGFloat = 1) -> some View {
+    /// The row's load, unless the multihop hero hides it.
+    private var loadNode: UiNode? {
+        guard !multihop, let load = row.findClass("server-picker-overlay-item-load"), load.shown else { return nil }
+        return load
+    }
+
+    /// .region-role: the multihop hero's Entry/Exit tag.
+    private var roleNode: UiNode? {
+        guard let role = row.findClass("region-role"), role.shown else { return nil }
+        return role
+    }
+
+    /// .region-entry-badge: the entry's region in the multihop picker.
+    private var badgeNode: UiNode? {
+        guard let badge = row.findClass("region-entry-badge"), badge.shown else { return nil }
+        return badge
+    }
+
+    /// A .region-row's flex line: the flag, the texts, then what trails
+    /// them, `gap` apart (the trailing parts: see `trailing`).
+    private func line<Flag: View, Texts: View>(gap: CGFloat, load: LoadMeter.Kind, mono: Bool = false,
+                                                 @ViewBuilder flag: () -> Flag,
+                                                 @ViewBuilder texts: () -> Texts) -> some View {
+        HStack(spacing: 0) {
+            flag()
+            texts().padding(.leading, gap)
+            trailing(gap: gap, load: load, mono: mono)
+        }
+    }
+
+    /// What follows the texts: the load, the entry badge (margin-left 8px)
+    /// and the role tag. The load's margin-left: auto, and the role's
+    /// margin-inline-start: auto, give them the room that is left before
+    /// them. Under dir="rtl" the load's margin is still on its left, past
+    /// it: the load keeps by the text and the room is left beyond.
+    @ViewBuilder
+    private func trailing(gap: CGFloat, load kind: LoadMeter.Kind, mono: Bool) -> some View {
+        let load = loadNode
+        let badge = badgeNode
+        let role = roleNode
+        let hug = look.rtl && load != nil
+        let tagFont = mono ? Fonts.monoNS(8, .bold) : Fonts.bodyNS(8, .bold)
+        HStack(spacing: 0) {
+            if load != nil || role != nil {
+                if hug {
+                    Color.clear.frame(width: gap, height: 0)
+                } else {
+                    Spacer(minLength: gap)
+                }
+            } else if badge != nil {
+                Color.clear.frame(width: gap, height: 0)
+            }
+            if let load {
+                LoadMeter(load: load, kind: kind)
+            }
+            if let badge {
+                EntryBadge(node: badge, font: tagFont)
+                    .padding(look.left, 8)
+                    .padding(.leading, load != nil ? gap : 0)
+            }
+            if let role {
+                RoleTag(node: role, font: tagFont)
+                    .padding(.leading, load != nil || badge != nil ? gap : 0)
+            }
+            if hug || (load == nil && role == nil) {
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    /// .region-text: the name over the sub line, which is left out when
+    /// empty.
+    private func texts(name: NSFont, nameColor: RGBA? = nil, sub: NSFont, subColor: RGBA? = nil,
+                       subOpacity: Double = 1, subTop: CGFloat = 1) -> some View {
         let p = look.p
-        let nameColor = missing ? p.warning : p.textPrimary
+        let ink = missing ? p.warning : (nameColor ?? p.textPrimary)
         return VStack(alignment: .leading, spacing: 0) {
-            CSSText(row.findClass("region-name")?.textContent ?? "", Fonts.bodyNS(nameSize, nameWeight), nameColor.color)
+            CSSText(row.findClass("region-name")?.textContent ?? "", name, ink.color)
                 .truncationMode(.tail)
-            if let sub = row.findClass("region-sub"), sub.shown, !sub.textContent.isEmpty {
-                // line-height: normal, as Chromium rounds Menlo's metrics:
-                // Text's own line ran a pixel over.
-                CSSText(sub.textContent, Fonts.monoNS(subSize), p.textSecondary.color,
-                        lineHeight: cssNormalLineHeight(Fonts.monoNS(subSize)))
+            if let subNode = row.findClass("region-sub"), subNode.shown, !subNode.textContent.isEmpty {
+                // line-height: normal, as Chromium rounds the font's
+                // metrics: Text's own line ran a pixel over for Menlo.
+                CSSText(subNode.textContent, sub, (subColor ?? p.textSecondary).color,
+                        lineHeight: cssNormalLineHeight(sub))
                     .truncationMode(.tail)
                     .opacity(subOpacity)
                     .padding(.top, subTop)
             }
         }
     }
-
-    /// The load meter (bar and percentage) or the multihop role tag.
-    @ViewBuilder
-    private func trailing(tile: Bool) -> some View {
-        if let role = row.findClass("region-role"), role.shown {
-            CSSText(role.textContent, Fonts.bodyNS(8, .bold), look.p.textMuted.color, tracking: 8 * 0.14, uppercase: true)
-        } else if !multihop, let load = row.findClass("server-picker-overlay-item-load"), load.shown {
-            LoadMeter(load: load, tile: tile)
-        }
-    }
 }
 
-/// .server-picker-overlay-item-load: a bar filled by load (green, amber,
-/// red) and the percentage. Tiles stack them (34x4, gap 4) at the end.
-struct LoadMeter: View {
-    let load: UiNode
-    let tile: Bool
+/// .region-role: Entry or Exit, 0.5rem, bold, tracked, muted.
+struct RoleTag: View {
+    let node: UiNode
+    let font: NSFont
     @Environment(\.look) private var look
 
     var body: some View {
-        let p = look.p
-        let fillColor: RGBA = load.has("load-high") ? p.danger : (load.has("load-mid") ? p.warning : p.success)
-        let pct = load.findClass("load-fill")?.css("width").flatMap { Double($0.replacingOccurrences(of: "%", with: "")) } ?? 0
-        let barWidth: CGFloat = tile ? 34 : 42
-        let barHeight: CGFloat = tile ? 4 : 5
-        let bar = ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 3).fill(p.border.color)
-            RoundedRectangle(cornerRadius: 3).fill(fillColor.color)
-                .frame(width: barWidth * CGFloat(max(0, min(100, pct))) / 100)
-        }
-        .frame(width: barWidth, height: barHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 3))
-        let text = CSSText(load.findClass("load-pct")?.textContent ?? "", Fonts.bodyNS(tile ? 10.56 : 11.52), p.textMuted.color,
-                           align: .trailing)
-            .monospacedDigit()
-        if tile {
-            VStack(alignment: .trailing, spacing: 4) {
-                bar
-                text
-            }
-        } else {
-            HStack(spacing: 8) {
-                bar
-                text.frame(minWidth: 30, alignment: .trailing)
-            }
-        }
+        CSSText(node.textContent, font, look.p.textMuted.color, tracking: font.pointSize * 0.14, uppercase: true)
+            .fixedSize()
     }
 }
 
-/// .region-flag: the inline flag SVG, rounded, with its 1px ring.
+/// .region-entry-badge: the entry's region in the exit list, an accent
+/// outline (padding 1px 5px, radius 4px) around a tracked word.
+struct EntryBadge: View {
+    let node: UiNode
+    let font: NSFont
+    var radius: CGFloat = 4
+    @Environment(\.look) private var look
+
+    var body: some View {
+        CSSText(node.textContent, font, look.accent.color, tracking: font.pointSize * 0.11, uppercase: true)
+            .fixedSize()
+            // 1px 5px inside the 1px border.
+            .padding(.vertical, 2)
+            .padding(.horizontal, 6)
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(look.accent.color, lineWidth: 1))
+    }
+}
+
+/// .server-picker-overlay-item-load: how full a server is, as each region
+/// style draws it. The fill's colour follows load-low/-mid/-high.
+struct LoadMeter: View {
+    enum Kind: Equatable {
+        /// The 42x5 bar, then the percentage (0.72rem, min-width 30px,
+        /// right-aligned) 6px on.
+        case classic
+        /// Tiles' hero: a 34x4 bar over the percentage (0.66rem), at the end.
+        case tile
+    }
+
+    let load: UiNode
+    let kind: Kind
+    @Environment(\.look) private var look
+
+    private var fill: RGBA {
+        let p = look.p
+        return load.has("load-high") ? p.danger : (load.has("load-mid") ? p.warning : p.success)
+    }
+
+    /// The fill's inline width, as a fraction of the bar.
+    private var fraction: CGFloat {
+        let pct = load.findClass("load-fill")?.css("width").flatMap { Double($0.replacingOccurrences(of: "%", with: "")) } ?? 0
+        return CGFloat(max(0, min(100, pct))) / 100
+    }
+
+    private var pct: String { load.findClass("load-pct")?.textContent ?? "" }
+
+    var body: some View {
+        let p = look.p
+        switch kind {
+        case .classic:
+            HStack(spacing: 6) {
+                bar(width: 42, height: 5, track: p.border)
+                number(Fonts.bodyNS(11.52))
+                    .frame(minWidth: 30, alignment: .trailing)
+            }
+        case .tile:
+            VStack(alignment: .trailing, spacing: 4) {
+                bar(width: 34, height: 4, track: p.border)
+                number(Fonts.bodyNS(10.56))
+            }
+        }
+    }
+
+    /// .load-bar with its .load-fill: radius 3px, the fill from the start
+    /// edge (a block's, so from the right under dir="rtl").
+    private func bar(width: CGFloat, height: CGFloat, track: RGBA) -> some View {
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 3).fill(track.color)
+            RoundedRectangle(cornerRadius: 3).fill(fill.color)
+                .frame(width: width * fraction)
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+    }
+
+    /// .load-pct: tabular figures, muted, right-aligned in its box.
+    private func number(_ font: NSFont, color: RGBA? = nil, tracking: CGFloat = 0) -> some View {
+        CSSText(pct, font, (color ?? look.p.textMuted).color, tracking: tracking, align: .trailing)
+            .monospacedDigit()
+    }
+}
+
+/// .region-flag: the inline flag SVG, rounded, with its 1px ring
+/// (box-shadow: 0 0 0 1px, a light one in the dark theme), or cropped to a
+/// circle (clip-path: circle(r) at the centre) with no ring.
 struct RegionFlag: View {
     let svg: UiNode?
     let width: CGFloat
     let height: CGFloat
-    let radius: CGFloat
+    var radius: CGFloat = 0
+    /// The circle's diameter, when clip-path crops the flag to one.
+    var circle: CGFloat?
     @Environment(\.look) private var look
 
     var body: some View {
-        Group {
+        let art = Group {
             if let view = SvgView(node: svg) {
                 view
             } else {
@@ -228,12 +381,19 @@ struct RegionFlag: View {
             }
         }
         .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: radius))
-        .overlay(
-            RoundedRectangle(cornerRadius: radius)
-                .stroke(look.p.flagRing.color, lineWidth: 1)
-                .padding(-0.5)
-        )
+        if let diameter = circle {
+            art.mask {
+                Circle().frame(width: diameter, height: diameter)
+            }
+        } else {
+            art
+                .clipShape(RoundedRectangle(cornerRadius: radius))
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius)
+                        .stroke(look.p.flagRing.color, lineWidth: 1)
+                        .padding(-0.5)
+                )
+        }
     }
 }
 

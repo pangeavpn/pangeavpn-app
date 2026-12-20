@@ -140,19 +140,27 @@ struct DomElement: View {
 }
 
 /// .update-close and its relatives: a 32px accent circle with an X of two
-/// 14x2 bars in the accent text colour.
+/// 14x2 bars in the accent text colour. The picker's is drawn at its own
+/// size, and two region styles fill it with one colour, hovered or not
+/// (an !important the hover rule cannot beat), and may colour the bars.
 struct CloseButton: View {
     let node: UiNode
+    var size: CGFloat = 32
+    /// A fill that stays on hover; nil: the accent, its hover shade on hover.
+    var fill: RGBA?
+    /// The bars' colour; nil: the accent text colour.
+    var bars: RGBA?
     @Environment(\.look) private var look
 
     var body: some View {
         NodeButton(node) { hover in
+            let ink = (bars ?? look.accentText).color
             ZStack {
-                Circle().fill((hover ? look.accentHover : look.accent).color)
-                RoundedRectangle(cornerRadius: 1).fill(look.accentText.color).frame(width: 14, height: 2).rotationEffect(.degrees(45))
-                RoundedRectangle(cornerRadius: 1).fill(look.accentText.color).frame(width: 14, height: 2).rotationEffect(.degrees(-45))
+                Circle().fill((fill ?? (hover ? look.accentHover : look.accent)).color)
+                RoundedRectangle(cornerRadius: 1).fill(ink).frame(width: 14, height: 2).rotationEffect(.degrees(45))
+                RoundedRectangle(cornerRadius: 1).fill(ink).frame(width: 14, height: 2).rotationEffect(.degrees(-45))
             }
-            .frame(width: 32, height: 32)
+            .frame(width: size, height: size)
             .cssTransition(hover)
         }
     }
