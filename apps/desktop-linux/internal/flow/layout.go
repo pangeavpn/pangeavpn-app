@@ -155,6 +155,9 @@ type Layout struct {
 	// Class is a CSS class the element takes while the rule matches, for
 	// what GTK CSS cannot select (a :has() state).
 	Class string
+	// Clip is overflow: hidden: the box clips what it holds to its
+	// rounded corners.
+	Clip bool
 }
 
 // Content is CSS content: a string, a custom property of <html> holding
@@ -198,7 +201,7 @@ func (l Layout) sig() string {
 	return fmt.Sprintf("%d%v%v%d%d%d%v%v%v%v%d%d%d%d%d%v%v%v%s%d%v%v%d|%s",
 		l.Display, l.Row, l.Column, l.Cols, l.Align, l.Justify, l.Wrap, l.Grow, l.AlignSelf != 0, l.MarginStartAuto,
 		l.Width, l.MaxWidth, l.Height, l.Gap, l.RowGap, l.Scroll, l.ScrollX, l.Scrollbar, l.Special, l.IconSize, l.NoPointer,
-		l.InlineLine, l.HiddenHeight, l.Tracks) + fmt.Sprintf("|%v|%v|%v|%v", l.Radius, l.ClipCircle, l.NoRing, l.Bleed)
+		l.InlineLine, l.HiddenHeight, l.Tracks) + fmt.Sprintf("|%v|%v|%v|%v|%v", l.Radius, l.ClipCircle, l.NoRing, l.Bleed, l.Clip)
 }
 
 // IsRow reports children laid side by side.
@@ -317,6 +320,9 @@ func (l *Layout) merge(o Layout) {
 	}
 	if o.Class != "" {
 		l.Class = o.Class
+	}
+	if o.Clip {
+		l.Clip = true
 	}
 }
 

@@ -12,7 +12,9 @@ import (
 
 func init() {
 	// The full-screen server picker: z-index 1500, shown with .visible.
-	registerScreen(screenSpec{ID: "serverPickerOverlay", Z: 1500, Shown: shownWithClass("visible")})
+	// In the sheet and drawer styles it slides in over a scrim
+	// (screen_sheet.go).
+	registerScreen(screenSpec{ID: "serverPickerOverlay", Z: 1500, Shown: shownWithClass("visible"), Place: placePicker, Motion: pickerMotion})
 	// The multihop entry popover (z-index 40), opened from the Entry tile.
 	// It is the hero card's child in index.html; the shell draws the card
 	// by hand, so the popover sits on the window's overlay where

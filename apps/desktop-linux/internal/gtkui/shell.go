@@ -49,6 +49,10 @@ type Shell struct {
 	flow    *flowView
 	screens []*screen
 	layers  []layer // the overlay's layers in z order
+	// scrim dims the window under the sliding server picker, slide moves
+	// it (screen_sheet.go).
+	scrim *gtk.Box
+	slide pickerSlide
 	// backdrop is the modals' blurred backdrop (nil with no blurring screen).
 	backdrop *backdrop
 
@@ -86,6 +90,7 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 	s.menu = newMenuView(s)
 	s.login = newLoginView(s)
 	s.loading = newLoadingView()
+	s.scrim = newScrim()
 	s.acc.bind(s.loading.title, "loadingScreen h1")
 	// styles.css's z-indexes: the shell (1) with its message (5) and menu
 	// (100), the sign-in screen (900), loading (1000); the flow screens
@@ -96,6 +101,8 @@ func newShell(win *gtk.ApplicationWindow, sess *uisession.Session, m *mapdraw.Ma
 		layer{100, s.menu.root},
 		layer{900, s.login.root},
 		layer{1000, s.loading.root},
+		// Under the server picker (1500), over everything else.
+		layer{1500, s.scrim},
 	)
 	// What the page makes inert or hides is out of a screen reader's reach.
 	s.acc.layer(s.main.outer, ".shell")

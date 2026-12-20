@@ -400,6 +400,10 @@ func (f *flowView) build(it flow.Item) *flowWidget {
 	}
 	w.main = gtk.BaseWidget(main)
 	w.outer = main
+	if it.Layout.Clip {
+		// overflow: hidden, to the rounded corners.
+		w.main.SetOverflow(gtk.OverflowHidden)
+	}
 	if w.over != nil && !w.btnOver {
 		w.outer = w.over
 	}
