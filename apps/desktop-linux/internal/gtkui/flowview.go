@@ -616,10 +616,11 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			}
 			w.gridLM.items[key] = c.Layout
 		case w.wrapLM != nil:
-			if w.wrapLM.full[key] != c.Layout.FullLine {
+			if w.wrapLM.full[key] != c.Layout.FullLine || w.wrapLM.grow[key] != c.Layout.Grow {
 				relaid = true
 			}
 			w.wrapLM.full[key] = c.Layout.FullLine
+			w.wrapLM.grow[key] = c.Layout.Grow
 		}
 		if c.Layout.Abs && w.over != nil {
 			if old, ok := w.pos[key]; !ok || old.Inset != c.Layout.Inset || old.MidX != c.Layout.MidX || old.MidY != c.Layout.MidY || old.FracX != c.Layout.FracX || old.FracW != c.Layout.FracW || old.Aspect != c.Layout.Aspect {
@@ -841,9 +842,10 @@ func (f *flowView) placeChild(c *gtk.Widget, it flow.Item, parent flow.Layout, r
 		if !expand && mainAlign == gtk.AlignFill {
 			mainAlign = gtk.AlignStart
 		}
-		if it.Layout.FullLine && parent.Wrap {
-			// flex-basis: 100%: its line is its width.
-			mainAlign = gtk.AlignFill
+		if (it.Layout.FullLine || it.Layout.Grow) && parent.Wrap {
+			// flex-basis: 100%, or flex-grow: its slot on the line is its
+			// width (and not the free space beyond, a box's hexpand).
+			mainAlign, expand = gtk.AlignFill, false
 		}
 		c.SetHAlign(mainAlign)
 		c.SetHExpand(expand)

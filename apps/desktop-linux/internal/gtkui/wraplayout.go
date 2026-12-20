@@ -20,8 +20,9 @@ import (
 type wrapLayout struct {
 	gtk.LayoutManager
 	plan flow.WrapPlan
-	// full are the children with flex-basis: 100%, by widget.
-	full map[uintptr]bool
+	// full are the children with flex-basis: 100%, grow those with
+	// flex-grow, by widget.
+	full, grow map[uintptr]bool
 }
 
 var wrapLayoutType = coreglib.RegisterSubclass[*wrapLayout](
@@ -41,6 +42,7 @@ func newWrapBox(colGap, rowGap int, justify flow.Align) (*gtk.Box, *wrapLayout) 
 	lm := wrapLayoutType.New()
 	lm.plan = flow.WrapPlan{Gap: colGap, RowGap: rowGap, Justify: justify}
 	lm.full = map[uintptr]bool{}
+	lm.grow = map[uintptr]bool{}
 	b.SetLayoutManager(lm)
 	return b, lm
 }
@@ -58,7 +60,8 @@ func (l *wrapLayout) lines(w gtk.Widgetter, width int) ([]wrapItem, []int) {
 	in := make([]flow.WrapItem, len(parts))
 	for i, p := range parts {
 		_, nat, _, _ := p.Measure(gtk.OrientationHorizontal, -1)
-		in[i] = flow.WrapItem{Width: nat, FullLine: l.full[coreglib.InternObject(p).Native()]}
+		key := coreglib.InternObject(p).Native()
+		in[i] = flow.WrapItem{Width: nat, FullLine: l.full[key], Grow: l.grow[key]}
 	}
 	var items []wrapItem
 	var heights []int

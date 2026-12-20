@@ -261,3 +261,14 @@ func TestWrapLines(t *testing.T) {
 		t.Errorf("unbounded: %+v", start)
 	}
 }
+
+// flex: 1 1 200px in a 574px wrapping row (a poster region's servers):
+// two to a line, each growing to half of it.
+func TestWrapGrow(t *testing.T) {
+	g := WrapItem{Width: 200, Grow: true}
+	slots := WrapPlan{Gap: 6}.Lines(574, []WrapItem{g, g, g, {Width: 50}})
+	want := []WrapSlot{{X: 0, Line: 0, W: 284}, {X: 290, Line: 0, W: 284}, {X: 0, Line: 1, W: 518}, {X: 524, Line: 1, W: 50}}
+	if !reflect.DeepEqual(slots, want) {
+		t.Errorf("grown: %+v", slots)
+	}
+}

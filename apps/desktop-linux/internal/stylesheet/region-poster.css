@@ -1,0 +1,178 @@
+/*
+ * styles.css "5 · POSTER", window.pangea.region-poster: each row backed by
+ * its own flag, blurred and darkened under the text, in the same near
+ * black and white whatever the theme. flow/rules_region_poster.go carries
+ * the layout: the flag and the gradient are positioned children drawn
+ * under the row's content, the row clips them to its corners. A rule
+ * here ties with region-base.css's and picker.css's of the same shape
+ * and wins by coming later, or outranks them.
+ */
+
+/* padding 12px 16px, radius 16, a white hairline at 0.08 over #0c0b0b. */
+window.pangea.region-poster button.region-row,
+window.pangea.region-poster button.region-row:hover,
+window.pangea.region-poster button.region-row.aria-current {
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #0c0b0b;
+  background-image: none;
+  box-shadow: none;
+}
+
+window.pangea.region-poster button.region-row.aria-current {
+  border-color: alpha(@accent, 0.9);
+  box-shadow: 0 0 0 3px alpha(@accent, 0.25), 0 8px 30px alpha(@accent, 0.25);
+}
+
+/* The poster's border outranks the base's dash in styles.css. */
+window.pangea.region-poster .flow-hero button.region-row.region-entry-slot {
+  border-style: solid;
+}
+
+/* The flag: blur(18px) saturate(1.5) at 0.45; current 0.75; hovered
+   0.7, blur(12px) saturate(1.7). */
+window.pangea.region-poster drawingarea.region-flag {
+  min-width: 0;
+  min-height: 0;
+  filter: blur(18px) saturate(1.5);
+  opacity: 0.45;
+  transition: opacity 200ms ease, filter 200ms ease;
+}
+
+window.pangea.region-poster button.region-row.aria-current drawingarea.region-flag {
+  opacity: 0.75;
+}
+
+window.pangea.region-poster button.region-row:hover:not(:disabled) drawingarea.region-flag {
+  opacity: 0.7;
+  filter: blur(12px) saturate(1.7);
+}
+
+window.pangea.region-poster box.region-row-after {
+  background-image: linear-gradient(90deg, rgba(10, 9, 9, 0.75) 0%, rgba(10, 9, 9, 0.2) 60%, rgba(10, 9, 9, 0.6) 100%);
+}
+
+/* 1.02rem 800, -0.01em, white over a soft shadow: normal is 19px. */
+window.pangea.region-poster label.region-name {
+  font-size: 16.32px;
+  font-weight: 800;
+  line-height: 19px;
+  letter-spacing: -0.16px;
+  color: #fff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* 0.6rem, 0.04em, white at 0.7: normal is 11px. */
+window.pangea.region-poster label.region-sub {
+  font-size: 9.6px;
+  line-height: 11px;
+  letter-spacing: 0.38px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* 1.15rem 800, -0.02em, white: normal is 21px; the bar 38x3. */
+window.pangea.region-poster label.load-pct {
+  font-size: 18.4px;
+  font-weight: 800;
+  line-height: 21px;
+  letter-spacing: -0.37px;
+  color: #fff;
+}
+
+window.pangea.region-poster box.load-bar {
+  min-width: 0;
+  min-height: 0;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+/* The door: radius 16, a solid border the hover keeps, padding 10px 14px. */
+window.pangea.region-poster .flow-hero button.region-more,
+window.pangea.region-poster .flow-hero button.region-more:hover {
+  border: 1px solid @border;
+  border-radius: 16px;
+  padding: 10px 14px;
+}
+
+/* ── The picker ─────────────────────────────────────────── */
+
+window.pangea.region-poster box.server-picker-overlay-header {
+  border: none;
+  padding: 22px 28px 6px;
+}
+
+/* 1.7rem 800, -0.03em: normal is 31px. */
+window.pangea.region-poster label.server-picker-overlay-title {
+  font-size: 27.2px;
+  font-weight: 800;
+  line-height: 31px;
+  letter-spacing: -0.82px;
+  color: @text_primary;
+}
+
+window.pangea.region-poster box.server-picker-overlay-list {
+  padding: 12px 22px 30px 28px;
+}
+
+/* Posters: padding 20px 18px (min-height 76), those without a chevron
+   54px at the end so the figures line up; 1.15rem names (normal 21px). */
+window.pangea.region-poster .server-picker-overlay-list button.region-row,
+window.pangea.region-poster .server-picker-overlay-list button.region-row:hover,
+window.pangea.region-poster .server-picker-overlay-list button.region-row.aria-current {
+  padding: 20px 18px;
+}
+
+window.pangea.region-poster .server-picker-overlay-list box.region-group > button.region-row {
+  padding-right: 54px;
+}
+
+window.pangea.region-poster .server-picker-overlay-list label.region-name {
+  font-size: 18.4px;
+  line-height: 21px;
+}
+
+/* A region with several servers: the wrap is bare, its row the poster
+   (54px at the end for the chevron over it). */
+window.pangea.region-poster .server-picker-overlay-list box.region-wrap,
+window.pangea.region-poster .server-picker-overlay-list box.region-wrap:hover,
+window.pangea.region-poster .server-picker-overlay-list box.region-wrap.data-current-true {
+  border: none;
+  border-radius: 16px;
+  background: none;
+}
+
+window.pangea.region-poster .region-head button.region-row,
+window.pangea.region-poster .region-head button.region-row:hover,
+window.pangea.region-poster .region-head button.region-row.aria-current {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background-color: #0c0b0b;
+  box-shadow: none;
+  padding-right: 54px;
+}
+
+window.pangea.region-poster box.region-wrap.data-current-true .region-head button.region-row {
+  border-color: alpha(@accent, 0.9);
+  box-shadow: 0 0 0 3px alpha(@accent, 0.25), 0 8px 30px alpha(@accent, 0.25);
+}
+
+/* The chevron: a 30px white disc at 0.12 (its backdrop blur is not
+   drawn), the arrow white. */
+window.pangea.region-poster .server-picker-overlay-list button.region-expand,
+window.pangea.region-poster .server-picker-overlay-list button.region-expand:hover {
+  border: none;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+window.pangea.region-poster .server-picker-overlay-list box.region-nodes {
+  border: none;
+  padding: 8px 0 0;
+}
+
+window.pangea.region-poster .server-picker-overlay-list button.region-node {
+  border: 1px solid @border;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
