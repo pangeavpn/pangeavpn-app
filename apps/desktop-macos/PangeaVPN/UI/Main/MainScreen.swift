@@ -587,6 +587,15 @@ struct RegionMoreButton: View {
                 .padding(.vertical, 9)
                 .padding(.horizontal, 12)
                 .background(RoundedRectangle(cornerRadius: 14).fill(look.p.bgSurface.color))
+        case .poster:
+            // Radius 16, padding 10px 14px inside a solid 1px border, which
+            // keeps its colour on hover (the style's rule is as specific
+            // as the base hover rule, and later): only the icon and the
+            // label take the accent.
+            spread(hover: hover)
+                .padding(.vertical, 11)
+                .padding(.horizontal, 15)
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(look.p.border.color, lineWidth: 1))
         default:
             // Classic: 7px 11px inside a dashed 1px border, radius 11px;
             // solid and in the accent on hover.

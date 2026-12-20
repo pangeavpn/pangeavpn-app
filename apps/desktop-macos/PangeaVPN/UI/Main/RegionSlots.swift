@@ -126,6 +126,8 @@ struct RegionRow: View {
             chips()
         case .sheet:
             sheet(hover: hover)
+        case .poster:
+            poster(hover: hover)
         default:
             classic(hover: hover)
         }
@@ -365,6 +367,103 @@ struct RegionRow: View {
         .cssTransition(hover, 0.14)
     }
 
+    // MARK: Poster
+
+    /// Poster: a dark card (#0c0b0b, radius 16, a 1px white border at
+    /// 0.08), padding 12px 16px (20px 18px in the list, 54px on the right
+    /// of a row with no chevron and of a wrap's head, where the chevron
+    /// floats), min-height 54px (76px). The flag is not in the line: it
+    /// backs the card, blurred, under a shade. The name in heavy white,
+    /// the figure big and white over a thin bar. The current card's border
+    /// is the accent at 0.9 with a 3px accent ring and an accent glow
+    /// (box-shadows, outside its clip). The colours are the same in the
+    /// light theme.
+    private func poster(hover: Bool) -> some View {
+        let list = place != .slot
+        let shape = RoundedRectangle(cornerRadius: 16)
+        let border: RGBA = current ? look.accent.alpha(0.9) : RGBA(1, 1, 1, 0.08)
+        let side: CGFloat = list ? 18 : 16
+        let right: CGFloat = place == .head || lone ? 54 : side
+        let pad: CGFloat = list ? 20 : 12
+        return HStack(spacing: 0) {
+            posterTexts(list: list)
+            trailing(gap: list ? 12 : 8, load: .poster(stacked: true), mono: false)
+        }
+        // The padding and the 1px border.
+        .padding(look.insets(pad + 1, right + 1, pad + 1, side + 1))
+        .frame(maxWidth: .infinity, minHeight: list ? 76 : 54, alignment: .leading)
+        .background { posterArt(hover: hover) }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(border.color, lineWidth: 1))
+        .background {
+            if current {
+                // Drawn outside the card, which is opaque over them: the
+                // glow (0 8px 30px) under the ring (0 0 0 3px, so a radius
+                // of 19), both the accent at 0.25.
+                ZStack {
+                    shape.fill(Color.black)
+                        .shadow(color: look.accent.alpha(0.25).color, radius: 15, x: 0, y: 8)
+                    RoundedRectangle(cornerRadius: 19)
+                        .fill(look.accent.alpha(0.25).color)
+                        .padding(-3)
+                }
+            }
+        }
+    }
+
+    /// The card's art, under its content (z-index: -1): the flag 130% of
+    /// the padding box wide (30:21), centred on it, blurred 18px and
+    /// saturated 1.5 at 0.45 (the current card's 0.75; on hover 0.7,
+    /// blurred 12px, saturated 1.7, over 0.2s), then the ::after shade,
+    /// left to right: rgba(10,9,9) at 0.75, 0.2 at 60%, 0.6.
+    private func posterArt(hover: Bool) -> some View {
+        let shade = RGBA.bytes(10, 9, 9)
+        return GeometryReader { g in
+            let width = max(0, g.size.width - 2) * 1.3
+            ZStack {
+                RGBA(hex: 0x0C0B0B).color
+                Group {
+                    if let art = SvgView(node: flagNode) {
+                        art.frame(width: width, height: width * 21 / 30)
+                    }
+                }
+                .blur(radius: hover ? 12 : 18)
+                .saturation(hover ? 1.7 : 1.5)
+                .opacity(hover ? 0.7 : (current ? 0.75 : 0.45))
+                .animation(.easeInOut(duration: 0.2), value: hover)
+                .frame(width: g.size.width, height: g.size.height)
+                LinearGradient(stops: [
+                    .init(color: shade.alpha(0.75).color, location: 0),
+                    .init(color: shade.alpha(0.2).color, location: 0.6),
+                    .init(color: shade.alpha(0.6).color, location: 1),
+                ], startPoint: .leading, endPoint: .trailing)
+                    // 90deg runs left to right under dir="rtl" too.
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Poster's .region-text: the name (1.02rem, 1.15rem in the list, 800,
+    /// tracked -0.01em, white, a soft black text-shadow) over the sub
+    /// (0.6rem mono, white at 0.7, tracked 0.04em).
+    private func posterTexts(list: Bool) -> some View {
+        let name = Fonts.bodyNS(list ? 18.4 : 16.32, .heavy)
+        let sub = Fonts.monoNS(9.6)
+        return VStack(alignment: .leading, spacing: 0) {
+            CSSText(row.findClass("region-name")?.textContent ?? "", name,
+                    (missing ? look.p.warning : RGBA(1, 1, 1)).color, tracking: name.pointSize * -0.01)
+                .truncationMode(.tail)
+                .shadow(color: Color.black.opacity(0.6), radius: 4, x: 0, y: 1)
+            if let subNode = row.findClass("region-sub"), subNode.shown, !subNode.textContent.isEmpty {
+                CSSText(subNode.textContent, sub, RGBA(1, 1, 1, 0.7).color, tracking: 9.6 * 0.04,
+                        lineHeight: cssNormalLineHeight(sub))
+                    .truncationMode(.tail)
+                    .padding(.top, list ? 3 : 1)
+            }
+        }
+    }
+
     // MARK: Parts
 
     /// The row's load, unless the multihop hero hides it.
@@ -531,6 +630,11 @@ struct LoadMeter: View {
         /// Sheet and drawer: no bar; the figure (min-width 30px) with a
         /// 6px dot before it (::before), `gap` apart.
         case dotPct(size: CGFloat, gap: CGFloat)
+        /// Poster: the figure big (1.15rem, 800, white, tracked -0.02em)
+        /// and a 38x3 bar on white at 0.2: stacked, the figure over the
+        /// bar 3px apart at the end (a row's column-reverse), else the bar
+        /// then the figure, 6px apart (a server's row).
+        case poster(stacked: Bool)
     }
 
     let load: UiNode
@@ -591,6 +695,20 @@ struct LoadMeter: View {
                 number(Fonts.bodyNS(size))
             }
             .frame(minWidth: 30, alignment: .leading)
+        case .poster(let stacked):
+            let figure = number(Fonts.bodyNS(18.4, .heavy), color: RGBA(1, 1, 1), tracking: 18.4 * -0.02)
+                .frame(minWidth: 30, alignment: .trailing)
+            if stacked {
+                VStack(alignment: .trailing, spacing: 3) {
+                    figure
+                    bar(width: 38, height: 3, track: RGBA(1, 1, 1, 0.2))
+                }
+            } else {
+                HStack(spacing: 6) {
+                    bar(width: 38, height: 3, track: RGBA(1, 1, 1, 0.2))
+                    figure
+                }
+            }
         }
     }
 
