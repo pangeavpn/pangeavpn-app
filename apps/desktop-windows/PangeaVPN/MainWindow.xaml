@@ -139,14 +139,16 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
+                            <!-- classic's border: 1px dashed in the border colour, which a Border cannot draw -->
+                            <Rectangle x:Name="RegionMoreDash" StrokeThickness="1" StrokeDashArray="3,3" IsHitTestVisible="False" Visibility="Collapsed" />
                             <c:AriaButton x:Name="ServerPickerBtn" Style="{StaticResource RegionMoreButton}" Height="28">
-                                <Grid ColumnSpacing="10">
+                                <Grid x:Name="RegionMoreContent" ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="25" />
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <c:VectorIcon Icon="regionMore" Width="16" Height="16" HorizontalAlignment="Center" />
+                                    <c:VectorIcon x:Name="RegionMoreIcon" Icon="regionMore" Width="16" Height="16" HorizontalAlignment="Center" />
                                     <TextBlock x:Name="ServerPickerLabel" Grid.Column="1" FontFamily="{StaticResource BodyFont}" FontSize="12.48"
                                                FontWeight="SemiBold" TextDecorations="Underline" VerticalAlignment="Center" />
                                     <TextBlock x:Name="RegionMoreCount" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"

@@ -696,7 +696,7 @@ internal sealed partial class PresenterShell : IDisposable
             return;
         }
         var rows = host.Elements.Where(n => n.Has("region-row")).ToList();
-        var tiles = slots.Children.OfType<RegionTile>().ToList();
+        var tiles = HeroRows.Of(slots);
         for (var i = 0; i < tiles.Count && i < rows.Count; i++)
         {
             // Its name and its states (aria-current, the entry slot's aria-expanded), which change with no new tile.

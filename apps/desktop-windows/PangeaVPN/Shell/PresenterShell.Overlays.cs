@@ -335,7 +335,7 @@ internal sealed partial class PresenterShell
         // Placed from the shell's own layout: index.ts read the same boxes.
         var rows = d["regionSlots"]?.Elements.Where(n => n.Has("region-row")).ToList() ?? [];
         var slot = rows.FindIndex(n => n.Has("region-entry-slot"));
-        var tiles = regionSlots?.Children.OfType<RegionTile>().ToList() ?? [];
+        var tiles = HeroRows.Of(regionSlots);
         FrameworkElement? anchor = slot >= 0 && slot < tiles.Count ? tiles[slot] : regionSlots;
         if (heroCard is not null && anchor is not null)
         {
