@@ -28,7 +28,8 @@ type Preview struct {
 	// Platform is window.appPlatform: q.get("platform") || "darwin".
 	Platform string
 	// Storage holds the localStorage writes the mock makes before the app
-	// runs: theme=… sets "pangea-vpn-theme".
+	// runs: theme=… sets "pangea-vpn-theme", region=… the region list's
+	// layout ("pangea-vpn-region-style").
 	Storage map[string]string
 	// LoadClicks are the elements the mock clicks after load: login=browser
 	// clicks browserSignInBtn 300 ms after load.
@@ -79,6 +80,9 @@ func Parse(query string) (*Preview, error) {
 	}
 	if theme := q.Get("theme"); theme != "" {
 		p.Storage["pangea-vpn-theme"] = theme
+	}
+	if region := q.Get("region"); region != "" {
+		p.Storage["pangea-vpn-region-style"] = region
 	}
 	if q.Get("login") == "browser" {
 		p.LoadClicks = append(p.LoadClicks, LoadClick{ID: "browserSignInBtn", DelayMs: 300})
