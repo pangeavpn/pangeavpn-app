@@ -460,14 +460,14 @@ func TestDaemonDown(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
-	p, err := Parse("?theme=dark&login=browser&platform=win32")
+	p, err := Parse("?theme=dark&region=ledger&login=browser&platform=win32")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.Platform != "win32" {
 		t.Errorf("platform %q", p.Platform)
 	}
-	if !reflect.DeepEqual(p.Storage, map[string]string{"pangea-vpn-theme": "dark"}) {
+	if !reflect.DeepEqual(p.Storage, map[string]string{"pangea-vpn-theme": "dark", "pangea-vpn-region-style": "ledger"}) {
 		t.Errorf("storage %v", p.Storage)
 	}
 	if !reflect.DeepEqual(p.LoadClicks, []LoadClick{{ID: "browserSignInBtn", DelayMs: 300}}) {

@@ -11,6 +11,8 @@
   let authenticated = q.get("auth") !== "0";
   const loginScenario = q.get("login");
   if (q.get("theme")) localStorage.setItem("pangea-vpn-theme", q.get("theme"));
+  // ?region=ledger: the region list layout (Settings → Appearance).
+  if (q.get("region")) localStorage.setItem("pangea-vpn-region-style", q.get("region"));
   if (loginScenario === "browser") {
     addEventListener("load", () => setTimeout(() => document.getElementById("browserSignInBtn")?.click(), 300));
   }
