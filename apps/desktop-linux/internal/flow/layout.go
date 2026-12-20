@@ -152,6 +152,9 @@ type Layout struct {
 	// Bleed is a hand-drawn widget's negative margin, margin: -V -H as
 	// {V, H}: it takes that much less room than it draws.
 	Bleed [2]int
+	// Class is a CSS class the element takes while the rule matches, for
+	// what GTK CSS cannot select (a :has() state).
+	Class string
 }
 
 // Content is CSS content: a string, a custom property of <html> holding
@@ -311,6 +314,9 @@ func (l *Layout) merge(o Layout) {
 	l.NoRing = l.NoRing || o.NoRing
 	if o.Bleed != [2]int{} {
 		l.Bleed = o.Bleed
+	}
+	if o.Class != "" {
+		l.Class = o.Class
 	}
 }
 

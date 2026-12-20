@@ -1,0 +1,173 @@
+/*
+ * styles.css "3 · CHIPS", window.pangea.region-chips: a cloud of pills,
+ * round flags, the load as a coloured dot. flow/rules_region_chips.go
+ * carries the layout. A rule here ties with region-base.css's and
+ * picker.css's of the same shape and wins by coming later.
+ */
+
+window.pangea.region-chips box.hero-server-actions {
+  margin-top: 6px;
+}
+
+/* A pill: padding 5px 13px 5px 5px, the surface, a border hairline that
+   the base's hover does not change (the chips rule comes later). */
+window.pangea.region-chips button.region-row,
+window.pangea.region-chips button.region-row:hover {
+  padding: 5px 13px 5px 5px;
+  border-radius: 999px;
+  border: 1px solid @border;
+  background-color: @bg_surface;
+  background-image: none;
+}
+
+window.pangea.region-chips button.region-row.aria-current,
+window.pangea.region-chips button.region-row.aria-current:hover {
+  background-color: @accent;
+  border-color: @accent;
+}
+
+window.pangea.region-chips button.region-row.aria-current label.region-name {
+  color: #fff;
+}
+
+window.pangea.region-chips button.region-row.region-entry-slot {
+  border-style: dashed;
+}
+
+window.pangea.region-chips drawingarea.region-flag {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 0.8rem 600: normal is 15px. */
+window.pangea.region-chips label.region-name {
+  font-size: 12.8px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+/* The load: a 7px dot in its level's colour with a 3px glow; on the
+   current pill a white ring. */
+window.pangea.region-chips box.load-bar {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 999px;
+  background-color: @success;
+  box-shadow: 0 0 0 3px alpha(@success, 0.18);
+}
+
+window.pangea.region-chips .load-mid box.load-bar {
+  background-color: @warning;
+  box-shadow: 0 0 0 3px @warning_glow;
+}
+
+window.pangea.region-chips .load-high box.load-bar {
+  background-color: @danger;
+  box-shadow: 0 0 0 3px alpha(@danger, 0.18);
+}
+
+window.pangea.region-chips button.region-row.aria-current box.load-bar {
+  box-shadow: 0 0 0 2px #fff;
+}
+
+window.pangea.region-chips box.load-fill {
+  background: none;
+}
+
+/* The door: a solid pill, padding 7px 14px; "All regions · 1 more". */
+window.pangea.region-chips button.region-more {
+  border-radius: 999px;
+  border-style: solid;
+  padding: 7px 14px;
+}
+
+window.pangea.region-chips box.region-more-count {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  color: @text_secondary;
+}
+
+window.pangea.region-chips box.region-more-count label {
+  line-height: 12px;
+}
+
+/* ── The picker ─────────────────────────────────────────── */
+
+window.pangea.region-chips box.server-picker-overlay-header {
+  padding: 26px 24px 20px;
+  border: none;
+}
+
+/* 1.4rem 700: normal is 26px. */
+window.pangea.region-chips label.server-picker-overlay-title {
+  font-size: 22.4px;
+  font-weight: 700;
+  line-height: 26px;
+}
+
+window.pangea.region-chips box.server-picker-overlay-list {
+  padding: 10px 40px 30px;
+}
+
+window.pangea.region-chips label.region-group-heading,
+window.pangea.region-chips box.region-group + label.region-group-heading {
+  margin-top: 10px;
+}
+
+/* Pills: padding 7px 16px 7px 7px, 0.92rem names (normal is 17px). */
+window.pangea.region-chips .server-picker-overlay-list button.region-row,
+window.pangea.region-chips .server-picker-overlay-list button.region-row:hover {
+  padding: 7px 16px 7px 7px;
+}
+
+window.pangea.region-chips .server-picker-overlay-list label.region-name {
+  font-size: 14.72px;
+  line-height: 17px;
+}
+
+/* A region with several servers: the wrap is the pill, the row in it
+   flat, the chevron its round end. */
+window.pangea.region-chips .server-picker-overlay-list box.region-wrap,
+window.pangea.region-chips .server-picker-overlay-list box.region-wrap:hover {
+  border-radius: 999px;
+  border: 1px solid @border;
+  background-color: @bg_surface;
+}
+
+window.pangea.region-chips .server-picker-overlay-list box.region-wrap.data-current-true,
+window.pangea.region-chips .server-picker-overlay-list box.region-wrap.data-current-true:hover {
+  background-color: @accent;
+  border-color: @accent;
+}
+
+window.pangea.region-chips .server-picker-overlay-list box.region-wrap.data-current-true button.region-expand {
+  color: #fff;
+}
+
+window.pangea.region-chips .server-picker-overlay-list box.region-wrap.is-open {
+  border-radius: 22px;
+}
+
+window.pangea.region-chips .region-head button.region-row,
+window.pangea.region-chips .region-head button.region-row:hover,
+window.pangea.region-chips .region-head button.region-row.aria-current {
+  border: none;
+  background: none;
+  padding-right: 6px;
+}
+
+window.pangea.region-chips .server-picker-overlay-list button.region-expand {
+  border-left: none;
+  border-radius: 0 999px 999px 0;
+}
+
+window.pangea.region-chips .server-picker-overlay-list box.region-nodes {
+  padding: 8px 10px 12px;
+}
+
+window.pangea.region-chips .server-picker-overlay-list button.region-node {
+  border-radius: 999px;
+  border: 1px solid @border;
+  background-color: @bg_base;
+  padding: 5px 12px;
+}
