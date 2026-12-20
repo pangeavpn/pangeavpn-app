@@ -59,6 +59,8 @@ internal static class MainFromDom
             Regions = Regions(d["regionSlots"]),
             MultihopSlots = d["regionSlots"]?.Has("is-multihop") == true,
             MoreCount = Text("regionMoreCount"),
+            RegionLayout = RegionLayouts.Parse(d.Root?.Attr("data-region-style")),
+            CurrentLabel = RegionLayouts.CssString(d.Root?.Css("--region-current-label")),
             MultihopVisible = multihop is { Hidden: false },
             MultihopOn = multihop?.Attr("aria-pressed") == "true",
             CanRotate = rotate is { Hidden: false, Disabled: false },

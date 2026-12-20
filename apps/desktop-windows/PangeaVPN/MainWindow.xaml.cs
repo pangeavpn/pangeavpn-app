@@ -52,6 +52,12 @@ public sealed record MainViewState
     /// <summary>.region-slots.is-multihop: Entry → Exit.</summary>
     public bool MultihopSlots { get; init; }
     public string MoreCount { get; init; } = "";
+
+    /// <summary>html[data-region-style]: how the hero's regions are drawn.</summary>
+    public RegionLayout RegionLayout { get; init; }
+
+    /// <summary>--region-current-label: the drawer card's caption ("Your location").</summary>
+    public string CurrentLabel { get; init; } = "";
     public bool MultihopVisible { get; init; } = true;
     public bool MultihopOn { get; init; }
     /// <summary>canRotate(): another server in the region to switch to, while connected.</summary>
@@ -272,16 +278,22 @@ public sealed partial class MainWindow : Window
 
         // Patches arrive every second while connected (the session clock);
         // rebuild the tiles only when a region row actually changed.
-        if (!s.Regions.SequenceEqual(renderedRegions) || s.MultihopSlots != renderedMultihop)
+        if (s.RegionLayout != renderedLayout)
+        {
+            renderedLayout = s.RegionLayout;
+            RestyleRegions(s.RegionLayout);
+            renderedRegions = [];
+        }
+        if (!s.Regions.SequenceEqual(renderedRegions) || s.MultihopSlots != renderedMultihop || s.CurrentLabel != RegionRowView.CurrentLabel)
         {
             renderedRegions = s.Regions;
             renderedMultihop = s.MultihopSlots;
-            RenderRegions(s.Regions, s.MultihopSlots);
+            RegionRowView.CurrentLabel = s.CurrentLabel;
+            RenderRegions(s.Regions, s.MultihopSlots, s.RegionLayout);
         }
         HeroServerLabel.Text = Strings.Upper(s.ServerLabel);
-        ServerPickerLabel.Text = s.PickerLabel;
+        MoreText(s.RegionLayout, s.PickerLabel, s.MoreCount);
         MultihopLabel.Text = s.MultihopLabel;
-        RegionMoreCount.Text = s.MoreCount;
         MultihopBtn.Visibility = s.MultihopVisible ? Visibility.Visible : Visibility.Collapsed;
         ServerRotateBtn.IsEnabled = s.CanRotate;
         MultihopBtn.IsChecked = s.MultihopOn;
@@ -314,11 +326,20 @@ public sealed partial class MainWindow : Window
     private IReadOnlyList<(string, bool)> renderedHeadline = [];
     private IReadOnlyList<RegionRow> renderedRegions = [];
     private bool renderedMultihop;
+    private RegionLayout? renderedLayout;
 
-    private void RenderRegions(IReadOnlyList<RegionRow> regions, bool multihop)
+    private void RenderRegions(IReadOnlyList<RegionRow> regions, bool multihop, RegionLayout layout)
     {
         RegionSlots.Children.Clear();
         RegionSlots.RowDefinitions.Clear();
+        if (layout != RegionLayout.Tiles)
+        {
+            RegionSlots.ColumnSpacing = 0;
+            var slots = RegionRowsPanel(regions, multihop, layout);
+            Grid.SetColumnSpan(slots, 2);
+            RegionSlots.Children.Add(slots);
+            return;
+        }
         // Tiles: .region-slots.is-multihop { column-gap: 22px } with an accent
         // arrow (::after, 1rem) centred between the hops; dir=rtl points it left.
         RegionSlots.ColumnSpacing = multihop ? 22 : 8;
