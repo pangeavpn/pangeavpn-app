@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -319,5 +320,70 @@ func TestProfileCarriesTheOwnPins(t *testing.T) {
 	}
 	if !slices.Equal(cfg.Profile.OwnPins, p.OwnPins) {
 		t.Fatalf("OwnPins = %v, want %v", cfg.Profile.OwnPins, p.OwnPins)
+	}
+}
+
+// A network change reaches the live session, which opens a lane from the new
+// network at once; one it is already on, no network, or a stopped manager
+// moves nothing.
+func TestSetNetworkMovesTheSessionOntoNewLanes(t *testing.T) {
+	node := startNode(t)
+	var dials atomic.Int32
+	Protect = func(int) bool { dials.Add(1); return true }
+	defer func() { Protect = nil }()
+	m := newTestManager()
+	moves := func() int {
+		n := 0
+		for _, e := range m.logs.Since(0) {
+			if strings.Contains(e.Msg, "moving the session onto new lanes") {
+				n++
+			}
+		}
+		return n
+	}
+	// settled waits out the lanes the pool opens of its own accord, a second
+	// one a moment after the first, and returns how many it dialled.
+	settled := func() int32 {
+		t.Helper()
+		n, since := dials.Load(), time.Now()
+		for deadline := time.Now().Add(10 * time.Second); time.Since(since) < 1500*time.Millisecond; time.Sleep(20 * time.Millisecond) {
+			if d := dials.Load(); d != n {
+				n, since = d, time.Now()
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the pool kept opening lanes")
+			}
+		}
+		return n
+	}
+
+	m.SetNetwork("other-net")
+	ctx := context.Background()
+	if err := m.Start(ctx, node.profile(t, time.Now().Add(24*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(ctx)
+	if err := m.WaitForSession(ctx, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	before := settled()
+	m.SetNetwork("test-net")
+	m.SetNetwork("")
+	if got, after := moves(), settled(); got != 0 || after != before {
+		t.Fatalf("on the network it started on: moves = %d and %d lanes dialled, want 0 and %d", got, after, before)
+	}
+
+	m.SetNetwork("other-net")
+	if got := moves(); got != 1 {
+		t.Fatalf("moves = %d after the network changed, want 1", got)
+	}
+	for deadline := time.Now().Add(5 * time.Second); dials.Load() == before; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no lane was opened from the new network")
+		}
+	}
+	m.SetNetwork("other-net")
+	if got := moves(); got != 1 {
+		t.Fatalf("moves = %d after the same network again, want 1", got)
 	}
 }

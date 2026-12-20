@@ -96,6 +96,7 @@ type tectonicManager interface {
 	Start(ctx context.Context, profile state.TectonicProfile) error
 	Status() state.TransportStatus
 	SetGamingMode(on bool)
+	SetNetwork(network string)
 }
 
 type tuicManager interface {
@@ -2912,6 +2913,11 @@ func (s *Service) onNetworkChanged() {
 	changed := sig != s.lastNetSig
 	s.lastNetSig = sig
 	s.recoveryMu.Unlock()
+	// Tectonic outlives a network change, so it is told: it moves onto lanes
+	// opened from the new network now, not once the old ones have failed.
+	if s.tectonic != nil {
+		s.tectonic.SetNetwork(network)
+	}
 	// Log only a real move, so the ring's timestamps measure how fast the default
 	// route flaps — the number that decides whether any handshake can finish.
 	if changed {
