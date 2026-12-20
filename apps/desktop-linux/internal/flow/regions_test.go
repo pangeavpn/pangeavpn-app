@@ -9,13 +9,16 @@ import (
 
 // heroDoc is index.html's #serverPanel as render.go fills it, under an
 // <html> in the region style: a current row (nid 10) and another (30),
-// or with multihop the entry slot (10, with its role) and the exit (30);
+// or with multihop the entry slot (10, with its role) and the exit (30,
+// current);
 // then the actions (#serverPickerBtn 50, #multihopBtn 60, rotate 70).
 func heroDoc(t *testing.T, style string, multihop bool) *uitree.Document {
 	t.Helper()
 	slots := []string{"region-slots"}
 	first := dom.NodeJSON{NID: 10, Tag: "button", Classes: []string{"region-row"}, Attrs: map[string]string{"aria-current": "true", "data-key": "us-east"}, Children: []int64{11, 12, 17}}
+	exit := "false"
 	if multihop {
+		exit = "true"
 		slots = append(slots, "is-multihop")
 		first = dom.NodeJSON{NID: 10, Tag: "button", Classes: []string{"region-row", "region-entry-slot"}, Children: []int64{11, 12, 17, 22}}
 	}
@@ -44,7 +47,7 @@ func heroDoc(t *testing.T, style string, multihop bool) *uitree.Document {
 		el(22, "span", []string{"region-role"}, 23),
 		text(23, "Entry"),
 
-		dom.NodeJSON{NID: 30, Tag: "button", Classes: []string{"region-row"}, Attrs: map[string]string{"aria-current": "false", "data-key": "uk"}, Children: []int64{31, 32, 37}},
+		dom.NodeJSON{NID: 30, Tag: "button", Classes: []string{"region-row"}, Attrs: map[string]string{"aria-current": exit, "data-key": "uk"}, Children: []int64{31, 32, 37}},
 		svgEl(31, "region-flag"),
 		el(32, "span", []string{"region-text"}, 33, 35),
 		el(33, "span", []string{"region-name"}, 34),
@@ -311,5 +314,42 @@ func TestSheet(t *testing.T) {
 	}
 	if c := h.Children[2]; c.Layout.Width != 30 || c.Special != "close-x" {
 		t.Errorf("close: %+v", c)
+	}
+}
+
+func TestDrawer(t *testing.T) {
+	it, by := heroPlan(t, "drawer", false)
+	if _, ok := by[3]; ok || len(it.Children) != 2 {
+		t.Error("the label shows")
+	}
+	if _, ok := by[30]; ok {
+		t.Error("another region shows")
+	}
+	card := by[10]
+	if l := card.Layout; l.Display != Grid || l.Tracks != "auto 1fr auto" || l.Gap != 14 || l.RowGap != 8 || l.Align != Center {
+		t.Errorf("card: %+v", l)
+	}
+	if b := card.Children[0]; plain(b) != "Your location" || b.Layout.GridCol != "2" || b.Layout.GridRow != "1" || !b.Layout.Upper {
+		t.Errorf("label: %+v", b)
+	}
+	if f := by[11].Layout; f.GridRow != "1 / 3" || f.Width != 74 || f.Height != 52 || f.Bleed != [2]int{0, 11} || f.Radius != 0 || f.ClipCircle != 26 {
+		t.Errorf("flag: %+v", f)
+	}
+	if tx, ld := by[12].Layout, by[17].Layout; tx.GridCol != "2" || tx.GridRow != "2" || ld.GridCol != "3" || ld.GridRow != "1 / 3" || ld.IsRow() || ld.Gap != 4 {
+		t.Errorf("text %+v load %+v", tx, ld)
+	}
+	if m := by[50].Layout; m.Justify != Center || by[55].Layout.MarginStartAuto || plain(by[PseudoNID(55, 2)]) != " →" {
+		t.Errorf("door: %+v", m)
+	}
+
+	_, by = heroPlan(t, "drawer", true)
+	if _, ok := by[30]; !ok {
+		t.Error("multihop: the exit is hidden")
+	}
+	if _, ok := by[PseudoNID(10, 1)]; ok {
+		t.Error("multihop: the label shows")
+	}
+	if r := by[22].Layout; !r.MarginStartAuto {
+		t.Errorf("role: %+v", r)
 	}
 }

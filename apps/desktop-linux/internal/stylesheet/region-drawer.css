@@ -1,0 +1,207 @@
+/*
+ * styles.css "6 · DRAWER", window.pangea.region-drawer: the hero shows
+ * the current location (and the entry while multihop is on) as one big
+ * card; the full list slides in from the side over a scrim
+ * (gtkui/screen_sheet.go). flow/rules_region_drawer.go carries the
+ * layout. A rule here ties with region-base.css's and picker.css's of the
+ * same shape and wins by coming later, or outranks them.
+ */
+
+/* The card: padding 14px 16px, radius 18, a border hairline, the
+   accent's glow from the top-left corner over the surface. GTK blends
+   unpremultiplied, so the glow fades to the accent at no alpha, not to
+   transparent black. */
+window.pangea.region-drawer .flow-hero button.region-row,
+window.pangea.region-drawer .flow-hero button.region-row:hover,
+window.pangea.region-drawer .flow-hero button.region-row.aria-current {
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid @border;
+  background-color: @bg_surface;
+  background-image: radial-gradient(ellipse 120% 140% at 0% 0%, alpha(@accent, 0.16), alpha(@accent, 0) 60%);
+}
+
+window.pangea.region-drawer .flow-hero button.region-row.aria-current {
+  border-color: @accent;
+}
+
+window.pangea.region-drawer .flow-hero button.region-row.region-entry-slot {
+  border-style: dashed;
+}
+
+window.pangea.region-drawer .flow-hero box.is-multihop > button.region-row {
+  padding: 10px 14px;
+}
+
+/* "YOUR LOCATION": 0.55rem 700, 0.14em, the accent; normal is 10px. */
+window.pangea.region-drawer label.region-row-before {
+  font-size: 8.8px;
+  font-weight: 700;
+  line-height: 10px;
+  letter-spacing: 1.23px;
+  color: @accent;
+}
+
+window.pangea.region-drawer .flow-hero drawingarea.region-flag {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 1.15rem 700: normal is 21px; the id 0.64rem (normal is 12px). */
+window.pangea.region-drawer .flow-hero label.region-name {
+  font-size: 18.4px;
+  font-weight: 700;
+  line-height: 21px;
+}
+
+window.pangea.region-drawer .flow-hero label.region-sub {
+  font-size: 10.24px;
+  line-height: 12px;
+}
+
+window.pangea.region-drawer box.hero-server-actions {
+  margin-top: 8px;
+}
+
+/* The door: centred, a solid border the hover keeps, radius 12, padding
+   8px 12px; "Change location 1 more →", the count 6px from its left. */
+window.pangea.region-drawer .flow-hero button.region-more,
+window.pangea.region-drawer .flow-hero button.region-more:hover {
+  border: 1px solid @border;
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+
+window.pangea.region-drawer box.region-more-count {
+  margin-left: 6px;
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  color: @text_secondary;
+}
+
+window.pangea.region-drawer box.region-more-count label {
+  line-height: 12px;
+}
+
+/* ── The drawer ─────────────────────────────────────────── */
+
+/* 380px at the right (screen_sheet.go), a hairline on its left; its
+   shadow cast left, the window dimmed to 0.45 around it. */
+window.pangea.region-drawer box.server-picker-overlay {
+  border-left: 1px solid @border;
+  box-shadow: -20px 0 50px rgba(0, 0, 0, 0.4);
+}
+
+window.pangea.region-drawer box.picker-scrim {
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+window.pangea.region-drawer box.server-picker-overlay-header {
+  padding: 16px 18px;
+}
+
+/* 0.95rem 600: normal is 18px. */
+window.pangea.region-drawer label.server-picker-overlay-title {
+  font-size: 15.2px;
+  line-height: 18px;
+}
+
+/* 30px on the raised surface whatever the state (!important). */
+window.pangea.region-drawer button.server-picker-overlay-close,
+window.pangea.region-drawer button.server-picker-overlay-close:hover {
+  background-color: @bg_elevated;
+}
+
+window.pangea.region-drawer box.server-picker-overlay-list {
+  padding: 10px 8px 24px 10px;
+}
+
+window.pangea.region-drawer label.region-group-heading {
+  margin-left: 10px;
+}
+
+/* Rows and regions: flat until hovered, padding 9px 10px, radius 10; the
+   current one the accent's glow in a 1.5px ring. Rows without a chevron
+   keep 44px at the end so the figures line up. */
+window.pangea.region-drawer .server-picker-overlay-list button.region-row,
+window.pangea.region-drawer .server-picker-overlay-list button.region-row:hover,
+window.pangea.region-drawer .server-picker-overlay-list box.region-wrap,
+window.pangea.region-drawer .server-picker-overlay-list box.region-wrap:hover {
+  border: none;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list button.region-row {
+  padding: 9px 10px;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list box.region-group > button.region-row {
+  padding-right: 44px;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list button.region-row:hover:not(:disabled),
+window.pangea.region-drawer .server-picker-overlay-list box.region-wrap:hover {
+  background-color: @bg_surface;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list button.region-row.aria-current,
+window.pangea.region-drawer .server-picker-overlay-list box.region-wrap.data-current-true {
+  border: none;
+  background-color: @accent_glow;
+  box-shadow: inset 0 0 0 1.5px @accent;
+}
+
+window.pangea.region-drawer .region-head button.region-row,
+window.pangea.region-drawer .region-head button.region-row:hover,
+window.pangea.region-drawer .region-head button.region-row.aria-current {
+  box-shadow: none;
+  background: none;
+}
+
+/* 0.86rem 500 (normal is 16px); the id in the sans, muted. */
+window.pangea.region-drawer .server-picker-overlay-list label.region-name {
+  font-size: 13.76px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list label.region-sub {
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  color: @text_muted;
+}
+
+/* The figure after its 6px dot. */
+window.pangea.region-drawer .server-picker-overlay-list box.load-pct {
+  font-size: 11.52px;
+  font-feature-settings: "tnum";
+  color: @text_muted;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list box.load-pct label {
+  line-height: 14px;
+}
+
+window.pangea.region-drawer box.load-pct-before {
+  border-radius: 999px;
+  background-color: @success;
+}
+
+window.pangea.region-drawer .load-mid box.load-pct-before {
+  background-color: @warning;
+}
+
+window.pangea.region-drawer .load-high box.load-pct-before {
+  background-color: @danger;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list button.region-expand {
+  border-left: none;
+  border-radius: 10px;
+}
+
+window.pangea.region-drawer .server-picker-overlay-list box.region-nodes {
+  border: none;
+  padding: 0 8px 6px 50px;
+}
