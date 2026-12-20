@@ -32,6 +32,21 @@ struct RegionSlots: View {
                     RegionRow(row: row, place: .slot, multihop: multihop)
                 }
             }
+        case .sheet:
+            // One grouped card (radius 14, the surface), the rows run
+            // together, each after the first under a rule from 50px.
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.nid) { i, row in
+                    RegionRow(row: row, place: .slot, multihop: multihop)
+                        .overlay(alignment: .top) {
+                            if i > 0 {
+                                SheetRule(inset: 50)
+                            }
+                        }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 14).fill(look.p.bgSurface.color))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         default:
             VStack(spacing: 7) {
                 ForEach(rows, id: \.nid) { row in
@@ -109,6 +124,8 @@ struct RegionRow: View {
             ledger(hover: hover)
         case .chips:
             chips()
+        case .sheet:
+            sheet(hover: hover)
         default:
             classic(hover: hover)
         }
@@ -313,6 +330,41 @@ struct RegionRow: View {
         }
     }
 
+    // MARK: Sheet
+
+    /// Sheet: a cell of a grouped list, no border and no fill of its own:
+    /// padding 9px 14px 9px 12px, gap 12px (11px 16px 11px 14px in the
+    /// list, 56px on the right of a row with no chevron). The flag is cut
+    /// to a circle (26px, 29px in the list) spilling 2px and 6px past its
+    /// box; the name at 0.86rem, 500; the sub in the body font, muted. The
+    /// load is a dot by the figure. The current row takes the accent's
+    /// glow inside a 1.5px accent ring, radius 14 (a wrap's head draws
+    /// them for its row); hover the elevated fill, over the glow too.
+    private func sheet(hover: Bool) -> some View {
+        let p = look.p
+        let list = place != .slot
+        let ringed = current && place != .head
+        let shape = RoundedRectangle(cornerRadius: current ? 14 : 0)
+        let fill: Color = hover ? p.bgElevated.color : (ringed ? look.accentGlow.color : Color.clear)
+        return line(gap: 12, load: .dotPct(size: 11.84, gap: 5), flag: {
+            RegionFlag(svg: flagNode, width: list ? 44 : 40, height: list ? 31 : 28, circle: list ? 29 : 26)
+                .padding(.vertical, -2)
+                .padding(.horizontal, -6)
+        }, texts: {
+            texts(name: Fonts.bodyNS(13.76, .medium), sub: Fonts.bodyNS(list ? 11.2 : 10.56), subColor: p.textMuted,
+                  subTop: list ? 3 : 1)
+        })
+        .padding(list ? look.insets(11, lone ? 56 : 16, 11, 14) : look.insets(9, 14, 9, 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(fill))
+        .overlay {
+            if ringed {
+                shape.strokeBorder(look.accent.color, lineWidth: 1.5)
+            }
+        }
+        .cssTransition(hover, 0.14)
+    }
+
     // MARK: Parts
 
     /// The row's load, unless the multihop hero hides it.
@@ -476,6 +528,9 @@ struct LoadMeter: View {
         /// Chips: the bar alone as a 7px dot in a 3px halo of its colour
         /// (a 2px white ring on the current region's accent pill).
         case dot(current: Bool)
+        /// Sheet and drawer: no bar; the figure (min-width 30px) with a
+        /// 6px dot before it (::before), `gap` apart.
+        case dotPct(size: CGFloat, gap: CGFloat)
     }
 
     let load: UiNode
@@ -526,6 +581,16 @@ struct LoadMeter: View {
                         .fill((current ? RGBA(1, 1, 1) : halo).color)
                         .frame(width: 7 + 2 * ring, height: 7 + 2 * ring)
                 }
+        case .dotPct(let size, let gap):
+            // An inline flex box: the dot and the figure packed at its
+            // start, whatever text-align says.
+            HStack(spacing: gap) {
+                Circle()
+                    .fill(fill.color)
+                    .frame(width: 6, height: 6)
+                number(Fonts.bodyNS(size))
+            }
+            .frame(minWidth: 30, alignment: .leading)
         }
     }
 
@@ -768,5 +833,19 @@ private struct FlowLineKey: LayoutValueKey {
 extension View {
     func flowLine(maxWidth: CGFloat) -> some View {
         layoutValue(key: FlowLineKey.self, value: maxWidth)
+    }
+}
+
+/// A rule between a grouped list's cells (a ::before): 1px of the border
+/// colour from `inset` on the physical left to the right edge.
+struct SheetRule: View {
+    let inset: CGFloat
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Rectangle()
+            .fill(look.p.border.color)
+            .frame(height: 1)
+            .padding(look.left, inset)
     }
 }
