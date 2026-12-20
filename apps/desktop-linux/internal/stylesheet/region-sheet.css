@@ -1,0 +1,247 @@
+/*
+ * styles.css "4 · SHEET", window.pangea.region-sheet: a grouped inset
+ * list, round flags, the load a coloured dot and its figure; the full
+ * list rises as a bottom sheet over a scrim (gtkui/screen_sheet.go).
+ * flow/rules_region_sheet.go carries the layout. A rule here ties with
+ * region-base.css's and picker.css's of the same shape and wins by coming
+ * later.
+ *
+ * The hairline between rows is styles.css's ::before (left: 50px, or
+ * 56px in the picker; right: 0; top: 0), drawn here as a 1px band of
+ * background on the row (or region) after another: left is physical, so
+ * it stays put right to left.
+ */
+
+window.pangea.region-sheet box.region-slots {
+  border-radius: 14px;
+  background-color: @bg_surface;
+}
+
+/* padding 9px 14px 9px 12px, flat. */
+window.pangea.region-sheet button.region-row,
+window.pangea.region-sheet button.region-row:hover {
+  padding: 9px 14px 9px 12px;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+window.pangea.region-sheet box.region-slots > button.region-row + button.region-row {
+  background-image: linear-gradient(to right, transparent 50px, @border 50px);
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+  background-position: left top;
+}
+
+window.pangea.region-sheet button.region-row:hover:not(:disabled) {
+  background-color: @bg_elevated;
+}
+
+/* The current row: the accent's glow in a 1.5px accent ring, rounded
+   (hovered, the raised surface in the ring). */
+window.pangea.region-sheet button.region-row.aria-current {
+  border-radius: 14px;
+  background-color: @accent_glow;
+  box-shadow: inset 0 0 0 1.5px @accent;
+}
+
+window.pangea.region-sheet drawingarea.region-flag {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 0.86rem 500: normal is 16px. */
+window.pangea.region-sheet label.region-name {
+  font-size: 13.76px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+window.pangea.region-sheet label.region-sub {
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  color: @text_muted;
+}
+
+/* The figure, 0.74rem (normal is 14px), after its 6px dot. */
+window.pangea.region-sheet box.load-pct {
+  font-size: 11.84px;
+  font-feature-settings: "tnum";
+  color: @text_muted;
+}
+
+window.pangea.region-sheet box.load-pct label {
+  line-height: 14px;
+}
+
+window.pangea.region-sheet box.load-pct-before {
+  border-radius: 999px;
+  background-color: @success;
+}
+
+window.pangea.region-sheet .load-mid box.load-pct-before {
+  background-color: @warning;
+}
+
+window.pangea.region-sheet .load-high box.load-pct-before {
+  background-color: @danger;
+}
+
+/* The door: a borderless card in the accent, padding 9px 12px; the
+   count ends in a 1rem "›" (normal is 19px). */
+window.pangea.region-sheet button.region-more,
+window.pangea.region-sheet button.region-more:hover {
+  border: none;
+  border-radius: 14px;
+  background-color: @bg_surface;
+  color: @accent;
+  padding: 9px 12px;
+}
+
+/* 0.82rem 500: normal is 15px. */
+window.pangea.region-sheet label.region-more-label {
+  font-size: 13.12px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+window.pangea.region-sheet box.region-more-count {
+  font-family: "SF Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 10.56px;
+  color: @text_secondary;
+}
+
+window.pangea.region-sheet box.region-more-count label {
+  line-height: 12px;
+}
+
+window.pangea.region-sheet box.region-more-count label.region-more-count-after {
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 19px;
+}
+
+/* ── The sheet ──────────────────────────────────────────── */
+
+/* 84% of the window tall at its foot (screen_sheet.go), rounded 22px at
+   the top, its shadow cast upward; the window dimmed to 0.55 around it. */
+window.pangea.region-sheet box.server-picker-overlay {
+  border-radius: 22px 22px 0 0;
+  background-color: @bg_base;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5);
+}
+
+window.pangea.region-sheet box.picker-scrim {
+  background-color: rgba(0, 0, 0, 0.55);
+}
+
+/* padding 24px 22px 8px, no rule under it; the grabber a 38x5 pill 8px
+   from the top. */
+window.pangea.region-sheet box.server-picker-overlay-header {
+  border: none;
+  padding: 24px 22px 8px;
+}
+
+window.pangea.region-sheet box.server-picker-overlay-header-before {
+  border-radius: 3px;
+  background-color: @border;
+}
+
+/* 1.3rem 700: normal is 24px. */
+window.pangea.region-sheet label.server-picker-overlay-title {
+  font-size: 20.8px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+/* 30px, the raised surface whatever the state (!important), the X in the
+   secondary text colour. */
+window.pangea.region-sheet button.server-picker-overlay-close,
+window.pangea.region-sheet button.server-picker-overlay-close:hover {
+  background-color: @bg_elevated;
+  color: @text_secondary;
+}
+
+window.pangea.region-sheet box.server-picker-overlay-list {
+  padding: 8px 22px 30px;
+}
+
+/* 500, 0.06em, 14px in; 22px above a group's heading after another. */
+window.pangea.region-sheet label.region-group-heading {
+  margin: 0 0 6px 14px;
+  font-weight: 500;
+  letter-spacing: 0.51px;
+}
+
+window.pangea.region-sheet box.region-group + label.region-group-heading {
+  margin-top: 22px;
+}
+
+window.pangea.region-sheet box.region-group {
+  border-radius: 14px;
+  background-color: @bg_surface;
+}
+
+window.pangea.region-sheet box.region-group > * + * {
+  background-image: linear-gradient(to right, transparent 56px, @border 56px);
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+  background-position: left top;
+}
+
+/* Rows: padding 11px 16px 11px 14px, 56px at the end of those without a
+   chevron so the figures line up; 0.7rem ids (normal is 13px). */
+window.pangea.region-sheet .server-picker-overlay-list button.region-row,
+window.pangea.region-sheet .server-picker-overlay-list button.region-row:hover {
+  padding: 11px 16px 11px 14px;
+}
+
+window.pangea.region-sheet .server-picker-overlay-list box.region-group > button.region-row {
+  padding-right: 56px;
+}
+
+window.pangea.region-sheet .server-picker-overlay-list label.region-name {
+  font-size: 13.76px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+window.pangea.region-sheet .server-picker-overlay-list label.region-sub {
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  font-size: 11.2px;
+  line-height: 13px;
+  color: @text_muted;
+}
+
+/* A region with several servers: flat; when current its head is the
+   ringed card, the row in it plain. */
+window.pangea.region-sheet .server-picker-overlay-list box.region-wrap,
+window.pangea.region-sheet .server-picker-overlay-list box.region-wrap:hover,
+window.pangea.region-sheet .server-picker-overlay-list box.region-wrap.data-current-true {
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+window.pangea.region-sheet box.region-wrap.data-current-true box.region-head {
+  border-radius: 14px;
+  background-color: @accent_glow;
+  box-shadow: inset 0 0 0 1.5px @accent;
+}
+
+window.pangea.region-sheet .region-head button.region-row,
+window.pangea.region-sheet .region-head button.region-row:hover,
+window.pangea.region-sheet .region-head button.region-row.aria-current {
+  box-shadow: none;
+  background: none;
+}
+
+window.pangea.region-sheet .server-picker-overlay-list button.region-expand {
+  border-left: none;
+}
+
+window.pangea.region-sheet .server-picker-overlay-list box.region-nodes {
+  border-top: 1px solid @border;
+  background-color: @bg_elevated;
+  padding: 4px 14px 8px 56px;
+}

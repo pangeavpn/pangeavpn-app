@@ -37,6 +37,10 @@ type screenSpec struct {
 	// Blur is the root's backdrop-filter: blur(px) while it shows (see
 	// backdrop.go).
 	Blur int
+	// Motion animates the slot in and out (nil: it shows and goes at
+	// once). Told each pass whether the root shows, it reports whether to
+	// go on drawing it while it leaves.
+	Motion func(s *Shell, sc *screen, shown bool) bool
 }
 
 var screenSpecs []screenSpec
@@ -131,7 +135,11 @@ func (s *Shell) updateScreens(d *uitree.Document) {
 			shown = shownByDefault
 		}
 		var w gtk.Widgetter
-		if shown(n, d) {
+		on := shown(n, d)
+		if sc.spec.Motion != nil && n != nil && sc.spec.Motion(s, sc, on) {
+			on = true
+		}
+		if on {
 			if it, ok := flow.Build(n); ok {
 				w = s.flow.render(it)
 			}

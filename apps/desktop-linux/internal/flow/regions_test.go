@@ -277,3 +277,39 @@ func TestChips(t *testing.T) {
 
 // plain is an item's text, for one read out of a map.
 func plain(it Item) string { return it.Plain() }
+
+func TestSheet(t *testing.T) {
+	_, by := heroPlan(t, "sheet", false)
+	if s := by[5].Layout; s.Gap != 0 || !s.Clip {
+		t.Errorf("slots: %+v", s)
+	}
+	if f := by[11].Layout; f.Width != 40 || f.Bleed != [2]int{2, 6} || f.ClipCircle != 13 {
+		t.Errorf("flag: %+v", f)
+	}
+	if _, ok := by[18]; ok {
+		t.Error("the bar shows")
+	}
+	pct := by[20]
+	if pct.Kind != Box || !pct.Layout.IsRow() || pct.Layout.Align != Center || pct.Layout.Gap != 5 || len(pct.Children) != 2 || pct.Children[0].Layout.Width != 6 || pct.Children[0].Kind != Box {
+		t.Errorf("figure: %+v", pct)
+	}
+	if a := by[PseudoNID(55, 2)]; plain(a) != " ›" {
+		t.Errorf("count: %+v", by[55])
+	}
+
+	d := doc(t,
+		dom.NodeJSON{NID: 1, Tag: "html", Attrs: map[string]string{"data-region-style": "sheet"}, Children: []int64{2}},
+		dom.NodeJSON{NID: 2, Tag: "header", Classes: []string{"server-picker-overlay-header"}, Children: []int64{3, 5}},
+		el(3, "h2", []string{"server-picker-overlay-title"}, 4),
+		text(4, "Select region"),
+		el(5, "button", []string{"server-picker-overlay-close"}, 6),
+		text(6, "×"),
+	)
+	h, _ := plan(t, d, 2)
+	if g := h.Children[0]; !g.Layout.Abs || !g.Layout.MidX || g.Layout.Inset != "8,,," || g.Layout.Width != 38 {
+		t.Errorf("grabber: %+v", g)
+	}
+	if c := h.Children[2]; c.Layout.Width != 30 || c.Special != "close-x" {
+		t.Errorf("close: %+v", c)
+	}
+}
