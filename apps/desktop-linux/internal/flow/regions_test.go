@@ -237,3 +237,43 @@ func TestLedger(t *testing.T) {
 		t.Errorf("rtl marker: %+v", by[PseudoNID(10, 1)].Layout)
 	}
 }
+
+func TestChips(t *testing.T) {
+	_, by := heroPlan(t, "chips", false)
+	if s := by[5].Layout; !s.IsRow() || !s.Wrap || s.Gap != 6 {
+		t.Errorf("slots: %+v", s)
+	}
+	if f := by[11].Layout; f.Width != 36 || f.Height != 25 || f.Bleed != [2]int{2, 5} || f.ClipCircle != 11.5 || !f.NoRing {
+		t.Errorf("flag: %+v", f)
+	}
+	row := by[10]
+	if last := row.Children[len(row.Children)-1]; last.NID != 17 || last.Layout.MarginStartAuto {
+		t.Errorf("the load is not last: %+v", last)
+	}
+	if _, ok := by[15]; ok {
+		t.Error("the id shows")
+	}
+	if b := by[17].Children; len(b) != 1 || b[0].Layout.Width != 7 {
+		t.Errorf("dot: %+v", b)
+	}
+	if m := by[50].Layout; m.Grow || by[55].Layout.MarginStartAuto || plain(by[PseudoNID(55, 1)]) != "· " {
+		t.Errorf("door: %+v %+v", m, by[55])
+	}
+
+	for _, open := range []bool{false, true} {
+		d := pickerDoc(t, "chips", open)
+		_, by = plan(t, d, 2)
+		if g := by[5].Layout; !g.IsRow() || !g.Wrap || g.Justify != Center || g.Gap != 8 {
+			t.Errorf("group: %+v", g)
+		}
+		if w := by[30]; w.Layout.FullLine != open || w.Has("is-open") != open || open && w.Layout.MaxWidth != 420 {
+			t.Errorf("open=%v wrap: %+v", open, w)
+		}
+	}
+	if n := by[40].Layout; !n.IsRow() || !n.Wrap || n.Justify != Center {
+		t.Errorf("servers: %+v", n)
+	}
+}
+
+// plain is an item's text, for one read out of a map.
+func plain(it Item) string { return it.Plain() }

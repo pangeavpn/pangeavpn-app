@@ -201,6 +201,9 @@ func build(n *uitree.Node, parent *uitree.Node, inh inherited) (Item, bool) {
 		Classes: stateClasses(n), Title: n.Attr("title"), Disabled: n.Disabled,
 		Style: n.Style,
 	}
+	if l.Class != "" {
+		it.Classes = append(it.Classes, l.Class)
+	}
 	switch {
 	case l.Special != "":
 		it.Kind = Special
