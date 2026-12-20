@@ -30,8 +30,10 @@ window.pangea.region-chips button.region-row.aria-current label.region-name {
   color: #fff;
 }
 
-window.pangea.region-chips button.region-row.region-entry-slot {
-  border-style: dashed;
+/* The entry slot is a solid pill: the chips' border outranks the base's
+   dash in styles.css. */
+window.pangea.region-chips .flow-hero button.region-row.region-entry-slot {
+  border-style: solid;
 }
 
 window.pangea.region-chips drawingarea.region-flag {

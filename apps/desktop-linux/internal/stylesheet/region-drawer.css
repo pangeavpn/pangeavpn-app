@@ -25,8 +25,10 @@ window.pangea.region-drawer .flow-hero button.region-row.aria-current {
   border-color: @accent;
 }
 
+/* The entry card is solid: the drawer's border outranks the base's dash
+   in styles.css. */
 window.pangea.region-drawer .flow-hero button.region-row.region-entry-slot {
-  border-style: dashed;
+  border-style: solid;
 }
 
 window.pangea.region-drawer .flow-hero box.is-multihop > button.region-row {
