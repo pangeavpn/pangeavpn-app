@@ -150,6 +150,11 @@ public sealed partial class SettingsView : UserControl
     private string? revealedAccountNumber;
     private FrameworkElement? activeSubpane;
     private long spyLockUntil;
+    // The rail follows the pane, and section jumps ride the same spring (ScrollGlide).
+    private readonly ScrollGlide railGlide;
+    private readonly ScrollGlide paneGlide;
+    private double railLo, railHi; // offsets that keep the current row in view
+    private bool railBounded;
     private bool rendering;
     private Storyboard? motion;
     private Grid? lockdownHint;
@@ -160,6 +165,8 @@ public sealed partial class SettingsView : UserControl
        
         Visibility = Visibility.Collapsed;
         navItems = SettingsNavItems.Children.OfType<NavItem>().ToList();
+        railGlide = new ScrollGlide(SettingsNav);
+        paneGlide = new ScrollGlide(SettingsPane);
         foreach (var row in Descendants(SettingsPaneContent).OfType<ToggleRow>())
         {
             rows[row.SwitchName] = row;
@@ -553,7 +560,11 @@ public sealed partial class SettingsView : UserControl
         {
             item.Click += (_, _) => JumpTo(item);
         }
-        SettingsPane.ViewChanged += (_, _) => SyncNav();
+        SettingsPane.ViewChanged += (_, _) =>
+        {
+            SyncNav();
+            FollowPane();
+        };
         SettingsPane.SizeChanged += (_, _) => SizeTail();
 
         DnsPresetSelect.SelectionChanged += value =>
@@ -1011,6 +1022,7 @@ public sealed partial class SettingsView : UserControl
     {
         CloseSubpane(false);
         Visibility = Visibility.Visible;
+        paneGlide.Stop();
         SettingsPane.ChangeView(null, 0, null, true);
         spyLockUntil = 0;
         UpdateLayout();
@@ -1032,6 +1044,8 @@ public sealed partial class SettingsView : UserControl
         }
         HideAccountNumber();
         splitSectionInView = false;
+        railGlide.Stop();
+        paneGlide.Stop();
         Animate(false, true);
     }
 
@@ -1088,7 +1102,7 @@ public sealed partial class SettingsView : UserControl
         spyLockUntil = Environment.TickCount64 + 700;
         UpdateLayout();
         var y = target.TransformToVisual(SettingsPaneContent).TransformPoint(default).Y;
-        SettingsPane.ChangeView(null, Math.Max(0, y - JumpGutter), null, false);
+        paneGlide.To(Math.Max(0, y - JumpGutter));
     }
 
     private void MarkNav(string target)
@@ -1105,24 +1119,55 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
-    // The rail overflows at 640x440: keep the lit row in view
-    // (scrollIntoView block: nearest; Chromium scrolls by whole pixels).
+    // revealNavItem: the rail overflows at 640x440. The offsets that keep the
+    // lit row fully in view are the window the rail's spring may settle in.
     private void RevealNavItem(NavItem item)
     {
-        if (SettingsNav.ActualHeight <= 0)
+        if (SettingsNav.ActualHeight <= 0 || item.ActualHeight <= 0)
         {
             return;
         }
-        var top = item.TransformToVisual(SettingsNav).TransformPoint(default).Y;
-        var bottom = top + item.ActualHeight;
-        if (top < 0)
+        // The row's box in the rail's own scroll space.
+        var top = item.TransformToVisual(SettingsNavItems).TransformPoint(default).Y;
+        railLo = top + item.ActualHeight - SettingsNav.ViewportHeight;
+        railHi = top;
+        railBounded = true;
+        FollowPane();
+    }
+
+    /// <summary>
+    /// followPane: points the rail at where the pane's scroll puts it, the
+    /// same fraction of its own travel the pane has covered, held to the
+    /// window that keeps the lit row visible. A rail that fits stays put.
+    /// </summary>
+    private void FollowPane()
+    {
+        var railMax = SettingsNav.ScrollableHeight;
+        if (railMax <= 0)
         {
-            SettingsNav.ChangeView(null, Math.Round(SettingsNav.VerticalOffset + top), null, true);
+            return;
         }
-        else if (bottom > SettingsNav.ViewportHeight)
+        double target;
+        var paneMax = SettingsPane.ScrollableHeight;
+        if (activeSubpane is null && paneMax > 0)
         {
-            SettingsNav.ChangeView(null, Math.Round(SettingsNav.VerticalOffset + bottom - SettingsNav.ViewportHeight), null, true);
+            target = Math.Min(Math.Max(SettingsPane.VerticalOffset / paneMax, 0), 1) * railMax;
         }
+        else
+        {
+            // A picker over the pane (or a pane that fits): nothing to
+            // follow, so only bring the lit row into view.
+            target = SettingsNav.VerticalOffset;
+        }
+        if (railBounded)
+        {
+            var (lo, hi) = (Math.Max(railLo, 0), Math.Min(railHi, railMax));
+            if (lo <= hi)
+            {
+                target = Math.Min(Math.Max(target, lo), hi);
+            }
+        }
+        railGlide.To(target);
     }
 
     /// <summary>syncSettingsNav: light whichever section sits at the top of the pane.</summary>
