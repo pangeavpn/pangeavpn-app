@@ -571,6 +571,12 @@ Android apps, with a warning in its log, when the repository has no release
 keystore (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`): an unsigned APK installs nowhere.
 
+A job's `timeout-minutes` can run out while GitHub is still looking for a
+runner to take it, and macOS runners are the scarce ones. So the jobs of the
+release workflow, and the macOS jobs of the iOS and macOS workflows, have two
+hours on top of their work for that wait, and the steps that do the work
+carry the limits that end a hang.
+
 Two more workflows build, test and screenshot the Linux and macOS apps when
 their sources change:
 [`build-desktop-linux-native.yml`](../.github/workflows/build-desktop-linux-native.yml)

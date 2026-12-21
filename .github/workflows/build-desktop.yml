@@ -46,10 +46,15 @@ permissions:
   contents: read
 
 jobs:
+  # A job's timeout-minutes can run out before a runner has taken it: the
+  # v0.9.0 tag's macOS tests were cancelled at their 20 minutes while GitHub
+  # was still looking for a macOS runner, and the release with them. So each
+  # job here has two hours on top of its work for that wait, and the steps
+  # that do the work carry the limits that end a hang.
   test:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 140
     strategy:
       fail-fast: false
       matrix:
@@ -78,18 +83,21 @@ jobs:
 
       - name: The Go core's copies of the renderer are current
         if: matrix.os == 'ubuntu-latest'
+        timeout-minutes: 15
         run: |
           npm ci
           npm run build --workspace @pangeavpn/shared-types
           npm test --workspace @pangeavpn/desktop
 
       - name: Vet daemon
+        timeout-minutes: 15
         run: go vet ./...
         working-directory: daemon
 
       # Matrixed because the kill switch splits per OS behind build tags, so a
       # single runner would never compile the other platforms' tests.
       - name: Test daemon
+        timeout-minutes: 20
         run: go test ./...
         working-directory: daemon
 
@@ -100,7 +108,7 @@ jobs:
     name: Windows (x64 + arm64)
     runs-on: windows-latest
     needs: test
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
       # pinned in step "Install llvm-mingw"
       LLVM_MINGW_VERSION: '20261117'
@@ -162,6 +170,7 @@ jobs:
       # A pull request builds x64 only: every check below is of the x64
       # app, and the arm64 installer is only shipped.
       - name: Build Windows installers
+        timeout-minutes: 30
         run: node scripts/package-windows.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -172,6 +181,7 @@ jobs:
       # Everything the installed app and the service steps need is in each
       # installer, built for its arch, and no Electron, Chromium or Node file is.
       - name: Verify Windows installers
+        timeout-minutes: 10
         run: node scripts/verify-windows-package.mjs
 
       # Starts the published x64 app (the staged install layout, not the
@@ -180,6 +190,7 @@ jobs:
       # and --dump-layout writes the window's layout and exits.
       - name: Smoke-test the x64 app
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $exe = Join-Path $PWD "dist\windows\x64\app\PangeaVPN.exe"
           $out = Join-Path $env:RUNNER_TEMP "layout-x64.json"
@@ -201,6 +212,7 @@ jobs:
       # in Spanish, on the screens a session passes through.
       - name: Accessible names of the x64 app
         shell: pwsh
+        timeout-minutes: 15
         run: |
           $exe = Join-Path $PWD "dist\windows\x64\app\PangeaVPN.exe"
           ./scripts/a11y/windows-uia-survey.ps1 -Exe $exe -Wait 8 -MinInteractive 2 -Queries @(
@@ -252,8 +264,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     needs: test
-    # Notarization waits up to an hour per pkg, and Apple can be that slow.
-    timeout-minutes: 150
+    timeout-minutes: 270
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -333,7 +344,9 @@ jobs:
       # The SwiftUI/AppKit app over the Go core, signed inside-out with
       # MAC_CODESIGN_IDENTITY (ad-hoc without it), notarized when the API key
       # is set, and verified; the same pkg names and paths electron-builder made.
+      # Notarization waits up to an hour per pkg, and Apple can be that slow.
       - name: Build macOS installers
+        timeout-minutes: 140
         run: node scripts/package-macos.mjs --arch arm64,x64
         env:
           # Fail the build rather than quietly shipping the naive stub.
@@ -371,7 +384,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     needs: test
-    timeout-minutes: 60
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -396,6 +409,7 @@ jobs:
       GTK_A11Y: none
     steps:
       - name: Install GTK, libadwaita and the packaging tools
+        timeout-minutes: 15
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
@@ -433,6 +447,7 @@ jobs:
 
       - name: Build the app
         working-directory: apps/desktop-linux
+        timeout-minutes: 20
         run: |
           go build -trimpath -buildvcs=false -ldflags "-X main.version=${VERSION}" -o pangeavpn .
           ls -la pangeavpn
@@ -450,9 +465,11 @@ jobs:
           test "$code" -eq 124
 
       - name: Build the daemon
+        timeout-minutes: 15
         run: node scripts/build-daemon.mjs
 
       - name: Package the deb and AppImage
+        timeout-minutes: 20
         run: |
           node --test scripts/package-linux.test.mjs
           node scripts/package-linux.mjs --app apps/desktop-linux/pangeavpn --daemon daemon/bin/daemon \
