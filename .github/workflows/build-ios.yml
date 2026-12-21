@@ -46,6 +46,10 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 jobs:
+  # A job's timeout-minutes can run out before a runner has taken it, and
+  # macOS runners are the scarce ones. So each macOS job here has two hours
+  # on top of its work for that wait, and the steps that do the work carry
+  # the limits that end a hang.
   go-ios:
     name: Go core for iOS
     runs-on: ubuntu-latest
@@ -85,7 +89,7 @@ jobs:
   core:
     name: Pangeacore.xcframework
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 145
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -130,6 +134,7 @@ jobs:
       # same one the bind links against.
       - name: Install gomobile
         if: steps.framework.outputs.cache-hit != 'true'
+        timeout-minutes: 10
         working-directory: daemon
         run: go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 
@@ -137,6 +142,7 @@ jobs:
       # Apple-silicon runners never use an x86_64 simulator slice.
       - name: Build Pangeacore.xcframework
         if: steps.framework.outputs.cache-hit != 'true'
+        timeout-minutes: 20
         working-directory: daemon
         run: |
           mkdir -p ../apps/ios/Frameworks
@@ -164,7 +170,7 @@ jobs:
     name: Unit tests
     needs: core
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -172,6 +178,7 @@ jobs:
       # booted early so its slow first boot overlaps the downloads below.
       - name: Pick an iPhone simulator
         id: sim
+        timeout-minutes: 10
         run: |
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
           udid=$(xcrun simctl list devices available -j | jq -r \
@@ -233,7 +240,7 @@ jobs:
     name: Unsigned device build
     needs: core
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -292,7 +299,7 @@ jobs:
     name: Screen gallery (${{ matrix.slug }})
     needs: core
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 150
     strategy:
       matrix:
         include:
@@ -307,6 +314,7 @@ jobs:
       # Booted now, so it comes up while the tests compile; the image may lack the device, so it may be created.
       - name: Create and boot the simulator
         id: sim
+        timeout-minutes: 10
         run: |
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
           runtime=$(xcrun simctl list runtimes available -j | jq -r --arg sdk "$sdk" '
@@ -496,7 +504,7 @@ jobs:
     needs: [core, test]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/ios')
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

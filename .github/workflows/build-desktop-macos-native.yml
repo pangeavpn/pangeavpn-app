@@ -56,10 +56,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A job's timeout-minutes can run out before a runner has taken it, and
+  # macOS runners are the scarce ones. So each job here has two hours on top
+  # of its work for that wait, and the steps that do the work carry the
+  # limits that end a hang.
   build:
     name: Build, self-test and parity
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
       OUT: ${{ github.workspace }}/out
       APP_DIR: ${{ github.workspace }}/apps/desktop-macos
@@ -124,9 +128,11 @@ jobs:
           xcodegen --version
 
       - name: Install workspace dependencies
+        timeout-minutes: 10
         run: npm ci
 
       - name: Build the core archive
+        timeout-minutes: 20
         run: |
           node scripts/build-core.mjs
           ls -la apps/desktop-macos/Core/build
@@ -140,6 +146,7 @@ jobs:
           xcodebuild -list -project PangeaVPNMac.xcodeproj
 
       - name: Build the app
+        timeout-minutes: 20
         working-directory: apps/desktop-macos
         env:
           PANGEA_CORE_PREBUILT: '1'
@@ -172,6 +179,7 @@ jobs:
           grep "warning:" "$OUT/xcodebuild.log" | grep "/PangeaVPN/" | sort -u | head -200 || true
 
       - name: Host self-test
+        timeout-minutes: 10
         run: |
           APP="$APP_DIR/build/Release/PangeaVPN.app"
           set +e
@@ -226,6 +234,7 @@ jobs:
       # macOS 14: PANGEAVPN_AX_LEGACY_HIDING=1 is that way on this macOS,
       # and it must leave the same elements.
       - name: Accessibility tree
+        timeout-minutes: 15
         run: |
           APP="$APP_DIR/build/Release/PangeaVPN.app"
           swiftc -O scripts/a11y/macos-ax-survey.swift -o "$OUT/ax-survey"
@@ -310,6 +319,7 @@ jobs:
           [ "$failed" = 0 ]
 
       - name: Start the renderer preview
+        timeout-minutes: 10
         run: |
           # The renderer imports @pangeavpn/shared-types through its built dist.
           npm run build --workspace @pangeavpn/shared-types
@@ -326,6 +336,7 @@ jobs:
           exit 1
 
       - name: Parity screenshots
+        timeout-minutes: 25
         env:
           CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
           INPUT_QUERIES: ${{ github.event.inputs.queries }}
@@ -403,6 +414,7 @@ jobs:
       # Not a comparison: the app's own measuring card, which shows where
       # SwiftUI inks a line of each font when its box starts between pixels.
       - name: Text ink grid
+        timeout-minutes: 10
         run: |
           APP="$APP_DIR/build/Release/PangeaVPN.app"
           dir="$OUT/parity/ink-grid"
@@ -430,6 +442,7 @@ jobs:
       # off). After the parity run, which this would put a toast and the
       # logs into.
       - name: Clicks on the version
+        timeout-minutes: 10
         run: |
           APP="$APP_DIR/build/Release/PangeaVPN.app"
           "$APP/Contents/MacOS/PangeaVPN" --ui-preview="state=CONNECTED" --quit-after=60 > "$OUT/ax-taps.log" 2>&1 &
@@ -474,7 +487,7 @@ jobs:
   package:
     name: Package, install over Electron, launch (arm64)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     defaults:
       run:
         # -eo pipefail, so a failing command before a tee fails the step.
@@ -520,6 +533,7 @@ jobs:
       # pkg are ad-hoc signed and not notarized. The script needs no npm
       # packages, so there is no npm ci.
       - name: Build the arm64 pkg
+        timeout-minutes: 25
         run: |
           node scripts/package-macos.mjs --arch arm64 2>&1 | tee "$OUT/package.log"
           ls -la dist/bin/mac/installer/arm64 dist/installers
@@ -537,6 +551,7 @@ jobs:
         run: node scripts/verify-macos-package.mjs --arch arm64 "$PKG"
 
       - name: Inspect the pkg and its payload
+        timeout-minutes: 10
         run: |
           rm -rf "$OUT/expanded"
           pkgutil --expand "$PKG" "$OUT/expanded"
@@ -561,6 +576,7 @@ jobs:
       # The upgrade a user makes: their Electron install, then this pkg over it
       # (the in-app updater runs the same `installer -pkg ... -target /`).
       - name: Install the released Electron app
+        timeout-minutes: 15
         id: electron
         continue-on-error: true
         run: |
@@ -582,6 +598,7 @@ jobs:
         run: echo "::warning::could not install the Electron $ELECTRON_BASELINE pkg; the native pkg is tested as a fresh install"
 
       - name: Install the native pkg
+        timeout-minutes: 10
         run: |
           sudo installer -pkg "$PKG" -target / -verbose 2>&1 | tee "$OUT/installer.log"
           pkgutil --pkg-info com.pangea.pangeavpn | tee "$OUT/pkg-info.txt"
@@ -618,6 +635,7 @@ jobs:
           fi
 
       - name: Check the staged daemon and its service
+        timeout-minutes: 10
         run: |
           sudo test -x "$STAGED_DAEMON"
           test "$(sudo stat -f '%Su:%Sg %Lp' "$STAGED_DAEMON")" = "root:wheel 755"
@@ -655,6 +673,7 @@ jobs:
           sudo tail -30 /var/log/pangeavpn-daemon.log || true
 
       - name: Launch the installed app (host self-test)
+        timeout-minutes: 10
         run: |
           APP=/Applications/PangeaVPN.app
           report="$OUT/installed-host-selftest.json"
@@ -699,6 +718,7 @@ jobs:
       # logs each screen it shows. Started again, it must hand over to the
       # one running.
       - name: Start the installed app as a user does
+        timeout-minutes: 20
         run: |
           APP=/Applications/PangeaVPN.app
           log="$OUT/real-start.log"
