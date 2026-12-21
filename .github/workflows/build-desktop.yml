@@ -551,9 +551,17 @@ jobs:
       release: true
     secrets: inherit
 
+  # Android does not hold the desktop release back: its build stays red when
+  # it fails, and the release goes out without the apps, as when the
+  # repository has no release keystore.
   release:
     name: Draft GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+    if: >-
+      ${{ !cancelled()
+      && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true')
+      && needs.build-windows.result == 'success'
+      && needs.build-mac.result == 'success'
+      && needs.build-linux.result == 'success' }}
     needs: [build-windows, build-mac, build-linux, android]
     runs-on: ubuntu-latest
     permissions:
@@ -609,11 +617,11 @@ jobs:
 
           ls -la release/
           # Windows, macOS and Linux are every release's; Android's only
-          # with its keystore.
+          # with its keystore and a build that passed.
           for kind in exe pkg deb rpm pkg.tar.zst; do
             ls release/*."$kind" > /dev/null || { echo "::error::no .$kind in the release"; exit 1; }
           done
-          ls release/*.apk > /dev/null 2>&1 || echo "::warning::no Android apps in this release: the repository has no release keystore"
+          ls release/*.apk > /dev/null 2>&1 || echo "::warning::no Android apps in this release: the Android build failed or the repository has no release keystore"
 
       # Windows releases are not code-signed yet, so published checksums are the
       # only integrity check users have. Generated here, from the same artifacts that
@@ -663,7 +671,9 @@ jobs:
   # workflow (recursion guard). Call it directly: same run graph, no PAT.
   release-notes:
     name: AI Release Notes
-    if: startsWith(github.ref, 'refs/tags/v')
+    # The release's own result, since a failed Android build further up
+    # would skip this one too.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success' }}
     needs: release
     permissions:
       contents: write
