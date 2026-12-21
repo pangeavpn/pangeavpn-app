@@ -157,13 +157,11 @@ Installers:
   `--hidden`, as its login item starts it, it shows no window until it is
   started again; started with the service stopped, it starts the service
   and still reaches sign-in. It installs
-  once more over that running app, and uninstalls while it runs. A second
-  job runs the whole test on a Windows on Arm runner, for the arm64
-  installer and for the x64 one under emulation (half an hour, so on
-  master, a tag or a manual run, not on a pull request). The installer, a 32-bit
+  once more over that running app, and uninstalls while it runs. The
+  arm64 installer is built beside it and not run in CI. The installer, a 32-bit
   program, takes PowerShell from `Sysnative`: the x86 one it would
-  otherwise start is emulated on Arm, at 70 seconds a start on that
-  runner, which made an install 12 minutes. It has also been installed by
+  otherwise start is emulated on Arm, at 70 seconds a start on the
+  Windows on Arm runner CI once had, which made an install 12 minutes. It has also been installed by
   hand over the Electron install on a dev machine (ARM64).
 - **macOS:** the pkg without electron-builder (`npm run package:macos`, see
   [Packaging](#packaging)). The release workflow builds it; CI installs an
@@ -305,10 +303,9 @@ answered in minutes:
 | docs only | nothing |
 
 Left to a push to master, a tag and a manual run (`gh workflow run
-<file> --ref <branch>` runs any of them on a branch): the Windows on Arm
-upgrade tests, the arm64 Windows installer, the signed macOS pkgs and the
-Linux packages of build-desktop.yml, and
-CodeQL (also weekly). A tag also builds the Android apps there
+<file> --ref <branch>` runs any of them on a branch): the arm64 Windows
+installer, the signed macOS pkgs and the Linux packages of
+build-desktop.yml, and CodeQL (also weekly). A tag also builds the Android apps there
 (build-android.yml, called), signed for the release.
 
 ### When something goes wrong

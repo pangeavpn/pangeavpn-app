@@ -560,7 +560,7 @@ after the copy.
    release's `.deb`, with its `PKGBUILD` in the `pangeavpn-aur` artifact), the
    Android `.apk` files and `SHA256SUMS.txt`, which lists them all.
 
-Steps 3 and 5 and the Windows on Arm tests are skipped on a pull request,
+Steps 3 and 5 are skipped on a pull request,
 where the native workflows below build and install the macOS and Linux
 packages instead.
 
