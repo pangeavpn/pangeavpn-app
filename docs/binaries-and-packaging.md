@@ -570,6 +570,9 @@ build outputs only, not GitHub release assets. A release goes out without the
 Android apps, with a warning in its log, when the repository has no release
 keystore (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`): an unsigned APK installs nowhere.
+It also goes out without them when the Android build fails, as it does while
+the pinned naive release has no Android engine (a release build refuses to
+link the stub); the Android job stays red in the run.
 
 A job's `timeout-minutes` can run out while GitHub is still looking for a
 runner to take it, and macOS runners are the scarce ones. So the jobs of the
