@@ -1,0 +1,89 @@
+name: Rerun on runner shortage
+
+# A job GitHub never gives a runner fails with "The job was not acquired by
+# Runner of type hosted even after multiple attempts", whatever its
+# timeout-minutes: GitHub gives up by itself (after 15 minutes on the
+# macOS arm64 runners, which run short). A run that failed so, and only
+# such a run, has its failed jobs run again, five minutes later, up to five
+# times (a shortage on 2026-12-21 outlasted two hours); a job that failed
+# for itself stays failed. A tag's release, skipped
+# behind such a job, runs with them.
+on:
+  workflow_run:
+    workflows:
+      - Build Desktop Installers
+      - Build iOS
+      - Build macOS native shell
+      - Build Desktop Linux (native)
+      - Build Android
+      - CodeQL Advanced
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: rerun-on-runner-shortage-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun the jobs no runner took
+    # The reruns this job asks for are its own to follow, below.
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.triggering_actor.login != 'github-actions[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_NAME: ${{ github.event.workflow_run.name }}
+    steps:
+      - name: Rerun while no runner took a job
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit
+          repo="$GITHUB_REPOSITORY"
+          echo "$RUN_NAME: https://github.com/$repo/actions/runs/$RUN_ID"
+
+          # The jobs of the run's latest attempt that were never given a runner.
+          unacquired() {
+            local attempt ids id msgs
+            attempt=$(gh api "repos/$repo/actions/runs/$RUN_ID" --jq .run_attempt)
+            ids=$(gh api --paginate "repos/$repo/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')
+            for id in $ids; do
+              msgs=$(gh api "repos/$repo/check-runs/$id/annotations" --jq '.[].message')
+              if grep -q 'was not acquired by Runner' <<<"$msgs"; then
+                echo "$id"
+              fi
+            done
+          }
+
+          for try in 1 2 3 4 5; do
+            jobs=$(unacquired)
+            if [ -z "$jobs" ]; then
+              echo "No job failed for want of a runner."
+              exit 0
+            fi
+            echo "Never given a runner: $(echo $jobs). Rerunning the failed jobs in five minutes ($try of 5)."
+            sleep 300
+            gh run rerun "$RUN_ID" --failed --repo "$repo"
+            sleep 60
+            while [ "$(gh run view "$RUN_ID" --repo "$repo" --json status --jq .status)" != completed ]; do
+              sleep 60
+            done
+            conclusion=$(gh run view "$RUN_ID" --repo "$repo" --json conclusion --jq .conclusion)
+            echo "The rerun ended: $conclusion."
+            if [ "$conclusion" != failure ]; then
+              exit 0
+            fi
+          done
+          jobs=$(unacquired)
+          if [ -n "$jobs" ]; then
+            echo "::error::$RUN_NAME still had jobs no runner took after five reruns: $(echo $jobs)"
+            exit 1
+          fi

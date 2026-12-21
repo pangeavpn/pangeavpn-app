@@ -58,8 +58,9 @@ concurrency:
 jobs:
   # A job's timeout-minutes can run out before a runner has taken it, and
   # macOS runners are the scarce ones. So each job here has two hours on top
-  # of its work for that wait, and the steps that do the work carry the
-  # limits that end a hang.
+  # of its work, and the steps that do the work carry the limits that end a
+  # hang. When GitHub gives up by itself, rerun-on-runner-shortage.yml runs
+  # the failed jobs again.
   build:
     name: Build, self-test and parity
     runs-on: macos-latest

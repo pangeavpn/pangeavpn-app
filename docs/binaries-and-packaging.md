@@ -577,8 +577,13 @@ link the stub); the Android job stays red in the run.
 A job's `timeout-minutes` can run out while GitHub is still looking for a
 runner to take it, and macOS runners are the scarce ones. So the jobs of the
 release workflow, and the macOS jobs of the iOS and macOS workflows, have two
-hours on top of their work for that wait, and the steps that do the work
-carry the limits that end a hang.
+hours on top of their work, and the steps that do the work carry the limits
+that end a hang. GitHub also gives up by itself, after 15 minutes or so,
+with "The job was not acquired by Runner of type hosted even after multiple
+attempts". [`rerun-on-runner-shortage.yml`](../.github/workflows/rerun-on-runner-shortage.yml)
+watches the build workflows: a run that failed so, and only such a run, has
+its failed jobs run again five minutes later, up to five times, and a
+tag's release, skipped behind them, runs with them.
 
 Two more workflows build, test and screenshot the Linux and macOS apps when
 their sources change:
