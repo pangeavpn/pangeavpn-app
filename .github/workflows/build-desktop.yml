@@ -49,8 +49,10 @@ jobs:
   # A job's timeout-minutes can run out before a runner has taken it: the
   # v0.9.0 tag's macOS tests were cancelled at their 20 minutes while GitHub
   # was still looking for a macOS runner, and the release with them. So each
-  # job here has two hours on top of its work for that wait, and the steps
-  # that do the work carry the limits that end a hang.
+  # job here has two hours on top of its work, and the steps that do the
+  # work carry the limits that end a hang. GitHub also gives up by itself
+  # (after 15 minutes, the same day); rerun-on-runner-shortage.yml then runs
+  # the failed jobs again.
   test:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
