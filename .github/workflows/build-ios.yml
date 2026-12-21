@@ -284,29 +284,27 @@ jobs:
             MARKETING_VERSION="$MARKETING" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
-  # Every screen on three iPhone sizes and an iPad, one runner each in parallel (in turn took half an hour).
-  # A pull request renders the iPhone 17 Pro only, the one with the motion
-  # check: four macOS runners a push kept every other macOS job waiting. A
-  # push to a branch and a manual run render all four.
-  # Fetch them all with: gh run download <run-id> -p 'ios-screens-*'
+  # Every screen on the iPhone 17 Pro, the one with the motion check. One
+  # device only, on every event: four macOS runners a push kept every other
+  # macOS job, a release's among them, waiting for a runner.
+  # Fetch it with: gh run download <run-id> -p 'ios-screens-*'
   screens:
     name: Screen gallery (${{ matrix.slug }})
     needs: core
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"device":"iPhone 17 Pro","slug":"17-pro","motion":true}]'
-          || '[{"device":"iPhone SE (3rd generation)","slug":"se","motion":false},{"device":"iPhone 17 Pro","slug":"17-pro","motion":true},{"device":"iPhone 17 Pro Max","slug":"17-pro-max","motion":false},{"device":"iPad Pro 13-inch (M4)","slug":"ipad","motion":false}]') }}
+        include:
+          - device: iPhone 17 Pro
+            slug: 17-pro
+            motion: true
     env:
       GALLERY_DEVICE: ${{ matrix.device }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Booted now, so it comes up while the tests compile; the image may lack the SE or iPad, so it may be created.
+      # Booted now, so it comes up while the tests compile; the image may lack the device, so it may be created.
       - name: Create and boot the simulator
         id: sim
         run: |
