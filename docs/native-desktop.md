@@ -307,7 +307,7 @@ answered in minutes:
 Left to a push to master, a tag and a manual run (`gh workflow run
 <file> --ref <branch>` runs any of them on a branch): the Windows on Arm
 upgrade tests, the arm64 Windows installer, the signed macOS pkgs and the
-Linux packages of build-desktop.yml, the other three iOS galleries, and
+Linux packages of build-desktop.yml, and
 CodeQL (also weekly). A tag also builds the Android apps there
 (build-android.yml, called), signed for the release.
 
