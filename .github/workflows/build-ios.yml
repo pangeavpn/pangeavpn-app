@@ -477,7 +477,9 @@ jobs:
   motion:
     name: Status row moves as one
     needs: screens
-    if: ${{ !cancelled() }}
+    # After a gallery that ran, passed or not: a skipped or cancelled one
+    # uploaded no tour.
+    if: ${{ !cancelled() && (needs.screens.result == 'success' || needs.screens.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
