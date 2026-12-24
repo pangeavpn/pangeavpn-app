@@ -48,7 +48,7 @@
 <rect class="slate" x="56" y="404" width="240" height="96" rx="14"/>
 <text class="st" x="176.0" y="435" text-anchor="middle">WireGuard</text>
 <text class="ss" x="176.0" y="456" text-anchor="middle">in-process Go library</text>
-<text class="ss" x="176.0" y="474" text-anchor="middle">ML-KEM-768 pre-shared key</text>
+<text class="ss" x="176.0" y="474" text-anchor="middle">optional ML-KEM-768 key</text>
 <rect class="card" x="392" y="76" width="240" height="76" rx="14"/>
 <text class="t" x="512.0" y="107" text-anchor="middle">Go core</text>
 <text class="s" x="512.0" y="128" text-anchor="middle">hub client, credentials, UI logic</text>
@@ -57,8 +57,8 @@
 <text class="s" x="512.0" y="284" text-anchor="middle">privileged, owns the tunnel</text>
 <rect class="acard" x="392" y="404" width="240" height="96" rx="14"/>
 <text class="t" x="512.0" y="435" text-anchor="middle">Transport</text>
-<text class="s" x="512.0" y="456" text-anchor="middle">REALITY, Cloak, Shadowsocks,</text>
-<text class="s" x="512.0" y="474" text-anchor="middle">Hysteria2 or NaiveProxy</text>
+<text class="s" x="512.0" y="456" text-anchor="middle">one of ten, such as</text>
+<text class="s" x="512.0" y="474" text-anchor="middle">REALITY or NaiveProxy</text>
 <rect class="card" x="720" y="76" width="216" height="76" rx="14"/>
 <text class="t" x="828.0" y="107" text-anchor="middle">Pangea hub</text>
 <text class="s" x="828.0" y="128" text-anchor="middle">auth and provisioning</text>

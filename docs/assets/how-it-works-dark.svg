@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-labelledby="title desc">
 <title id="title">How a PangeaVPN connection looks on the wire</title>
-<desc id="desc">Your device sends a WireGuard tunnel wrapped in an obfuscation transport to a Pangea node. A firewall inspecting the connection sees an ordinary HTTPS session.</desc>
+<desc id="desc">Your device sends a WireGuard tunnel wrapped in an obfuscation transport, here REALITY, to a Pangea node. A firewall inspecting the connection sees an ordinary HTTPS session.</desc>
 <style>
   .panel { fill: #161412; stroke: #2a2624; }
   .card { fill: #1f1c1a; stroke: #36312d; stroke-width: 1.2; }
@@ -38,10 +38,10 @@
 </defs>
 <rect class="panel" x="0.5" y="0.5" width="959" height="329" rx="18"/>
 <rect class="outer" x="180" y="122" width="600" height="116" rx="58"/>
-<text class="mono-a" x="480" y="148" text-anchor="middle">TRANSPORT  ·  REALITY / CLOAK / SHADOWSOCKS / HYSTERIA2 / NAIVEPROXY</text>
+<text class="mono-a" x="480" y="148" text-anchor="middle">TRANSPORT  ·  ONE OF TEN, HERE REALITY</text>
 <rect class="slate" x="232" y="160" width="496" height="58" rx="29"/>
 <text class="st" x="480" y="185" text-anchor="middle">WireGuard tunnel</text>
-<text class="ss" x="480" y="205" text-anchor="middle">your traffic, with a post-quantum pre-shared key</text>
+<text class="ss" x="480" y="205" text-anchor="middle">your traffic, encrypted on your device</text>
 <rect class="card" x="36" y="110" width="180" height="140" rx="14"/>
 <g class="icon"><rect x="112.0" y="135" width="28" height="18" rx="2.5"/><path d="M107.0,157 h38"/></g>
 <text class="t" x="126.0" y="184" text-anchor="middle">Your device</text>

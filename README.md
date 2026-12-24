@@ -3,10 +3,9 @@
 <img src="docs/assets/banner.webp" alt="PangeaVPN. One internet. No borders." width="100%" />
 
 An open-source VPN client for networks that block VPNs. It runs WireGuard inside<br/>
-nine censorship-resistant transports, so the tunnel looks like ordinary HTTPS.
+ten different disguises. Most of them look like ordinary web traffic.
 
 [![Release](https://img.shields.io/github/v/release/pangeavpn/pangeavpn-app?style=flat-square&color=C3562B&label=release)](https://github.com/pangeavpn/pangeavpn-app/releases/latest)
-[![Build](https://img.shields.io/github/actions/workflow/status/pangeavpn/pangeavpn-app/build-desktop.yml?branch=master&style=flat-square&label=build)](https://github.com/pangeavpn/pangeavpn-app/actions/workflows/build-desktop.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-434C59?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-434C59?style=flat-square)](#install)
 [![Languages](https://img.shields.io/badge/languages-8-434C59?style=flat-square)](#languages)
@@ -16,10 +15,7 @@ nine censorship-resistant transports, so the tunnel looks like ordinary HTTPS.
 
 <br/>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.webp" />
-  <img src="docs/assets/showcase-light.webp" alt="The PangeaVPN app connected over REALITY with a post-quantum key, next to the region picker with multihop switched on" width="100%" />
-</picture>
+<img src="docs/assets/showcase.webp" alt="The PangeaVPN app connected to London through Stealth, next to the list of its seven regions: London, Amsterdam, Spain, New York, Brazil, Singapore and Sydney. The traffic and load figures are samples." width="100%" />
 
 </div>
 
@@ -29,11 +25,17 @@ nine censorship-resistant transports, so the tunnel looks like ordinary HTTPS.
 
 PangeaVPN is a desktop VPN client for Windows, macOS and Linux. It's made for networks that go looking for VPNs and block them: national firewalls, ISP-level DPI, corporate filters, captive Wi-Fi, hotel networks.
 
-It runs WireGuard entirely in-process and wraps it in an obfuscation transport, so what crosses the wire looks like a normal HTTPS session instead of a recognisable VPN handshake. If one transport gets blocked, the client moves on to the next by itself.
+It runs WireGuard entirely in-process and wraps it in an obfuscation transport, so the network doesn't see a recognisable VPN handshake. With most of the transports it sees what looks like ordinary web traffic instead. If one gets blocked, the client tries the others by itself.
+
+There is no Pangea app to download for iPhone or iPad yet. An iPhone or iPad can use the network through Shadowrocket, a separate paid app from the App Store that isn't ours. It connects over Cloak only, with no fallback to the other transports. [pangeavpn.org/download](https://pangeavpn.org/download) has the steps.
 
 > [!NOTE]
 > **The client is open source. The network is a paid service.**
-> The app in this repository is GPL-3.0, and yours to read, build, fork and audit. Connecting to the Pangea network needs an account: there's a 5-day free trial with no card required, then plans from £2.33/month. Monero is accepted and you don't need to give an email. See [pangeavpn.org/pricing](https://pangeavpn.org/pricing).
+> The app in this repository is GPL-3.0, and yours to read, build, fork and audit. Connecting to the Pangea network needs an account. The software that runs on our servers is not in this repository.
+>
+> A new account can try the network free for 24 hours, with no card. The 24 hours start when you ask for them on the website. Adding a card gives you 4 more free days, and then the plan you picked starts. Turn auto-renew off before that day and you pay nothing.
+>
+> Plans cost £5.49 every 30 days, £12.99 every 90 days, or £32.99 a year (about £2.75 a month). One plan covers up to 6 devices. You can cancel any purchase within 14 days of paying. A card payment is refunded in full once per customer, a renewal in full every time, and at least 90% of a first crypto payment comes back in the same coin. Paying with crypto, Monero included, needs no email address and has no free trial. See [pangeavpn.org/pricing](https://pangeavpn.org/pricing).
 >
 > The client speaks a documented HTTP API, so you could point it at your own infrastructure, but that isn't a supported path yet.
 
@@ -41,26 +43,26 @@ It runs WireGuard entirely in-process and wraps it in an obfuscation transport, 
 
 Most VPNs give themselves away somehow: an odd port, a WireGuard handshake signature, a TLS fingerprint that doesn't match any real browser. Deep packet inspection spots these and drops the connection. Worse, once a protocol has been fingerprinted, everyone using it goes down at the same moment.
 
-PangeaVPN doesn't bet on one obfuscation scheme holding up forever. The daemon carries several and falls back between them on its own, so blocking one doesn't take you offline.
+PangeaVPN doesn't bet on one obfuscation scheme holding up forever. The daemon carries several and falls back between them on its own, so blocking one usually doesn't take you offline. No VPN can promise to get through every network, and this one doesn't either.
 
 ## Transports
 
 In auto mode the daemon works down this list and uses the first transport that actually carries traffic. It dials a few ahead in parallel, so one that's being silently dropped doesn't hold up the rest. You can also pin a single transport.
 
-| # | Transport | What the network sees |
+| # | Transport, and its name in the app | What the network sees |
 |:-:|---|---|
-| 1 | **VLESS + REALITY** | A TLS handshake that borrows a real third-party site's certificate |
-| 2 | **Cloak** | A TLS session to a harmless-looking web host |
-| 3 | **Shadowsocks** | An encrypted stream on its own port with no TLS shape at all, so a block aimed at the TLS ones above doesn't touch it |
-| 4 | **Hysteria2** | QUIC / HTTP-3, hard to tell apart from modern web traffic |
-| 5 | **TUIC** | QUIC with an HTTP/3 handshake, like a browser on a modern site. Needs UDP to get through |
-| 6 | **NaiveProxy** | Traffic carrying a genuine Chrome TLS fingerprint |
-| 7 | **AnyTLS** | A TLS session whose record sizes are padded to blunt the TLS-in-TLS fingerprint |
-| 8 | **CDN (VMess)** | An HTTPS connection to a content delivery network edge, never to our servers, so it survives every node address being blocked. It also works behind school and office filters that decrypt HTTPS, and a filter that does sees only a browser-style WebSocket and VMess ciphertext. Slower |
-| 9 | **CDN (VLESS)** | The same CDN route with VLESS over HTTPUpgrade, tried when a node's VMess route is missing or refused. A filter that decrypts HTTPS can read the node credential it carries. Slower |
+| 1 | **VLESS + REALITY** (Stealth) | A TLS handshake that borrows a real third-party site's certificate |
+| 2 | **Cloak** (Decoy) | A TLS session to a harmless-looking web host |
+| 3 | **Shadowsocks** (Scramble) | An encrypted stream on its own port with no TLS shape at all, so a block aimed at the TLS ones above doesn't touch it |
+| 4 | **Hysteria2** (QUIC) | Random-looking data over UDP: QUIC with every packet scrambled, so it reads as neither a VPN nor a website. Needs UDP to get through |
+| 5 | **TUIC** (HTTP/3) | QUIC with an HTTP/3 handshake, like a browser on a modern site. Needs UDP to get through |
+| 6 | **NaiveProxy** (Browser) | Traffic carrying a genuine Chrome TLS fingerprint. Not in the Linux build yet, which has the other nine |
+| 7 | **AnyTLS** (Padded) | A TLS session whose record sizes are padded to blunt the TLS-in-TLS fingerprint |
+| 8 | **CDN (VMess)** (CDN Sealed) | An HTTPS connection to a content delivery network edge, never to our servers, so it survives every node address being blocked. It also works behind school and office filters that decrypt HTTPS, and a filter that does sees only a browser-style WebSocket and VMess ciphertext. Slower |
+| 9 | **CDN (VLESS)** (CDN) | The same CDN route with VLESS over HTTPUpgrade, tried when a node's VMess route is missing or refused. A filter that decrypts HTTPS can read the node credential it carries. Slower |
 | 10 | **Tectonic** *(beta)* | Several short-lived TLS connections that look like Chrome loading an ordinary website. [Our own transport](#tectonic-our-own-transport-beta) |
 
-Cloak is always available. The others switch on when the hub provisions them, so your exact cascade depends on your account and the node you land on.
+Cloak is always available. The others switch on when the hub provisions them, so your exact cascade depends on your account and the node you land on. The app also has a **WebSocket** transport. It works only where a server is set up for it, so it isn't counted among the ten.
 
 The client also remembers which transport worked on each network and puts it first the next time you connect there. A network that blocks REALITY only costs you the fallback delay once.
 
@@ -97,16 +99,16 @@ It's open source under the same licence: [pangeavpn/Tectonic](https://github.com
 
 | | |
 |---|---|
-| **Nine transports, automatic fallback** | Blocking one doesn't take you offline, and the client remembers what worked on each network |
+| **Ten transports, automatic fallback** | When one is blocked the client tries the others, a few at once, and it remembers what worked on each network |
 | **Tectonic** *(beta)* | Our own transport: WireGuard spread over short-lived, Chrome-like TLS connections that hold up under loss, resets and per-connection throttling |
 | **WireGuard core** | Modern crypto, low latency, fully in-process |
-| **Post-quantum tunnel keys** | An ML-KEM-768 exchange sets WireGuard's pre-shared key, so breaking X25519 later isn't enough to decrypt traffic recorded today |
+| **Post-quantum tunnel keys** *(optional)* | Off until you turn it on in Settings. An ML-KEM-768 exchange sets WireGuard's pre-shared key, so breaking X25519 later isn't enough to decrypt traffic recorded today |
 | **Multihop** | Enter through one server and leave through another. The network you're on only ever sees the entry |
 | **Kill switch** | OS firewall rules block traffic if the tunnel drops (Windows WFP, Linux nftables/iptables, macOS PF) |
 | **Lockdown mode** | Optionally keeps the kill switch armed after you disconnect |
 | **Split tunnelling** | Pick apps or IPv4 ranges that skip the VPN, with no kernel driver. DNS always stays in the tunnel |
 | **Encrypted hub channel** | Each request is sealed with hybrid X25519 + ML-KEM-768 and AES-256-GCM, so it survives proxies that intercept TLS |
-| **Hub access when blocked** | Cached IP, DNS-over-HTTPS, REALITY, Shadowsocks and a CDN relay, then a signed dead drop if every known address has been burned |
+| **Hub access when blocked** | Cached IP, DNS-over-HTTPS, REALITY, Shadowsocks and a CDN relay. The client can also learn new addresses from a [signed public file](docs/deaddrop-bootstrap-design.md) if every known one has been blocked; none is published yet |
 | **8 languages** | Including Persian, Arabic, Chinese, Russian and Ukrainian |
 | **Native desktop** | Compact taskbar popover, dark and light themes, system tray, auto-start at login |
 | **Real installers** | NSIS on Windows, a signed and notarized `.pkg` that sets up launchd on macOS, a `.deb`, an `.rpm` and an Arch package that set up the systemd service on Linux |
@@ -124,7 +126,7 @@ Download from [pangeavpn.org/download](https://pangeavpn.org/download) or the [R
 | Platform | Download | Notes |
 |---|---|---|
 | Windows 10/11 (x64, arm64) | `Setup.exe` (NSIS) | Installs `PangeaDaemon` as a Windows service, so you aren't prompted every time you connect |
-| macOS (Intel, Apple Silicon) | `.pkg` | Signed and notarized. Installs the app and registers the launchd daemon, so there are no password prompts at runtime |
+| macOS 14 or newer (Intel, Apple Silicon) | `.pkg` | Signed and notarized. Installs the app and registers the launchd daemon, so there are no password prompts at runtime. On macOS 12 or 13, use [version 0.8.2](https://github.com/pangeavpn/pangeavpn-app/releases/tag/v0.8.2) |
 | Linux (x64, arm64) | `.deb`, `.rpm`, `.pkg.tar.zst` | `.deb` for Ubuntu 26.04 and other Debian-family systems, `.rpm` for Fedora 44 and openSUSE Tumbleweed, `.pkg.tar.zst` for Arch (x64). Each installs the app and the daemon's systemd service, and each needs GTK 4.22 and libadwaita 1.9 or newer. Anywhere else, [build from source](#linux-from-source) |
 | Android 7.0+ (phone, tablet, TV) | `.apk` | `PangeaVPN-<version>-android.apk` for phones and tablets, `-androidtv.apk` for Android TV. Signed; sideloaded, so allow your browser or file manager to install apps when Android asks |
 
@@ -193,15 +195,13 @@ The bundled `wintun.dll` and `wireguard.dll` are the official Authenticode-signe
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg" />
-  <img src="docs/assets/how-it-works-light.svg" alt="Your device sends a WireGuard tunnel wrapped in an obfuscation transport to a Pangea node. A firewall watching the wire sees an ordinary HTTPS session." width="100%" />
+  <img src="docs/assets/how-it-works-light.svg" alt="Your device sends a WireGuard tunnel wrapped in an obfuscation transport, here REALITY, to a Pangea node. A firewall watching the wire sees an ordinary HTTPS session." width="100%" />
 </picture>
 
 1. **You sign in.** The app seals the request under the hub's pinned keys, with a fresh key per request, and POSTs it to the hub.
 2. **The hub provisions a peer** on the best node and sends back a WireGuard config and transport credentials over the same encrypted channel.
-3. **The local daemon builds the tunnel.** It works through the transport list until one connects, brings WireGuard up over it, and routes your traffic in.
+3. **The local daemon builds the tunnel.** It tries the transports on the list, a few at once, until one connects, brings WireGuard up over it, and routes your traffic in.
 4. **The kill switch arms**, so a dropped tunnel can't leak your real IP.
-
-On a normal connection all four steps finish in well under a second.
 
 ## Architecture
 
