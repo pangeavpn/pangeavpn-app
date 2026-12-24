@@ -68,6 +68,8 @@ jobs:
             # Stable releases cover everything since the last stable release, skipping the RCs in between.
             for t in $(gh release list --exclude-pre-releases --exclude-drafts -L 50 --json tagName -q '.[].tagName'); do
               if [ "$t" != "$TAG" ] && git merge-base --is-ancestor "$t" "$TAG" 2>/dev/null; then PREV="$t"; break; fi
+              # A release whose own tag stands outside master has a notes/<tag> inside it, on the same code.
+              if [ "$t" != "$TAG" ] && git merge-base --is-ancestor "refs/tags/notes/$t" "$TAG" 2>/dev/null; then PREV="notes/$t"; break; fi
             done
             if [ -z "$PREV" ]; then
               PREV="$(git describe --tags --abbrev=0 --exclude='*-*' "${TAG}^" 2>/dev/null || true)"
