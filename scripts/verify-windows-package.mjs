@@ -2,7 +2,8 @@
 // built PangeaVPN-Setup-*.exe (listed and partly unpacked with 7-Zip, which
 // reads NSIS installers). It fails when something the installed app or the
 // installer's service steps need is missing, a binary is built for the wrong
-// architecture, or any Electron, Chromium or Node file made it in.
+// architecture or with the wrong Go, or any Electron, Chromium or Node file
+// made it in.
 //
 //   node scripts/verify-windows-package.mjs [--arch x64|arm64] [<installer.exe | staged dir> ...]
 //
@@ -16,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { goVersionProblems } from "./lib/windows-go.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -73,6 +75,9 @@ const ARCH_CHECKED = [
   "resources/daemon/wintun.dll"
 ];
 
+// Go binaries, which must come from the arch's own toolchain where it has one.
+const GO_BINARIES = ["pangeacore.dll", "resources/daemon/PangeaDaemon.exe"];
+
 // Electron, Chromium and Node: none of it may ship.
 const FORBIDDEN_NAMES = new Set(
   [
@@ -128,6 +133,9 @@ export function verifyStagedLayout(dir, arch) {
     const full = path.join(dir, rel);
     if (fs.existsSync(full)) {
       problems.push(...peMachineProblems(full, arch, rel));
+      if (GO_BINARIES.includes(rel)) {
+        problems.push(...goVersionProblems(full, arch, rel));
+      }
     }
   }
   return problems;
@@ -173,6 +181,9 @@ export function verifyInstaller(installerPath, arch, { sevenZip = resolveSevenZi
     } else {
       for (const rel of wanted) {
         problems.push(...peMachineProblems(path.join(scratch, rel), arch, rel));
+        if (GO_BINARIES.includes(rel)) {
+          problems.push(...goVersionProblems(path.join(scratch, rel), arch, rel));
+        }
       }
     }
   } finally {

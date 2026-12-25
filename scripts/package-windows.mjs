@@ -22,7 +22,8 @@
 //   resources\bin\win\wintun.dll
 //   resources\build\PangeaVPN.ico, PangeaVPN_connected.ico, PangeaVPN.png, PangeaVPN_connected.png
 //
-// Toolchain: Go (+ goversioninfo for the daemon), a mingw C compiler per arch
+// Toolchain: Go (+ goversioninfo for the daemon; go fetches the newer Go that
+// lib/windows-go.mjs names for arm64 by itself), a mingw C compiler per arch
 // for cgo (CC_AMD64 / CC_ARM64, else <triple>-clang or -gcc found on PATH),
 // the .NET SDK, 7-Zip, and NSIS. NSIS is electron-builder's own pinned bundle
 // (NSIS 3.04 plus the StdUtils and WinShell plugins it used), downloaded once
@@ -37,6 +38,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { downloadPinned } from "./lib/pinned-download.mjs";
+import { goToolchainEnv } from "./lib/windows-go.mjs";
 import { peMachineProblems, resolveSevenZip, verifyInstaller, verifyStagedLayout } from "./verify-windows-package.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -148,13 +150,13 @@ console.log(`\npackage-windows completed. Manifest: ${path.relative(rootDir, man
 function buildDaemon(target) {
   // build-daemon.mjs reads GOARCH and stages the matching wireguard/wintun DLLs.
   run(process.execPath, [path.join(rootDir, "scripts", "build-daemon.mjs")], {
-    env: { ...process.env, GOOS: "windows", GOARCH: target.goArch }
+    env: { ...process.env, ...goToolchainEnv(target.arch), GOOS: "windows", GOARCH: target.goArch }
   });
   assertPeMachine(path.join(daemonBin, "PangeaDaemon.exe"), target.arch);
 }
 
 function buildCore(target) {
-  const env = { ...process.env, GOOS: "windows", GOARCH: target.goArch };
+  const env = { ...process.env, ...goToolchainEnv(target.arch), GOOS: "windows", GOARCH: target.goArch };
   const cc = resolveCCompiler(target);
   if (cc) {
     env.CC = cc;

@@ -43,7 +43,15 @@ already built.
 
 - Node.js 24, the version CI uses. The packaging scripts use no npm packages,
   so `npm ci` is only needed for the reference page's checks and previews.
-- The Go version [`daemon/go.mod`](../daemon/go.mod) names.
+- The Go version [`daemon/go.mod`](../daemon/go.mod) names. The Windows arm64
+  installer is built with the newer one
+  [`scripts/lib/windows-go.mjs`](../scripts/lib/windows-go.mjs) names, the first
+  to use the AES instructions there; `go` downloads it by itself and checks it
+  against the Go checksum database. Its own TLS, which the app uses for the hub,
+  DNS over HTTPS, its probes and the QUIC transports, says hello as Go 1.27 does:
+  AES ciphers come first, as on x64, and three ML-DSA signature algorithms are
+  added, which no Go setting takes out. What poses as Chrome goes through uTLS and
+  does not change.
 - Network access for Go modules, the pinned build tools the scripts download
   (NSIS on Windows, appimagetool on Linux) and, if you want NaiveProxy, its
   native artifacts.

@@ -91,6 +91,10 @@ jobs:
           npm run build --workspace @pangeavpn/shared-types
           npm test --workspace @pangeavpn/desktop
 
+      - name: The arm64 installer's Go is checked for
+        if: matrix.os == 'ubuntu-latest'
+        run: node --test scripts/windows-go.test.mjs
+
       - name: Vet daemon
         timeout-minutes: 15
         run: go vet ./...
@@ -101,6 +105,18 @@ jobs:
       - name: Test daemon
         timeout-minutes: 20
         run: go test ./...
+        working-directory: daemon
+
+      # The arm64 installer is built with a newer Go than go.mod names. No
+      # Windows on Arm runner here, so this shows the code works with that Go,
+      # not on that machine. Not on a pull request, which builds no arm64.
+      - name: Test daemon with the arm64 installer's Go
+        if: matrix.os == 'windows-latest' && github.event_name != 'pull_request'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          node ../scripts/lib/windows-go.mjs arm64
+          GOTOOLCHAIN=$(node ../scripts/lib/windows-go.mjs arm64) go test ./...
         working-directory: daemon
 
   # The native app: WinUI 3 / .NET with the Go core (pangeacore.dll), packed
@@ -171,6 +187,8 @@ jobs:
       # pinned NSIS 3.04 bundle. Each installer is verified as it is built.
       # A pull request builds x64 only: every check below is of the x64
       # app, and the arm64 installer is only shipped.
+      # arm64 is built with the Go scripts/lib/windows-go.mjs names, which go
+      # fetches and checks against sum.golang.org.
       - name: Build Windows installers
         timeout-minutes: 30
         run: node scripts/package-windows.mjs
