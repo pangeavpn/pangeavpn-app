@@ -1,6 +1,7 @@
 package cloak
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -85,8 +86,23 @@ type cancellableDialer struct {
 }
 
 func (d *cancellableDialer) Dial(network, address string) (net.Conn, error) {
-	return d.dialer.DialContext(d.ctx, network, address)
+	conn, err := d.dialer.DialContext(d.ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return &readAheadConn{Conn: conn, r: bufio.NewReaderSize(conn, readAheadSize)}, nil
 }
+
+const readAheadSize = 64 << 10
+
+// readAheadConn takes what has already arrived in one system call. Cloak reads each record
+// as 5 bytes and then the rest, and a record carries a single WireGuard packet.
+type readAheadConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *readAheadConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 func (m *inProcessManager) Start(ctx context.Context, profile state.CloakProfile) error {
 	_ = ctx
