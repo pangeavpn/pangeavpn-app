@@ -68,7 +68,7 @@ type realityManager interface {
 }
 
 // hysteria2Manager is transport.Manager (Stop) plus Start/Status with
-// Hysteria2's concrete types. hysteria2.Manager satisfies this directly.
+// Hysteria2's concrete types. sbrelay's Hysteria2 manager satisfies this directly.
 type hysteria2Manager interface {
 	transport.Manager
 	Start(ctx context.Context, profile state.Hysteria2Profile) error
@@ -1142,43 +1142,17 @@ func (s *Service) startRealityTransport(ctx context.Context, profile *state.Prof
 	return nil
 }
 
-// startHysteria2Transport runs Hysteria2's start sequence, mirroring
-// startNaiveTransport. Cleans up (stops hysteria2) on its own failure.
+// startHysteria2Transport de-aliases the store's *Hysteria2Profile before startRelay writes the bound port into it.
 func (s *Service) startHysteria2Transport(ctx context.Context, profile *state.Profile, wireGuardProfile *state.WireGuardProfile) error {
-	// De-alias from the config store's shared *Hysteria2Profile before mutating LocalPort.
 	hysteria2Copy := *profile.Hysteria2
 	profile.Hysteria2 = &hysteria2Copy
-
-	hysteria2StartProfile := *profile.Hysteria2
-	hysteria2StartProfile.LocalPort = 0
-	if err := s.hysteria2.Start(ctx, hysteria2StartProfile); err != nil {
-		return fmt.Errorf("start: %w", err)
-	}
-
-	profile.Hysteria2.LocalPort = s.rebindWireGuardEndpoint(s.hysteria2, profile.Hysteria2.LocalPort, wireGuardProfile)
-	hysteria2Running := func() bool { return s.hysteria2.Status().Running }
-	if err := s.waitForManagedTransportStable(ctx, hysteria2Running, profile.Hysteria2.LocalPort, 200*time.Millisecond); err != nil {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = s.hysteria2.Stop(cleanupCtx)
-		cleanupCancel()
-		return err
-	}
-	if waiter, ok := s.hysteria2.(transport.SessionWaiter); ok {
-		waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := waiter.WaitForSession(waitCtx, 10*time.Second)
-		cancel()
-		if err != nil {
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = s.hysteria2.Stop(cleanupCtx)
-			cleanupCancel()
-			return fmt.Errorf("session: %w", err)
-		}
-	}
-	return nil
+	start := hysteria2Copy
+	start.LocalPort = 0
+	return s.startRelay(ctx, s.hysteria2, func(ctx context.Context) error { return s.hysteria2.Start(ctx, start) }, &hysteria2Copy.LocalPort, wireGuardProfile)
 }
 
 // startShadowsocksTransport runs Shadowsocks's start sequence, mirroring
-// startHysteria2Transport minus the SessionWaiter block — see Manager.Start.
+// startRealityTransport minus the SessionWaiter block — see Manager.Start.
 func (s *Service) startShadowsocksTransport(ctx context.Context, profile *state.Profile, wireGuardProfile *state.WireGuardProfile) error {
 	// De-alias from the config store's shared *ShadowsocksProfile before mutating LocalPort.
 	shadowsocksCopy := *profile.Shadowsocks
@@ -1301,7 +1275,7 @@ func (s *Service) startRelay(ctx context.Context, mgr statusManager, start func(
 }
 
 // startSnowflakeTransport runs Snowflake's start sequence, mirroring
-// startHysteria2Transport. Cleans up (stops snowflake) on its own failure.
+// startNaiveTransport. Cleans up (stops snowflake) on its own failure.
 func (s *Service) startSnowflakeTransport(ctx context.Context, profile *state.Profile, wireGuardProfile *state.WireGuardProfile) error {
 	// De-alias from the config store's shared *SnowflakeProfile before mutating LocalPort.
 	snowflakeCopy := *profile.Snowflake

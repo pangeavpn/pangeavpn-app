@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/anytls"
-	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/hysteria2"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/protect"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/reality"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/sbrelay"
@@ -36,7 +35,6 @@ func startProtectServer(filesDir string, logs *state.LogStore) error {
 	bindNaiveProtector()
 	reality.ProtectPath = srv.Path()
 	shadowsocks.ProtectPath = srv.Path()
-	hysteria2.ProtectPath = srv.Path()
 	anytls.ProtectPath = srv.Path()
 	tectonic.Protect = protectFD
 	sbrelay.ProtectPath = srv.Path()

@@ -12,7 +12,6 @@ import (
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/anytls"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/cloak"
-	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/hysteria2"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/reality"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/sbrelay"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/shadowsocks"
@@ -202,18 +201,9 @@ func (s *starter) startShadowsocks(ctx context.Context, profile *state.Profile, 
 }
 
 func (s *starter) startHysteria2(ctx context.Context, profile *state.Profile, _ *state.WireGuardProfile) error {
-	mgr := hysteria2.NewManager(s.logs)
 	start := *profile.Hysteria2
 	start.LocalPort = 0
-	if err := mgr.Start(ctx, start); err != nil {
-		return fmt.Errorf("hysteria2 start: %w", err)
-	}
-	if err := awaitSession(ctx, mgr); err != nil {
-		_ = mgr.Stop(context.Background())
-		return fmt.Errorf("hysteria2 session: %w", err)
-	}
-	s.record("hysteria2", mgr, profile.Hysteria2.LocalPort)
-	return nil
+	return startRelay(ctx, s, "hysteria2", sbrelay.NewHysteria2(s.logs), start)
 }
 
 func (s *starter) startAnyTLS(ctx context.Context, profile *state.Profile, _ *state.WireGuardProfile) error {
@@ -274,7 +264,7 @@ func (s *starter) startCDNWS(ctx context.Context, profile *state.Profile, _ *sta
 	return startRelay(ctx, s, "cdnws", sbrelay.NewCDNWS(s.logs), start)
 }
 
-func startRelay[P comparable](ctx context.Context, s *starter, kind string, mgr *sbrelay.Manager[P], profile P) error {
+func startRelay[P any](ctx context.Context, s *starter, kind string, mgr *sbrelay.Manager[P], profile P) error {
 	if err := mgr.Start(ctx, profile); err != nil {
 		return fmt.Errorf("%s start: %w", kind, err)
 	}

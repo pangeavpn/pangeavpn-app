@@ -12,15 +12,17 @@ import (
 	"github.com/sagernet/sing-box/dns"
 	dnslocal "github.com/sagernet/sing-box/dns/transport/local"
 	"github.com/sagernet/sing-box/protocol/direct"
+	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/tuic"
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
 )
 
-// registryContext wires only the TUIC, VLESS, VMess, direct and pinned outbounds. The "local"
+// registryContext wires only the Hysteria2, TUIC, VLESS, VMess, direct and pinned outbounds. The "local"
 // DNS transport is mandatory: box.New always wires it as the DNS fallback.
 func registryContext(ctx context.Context) context.Context {
 	outbounds := outbound.NewRegistry()
+	hysteria2.RegisterOutbound(outbounds)
 	tuic.RegisterOutbound(outbounds)
 	vless.RegisterOutbound(outbounds)
 	vmess.RegisterOutbound(outbounds)

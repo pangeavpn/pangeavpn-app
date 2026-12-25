@@ -21,10 +21,10 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/api"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/auth"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/cloak"
-	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/hysteria2"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/nicpin"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/reality"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/sbrelay"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/shadowsocks"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/snowflake"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/splittunnel"
@@ -216,7 +216,7 @@ func startDaemonRuntime() (*daemonRuntime, error) {
 	// Without -tags with_utls, sing-box's TLS layer returns a clean
 	// "rebuild with -tags with_utls" error on Start, so no stub is needed.
 	realityManager := reality.NewManager(logs)
-	hysteria2Manager := hysteria2.NewManager(logs)
+	hysteria2Manager := sbrelay.NewHysteria2(logs)
 	shadowsocksManager := shadowsocks.NewManager(logs)
 	anytlsManager := anytls.NewManager(logs)
 	snowflakeManager := snowflake.NewManager(logs)

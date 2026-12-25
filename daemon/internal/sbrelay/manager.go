@@ -1,5 +1,5 @@
 // Package sbrelay runs one in-process sing-box outbound as WireGuard's loopback
-// UDP peer. TUIC and CDN are both this shape, differing only in the outbound.
+// UDP peer. Hysteria2, TUIC, wss and the CDN routes are all this shape, differing only in the outbound.
 package sbrelay
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,7 +68,7 @@ type Pin struct {
 // Pinner pins host's sockets to the physical NIC, or fails so the dial never goes unpinned.
 type Pinner func(ctx context.Context, host string) (Pin, error)
 
-type Manager[P comparable] struct {
+type Manager[P any] struct {
 	name   string
 	source state.LogSource
 	build  func(P) (spec, error)
@@ -114,7 +115,7 @@ func (m *Manager[P]) Start(ctx context.Context, profile P) error {
 	m.mu.RLock()
 	running, current := m.running, m.profile
 	m.mu.RUnlock()
-	if running && current == profile {
+	if running && reflect.DeepEqual(current, profile) {
 		return nil
 	}
 
@@ -195,7 +196,7 @@ func (m *Manager[P]) launch(ctx context.Context, profile P, sp spec) error {
 	}
 	dialCtx, dialCancel := context.WithTimeout(engineCtx, timeout)
 	stopPropagation := context.AfterFunc(ctx, dialCancel)
-	// QUIC (TUIC) redials through a spurious "network changed" reset within the
+	// QUIC (Hysteria2, TUIC) redials through a spurious "network changed" reset within the
 	// dial budget; a single flap mid-handshake must not fail the transport.
 	remote, err := transport.ListenPacketResilient(dialCtx, func(c context.Context) (net.PacketConn, error) {
 		return outbound.ListenPacket(c, destination)

@@ -3351,6 +3351,34 @@ func TestRecoverActiveTransport_RestartsShadowsocks(t *testing.T) {
 	}
 }
 
+// sing-box closes a QUIC session when the host's default route changes; the health check
+// must bring Hysteria2 back on the port the live WireGuard device still points at.
+func TestHealthCheck_RestartsHysteria2OnItsPort(t *testing.T) {
+	profile, _ := switchProfilePair()
+	hy2 := &fakeHysteria2Manager{boundLocalPort: 51777}
+	wgMgr := &fakeWGManager{}
+	svc := newTestServiceFull(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeRealityManager{},
+		hy2, &fakeShadowsocksManager{}, &fakeAnyTLSManager{}, &fakeSnowflakeManager{}, wgMgr, &fakeKillSwitch{}, profile)
+	if err := svc.Connect(context.Background(), profile.ID, ConnectOptions{PreferredTransport: "hysteria2"}); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+
+	hy2.mu.Lock()
+	hy2.running = false
+	hy2.mu.Unlock()
+	svc.runHealthCheck(context.Background())
+
+	hy2.mu.Lock()
+	running, port := hy2.running, hy2.startLocalPort
+	hy2.mu.Unlock()
+	if !running || port != 51777 {
+		t.Fatalf("after the health check: running=%t on port %d, want it restarted on 51777", running, port)
+	}
+	if got := svc.Status(context.Background()); got.State != state.StateConnected || wgMgr.startCount != 1 {
+		t.Fatalf("state = %s with %d device starts, want the session kept on its device", got.State, wgMgr.startCount)
+	}
+}
+
 func TestKillSwitchPermits_IncludesShadowsocksHostWhenPresent(t *testing.T) {
 	profile := shadowsocksProfile()
 	permits := killSwitchPermits(profile)
