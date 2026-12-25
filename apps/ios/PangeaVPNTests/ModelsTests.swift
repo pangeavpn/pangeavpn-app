@@ -34,6 +34,14 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(server.country, "GB")
     }
 
+    func testServerPlaceSurvivesARoundTripAndMayBeAbsent() throws {
+        let placed = try decode(Server.self, #"{"id":"a","name":"A","region":"eu","country":"GB","load":1,"lat":51.5,"lon":-0.1}"#)
+        XCTAssertEqual(placed.lat, 51.5)
+        XCTAssertEqual(placed.lon, -0.1)
+        XCTAssertEqual(try JSONDecoder().decode(Server.self, from: JSONEncoder().encode(placed)), placed)
+        XCTAssertNil(try decode(Server.self, #"{"id":"a","name":"A","region":"eu","country":"GB","load":1}"#).lat)
+    }
+
     // Verbatim json.Marshal of a Go serverInfo, transport blocks included.
     func testServerDecodesAFullGoServer() throws {
         let json = #"{"id":"eu-1","name":"Frankfurt","region":"eu","country":"DE","load":7,"cloak":{"remoteHost":"h","uid":"u","publicKey":"k"},"naive":{"remoteHost":"h","remotePort":443,"username":"u","password":"p"},"reality":{"remoteHost":"h","remotePort":443,"uuid":"x","publicKey":"k","shortId":"s"},"controlPlaneReality":{"remoteHost":"h","remotePort":8443,"uuid":"x","publicKey":"k","shortId":"s","serverName":"n"},"frontedEndpoints":["a.example"]}"#

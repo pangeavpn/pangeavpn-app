@@ -10,18 +10,22 @@ struct Server: Codable, Equatable, Sendable {
     let transports: Set<String>
     // The server may relay as the entry of a two-hop route.
     let multihop: Bool
+    // Where the server stands, in degrees; the core leaves both out when it does not know.
+    let lat: Double?
+    let lon: Double?
 
     static let universalTransports: Set<String> = ["cloak", "wireguard"]
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, region, country, load, multihop
+        case id, name, region, country, load, multihop, lat, lon
         case reality, hysteria2, shadowsocks, anytls, tuic, cdn, cdnws, naive, snowflake
     }
 
     private static let advertised: [CodingKeys] = [.reality, .hysteria2, .shadowsocks, .anytls, .tuic, .cdn, .cdnws, .naive, .snowflake]
 
     init(id: String, name: String, region: String, country: String, load: Int?,
-         transports: Set<String> = Server.universalTransports, multihop: Bool = false) {
+         transports: Set<String> = Server.universalTransports, multihop: Bool = false,
+         lat: Double? = nil, lon: Double? = nil) {
         self.id = id
         self.name = name
         self.region = region
@@ -29,6 +33,8 @@ struct Server: Codable, Equatable, Sendable {
         self.load = load
         self.transports = transports
         self.multihop = multihop
+        self.lat = lat
+        self.lon = lon
     }
 
     init(from decoder: Decoder) throws {
@@ -39,6 +45,8 @@ struct Server: Codable, Equatable, Sendable {
         country = try c.decode(String.self, forKey: .country)
         load = try c.decodeIfPresent(Int.self, forKey: .load)
         multihop = (try? c.decodeIfPresent(Bool.self, forKey: .multihop)) ?? false
+        lat = try? c.decodeIfPresent(Double.self, forKey: .lat)
+        lon = try? c.decodeIfPresent(Double.self, forKey: .lon)
         let present = Server.advertised.filter { Server.offers(c, $0) }
         transports = Server.universalTransports.union(present.map(\.rawValue))
     }
@@ -57,6 +65,8 @@ struct Server: Codable, Equatable, Sendable {
         try c.encode(country, forKey: .country)
         try c.encodeIfPresent(load, forKey: .load)
         try c.encode(multihop, forKey: .multihop)
+        try c.encodeIfPresent(lat, forKey: .lat)
+        try c.encodeIfPresent(lon, forKey: .lon)
         for key in Self.advertised { try c.encode(transports.contains(key.rawValue), forKey: key) }
     }
 

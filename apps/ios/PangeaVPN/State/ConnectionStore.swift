@@ -182,7 +182,7 @@ final class ConnectionStore {
         }
     }
 
-    // The pick if it carries the transport, else its region's best node that does, else a light node.
+    // The pick if it carries the transport, else its region's best node that does, else a light node near by.
     private func connectTarget() async -> Server? {
         let visible = servers.regions(for: transport)
         if let current = servers.selected {
@@ -192,7 +192,8 @@ final class ConnectionStore {
                 return servers.selected
             }
         }
-        guard let pick = ServerPick.random(from: visible.flatMap(\.servers)) else { return nil }
+        let here = DevicePlace(timeZone: .current)
+        guard let pick = ServerPick.random(from: visible.flatMap(\.servers), near: here) else { return nil }
         await servers.select(server: pick, pinned: false)
         return pick
     }

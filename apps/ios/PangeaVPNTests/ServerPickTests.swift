@@ -57,4 +57,44 @@ final class ServerPickTests: XCTestCase {
         XCTAssertEqual(ServerPick.random(from: servers, roll: { 1 })?.id, "b")
         XCTAssertEqual(ServerPick.random(from: servers, roll: { .nan })?.id, "a")
     }
+
+    private lazy var world = [
+        Server(id: "lon-1", name: "London", region: "London", country: "GB", load: 20, lat: 51.5, lon: -0.1),
+        Server(id: "lon-2", name: "London", region: "London", country: "GB", load: 90, lat: 51.5, lon: -0.1),
+        Server(id: "nyc-1", name: "New York", region: "New York", country: "US", load: 10, lat: 40.7, lon: -74),
+        Server(id: "ams-1", name: "Amsterdam", region: "Amsterdam", country: "NL", load: 40, lat: 52.4, lon: 4.9),
+        Server(id: "sin-1", name: "Singapore", region: "Singapore", country: "SG", load: 5, lat: 1.4, lon: 103.8),
+        Server(id: "syd-1", name: "Sydney", region: "Sydney", country: "AU", load: 5, lat: -33.9, lon: 151.2),
+        Server(id: "gru-1", name: "São Paulo", region: "São Paulo", country: "BR", load: 5, lat: -23.5, lon: -46.6),
+        node("lost-1", 5),
+    ]
+
+    private func everyPick(near place: DevicePlace?) -> Set<String> {
+        Set((0..<100).compactMap { step in ServerPick.random(from: world, near: place, roll: { Double(step) / 100 })?.id })
+    }
+
+    func testThePickStaysAmongTheLightServersNearTheDevice() throws {
+        let near: [(String, Set<String>)] = [
+            ("Europe/Berlin", ["lon-1", "ams-1"]), ("Europe/Moscow", ["lon-1", "ams-1"]), ("Asia/Tehran", ["lon-1", "ams-1"]),
+            ("America/Chicago", ["nyc-1"]), ("Asia/Shanghai", ["sin-1"]), ("Australia/Sydney", ["syd-1"]),
+            ("America/Sao_Paulo", ["gru-1"]), ("America/Argentina/Buenos_Aires", ["gru-1"]), ("America/Santiago", ["gru-1"]),
+            ("America/Bogota", ["nyc-1", "gru-1"]), ("Africa/Lagos", ["lon-1", "ams-1"]),
+        ]
+        for (zone, expected) in near {
+            let place = DevicePlace(timeZone: try XCTUnwrap(TimeZone(identifier: zone)))
+            XCTAssertNotNil(place, zone)
+            XCTAssertEqual(everyPick(near: place), expected, zone)
+        }
+    }
+
+    func testAnUnknownTimeZoneLeavesEveryLightServerEligible() throws {
+        XCTAssertNil(DevicePlace(timeZone: try XCTUnwrap(TimeZone(identifier: "UTC"))))
+        XCTAssertNil(DevicePlace(january: 15 * 3600, july: 15 * 3600))
+        XCTAssertEqual(everyPick(near: nil), ["lon-1", "nyc-1", "ams-1", "sin-1", "syd-1", "gru-1", "lost-1"])
+    }
+
+    func testServersWithoutAPlaceAreAllEligible() {
+        let servers = [node("a", 10), node("b", 20)]
+        XCTAssertEqual(ServerPick.nearest(to: DevicePlace(january: 3600, july: 7200), in: servers), servers)
+    }
 }
