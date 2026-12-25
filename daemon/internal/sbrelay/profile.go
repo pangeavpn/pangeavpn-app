@@ -17,6 +17,22 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
+// quicMaxTunnelMTU is the largest packet inside the tunnel that Hysteria2 and TUIC carry in one
+// QUIC datagram. sing-quic splits a message of more than 1197 bytes with its header whatever the
+// path allows, and losing either half loses the packet. WireGuard adds 32 bytes to a packet this
+// long, Hysteria2 24 more, TUIC 17. A multiple of 16, or WireGuard's padding would go over.
+const quicMaxTunnelMTU = 1136
+
+// ClampMTU is the MTU to clamp TCP inside the tunnel to while kind carries it, 0 for none. The
+// interface keeps its own MTU: under 1280 it would lose IPv6.
+func ClampMTU(kind string) int {
+	switch kind {
+	case "hysteria2", "tuic":
+		return quicMaxTunnelMTU
+	}
+	return 0
+}
+
 func NewTUIC(logs *state.LogStore) *Manager[state.TUICProfile] {
 	return &Manager[state.TUICProfile]{name: "tuic", source: state.SourceTUIC, logs: logs, build: buildTUIC}
 }

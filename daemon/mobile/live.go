@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/sbrelay"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/shadowsocks"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
@@ -19,8 +20,12 @@ var errNoRunningTunnel = errors.New("mobile: no tunnel is running")
 // carrierClamp is the MTU TCP must be clamped to when kind carries a TUN of
 // mtu bytes, 0 when it fits.
 func carrierClamp(kind string, mtu int) int {
-	if kind == "shadowsocks" && mtu > shadowsocks.MaxTunnelMTU {
-		return shadowsocks.MaxTunnelMTU
+	limit := sbrelay.ClampMTU(kind)
+	if kind == "shadowsocks" {
+		limit = shadowsocks.MaxTunnelMTU
+	}
+	if mtu > limit {
+		return limit
 	}
 	return 0
 }

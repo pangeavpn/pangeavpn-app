@@ -495,6 +495,16 @@ type fakeWGManager struct {
 	// applyHook runs inside ApplyAllowedIPs outside the lock, so a test can hold an apply open.
 	applyHook func(ctx context.Context) error
 	events    *callLog
+
+	// clampMTU is the live wgTCPClamper setting; startClamps is what it was at each Start.
+	clampMTU    int
+	startClamps []int
+}
+
+func (f *fakeWGManager) SetClampMTU(mtu int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clampMTU = mtu
 }
 
 func (f *fakeWGManager) ApplyAllowedIPs(ctx context.Context, profile state.WireGuardProfile) error {
@@ -557,6 +567,7 @@ func (f *fakeWGManager) Start(_ context.Context, profile state.WireGuardProfile)
 	f.events.add("wg:start")
 	f.startCount++
 	f.lastStartConfig = profile.ConfigText
+	f.startClamps = append(f.startClamps, f.clampMTU)
 	if f.startErr != nil {
 		return f.startErr
 	}

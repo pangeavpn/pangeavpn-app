@@ -25,11 +25,17 @@ const (
 // segments to fit, and those that arrive, so the host does the same.
 type Device struct {
 	tun.Device
-	mtu atomic.Int32
+	mtu *atomic.Int32
 }
 
 func Wrap(dev tun.Device) *Device {
-	return &Device{Device: dev}
+	return WrapShared(dev, new(atomic.Int32))
+}
+
+// WrapShared takes the clamp from mtu, for an owner that sets it before, and
+// across, the devices it applies to.
+func WrapShared(dev tun.Device, mtu *atomic.Int32) *Device {
+	return &Device{Device: dev, mtu: mtu}
 }
 
 // SetMTU clamps every TCP SYN to fit mtu; 0 turns the clamp off.

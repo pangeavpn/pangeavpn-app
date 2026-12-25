@@ -24,6 +24,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/transport"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/tunclamp"
 )
 
 // wireGuardGoManager is the in-process WireGuard backend for supported OSes,
@@ -36,6 +37,8 @@ type wireGuardGoManager struct {
 	// m.mu stays a map lock and /status never waits behind networksetup.
 	guardMu   sync.Mutex
 	splitHook atomic.Pointer[splitHookRef]
+	// clampMTU is what TCP inside every tunnel is clamped to fit; see SetClampMTU.
+	clampMTU atomic.Int32
 }
 
 // Seams for tests; production always points at the real repairs and the OS socket bind.
@@ -211,7 +214,9 @@ func (m *wireGuardGoManager) createInProcessDeviceWithFactory(
 	tunDev = m.wrapTUN(tunDev, info)
 
 	logger := newWGLogger(m.logs)
-	dev := device.NewDevice(tunDev, newDeviceBind(wgConfig), logger)
+	// The clamp sits outside the split-tunnel wrapper, so it touches tunnel traffic alone, and
+	// the session keeps the device under it, which carries ForceMTU, LUID and the rest.
+	dev := device.NewDevice(tunclamp.WrapShared(tunDev, &m.clampMTU), newDeviceBind(wgConfig), logger)
 
 	uapi, err := wgConfigToUAPI(wgConfig)
 	if err != nil {
@@ -253,6 +258,12 @@ func hasLoopbackEndpoint(wgConfig string) bool {
 		}
 	}
 	return false
+}
+
+// SetClampMTU makes TCP inside the tunnel fit mtu from its next handshake on, without touching
+// the interface's own MTU; 0 lifts the clamp. It covers the live device and any created later.
+func (m *wireGuardGoManager) SetClampMTU(mtu int) {
+	m.clampMTU.Store(int32(mtu))
 }
 
 // closeDevice safely shuts down a WireGuard device. Safe to call with nil.

@@ -205,11 +205,62 @@ func TestLeavesWhatItCannotParseAlone(t *testing.T) {
 	}
 }
 
+func TestLeavesMalformedIPv6SYNsAlone(t *testing.T) {
+	syn := ipv6Packet(segment(tcpFlagSYN, mssOption(1440), nil))
+	mutate := func(change func(pkt []byte)) []byte {
+		pkt := bytes.Clone(syn)
+		change(pkt)
+		return pkt
+	}
+	cases := map[string][]byte{
+		"payload past buffer":  mutate(func(p []byte) { binary.BigEndian.PutUint16(p[4:], 2000) }),
+		"payload cuts header":  mutate(func(p []byte) { binary.BigEndian.PutUint16(p[4:], 12) }),
+		"payload cuts option":  mutate(func(p []byte) { binary.BigEndian.PutUint16(p[4:], 22) }),
+		"data offset too low":  mutate(func(p []byte) { p[ipv6Header+12] = 0x40 }),
+		"data offset past end": mutate(func(p []byte) { p[ipv6Header+12] = 0xf0 }),
+		"option past header":   mutate(func(p []byte) { p[ipv6Header+21] = 40 }),
+		"extension header":     mutate(func(p []byte) { p[6] = 0 }),
+	}
+	for name, pkt := range cases {
+		before := bytes.Clone(pkt)
+		if ClampMSS(pkt, 1136) || !bytes.Equal(pkt, before) {
+			t.Errorf("%s: packet was changed", name)
+		}
+	}
+}
+
+// Whatever arrives, the clamp may only lower an MSS option and refresh the checksum.
 func FuzzClampMSSNeverPanics(f *testing.F) {
 	f.Add(ipv4Packet(segment(tcpFlagSYN, mssOption(1460), nil)))
 	f.Add(ipv6Packet(segment(tcpFlagSYN, mssOption(1440), nil)))
+	f.Add(ipv4Packet(segment(tcpFlagSYN, append([]byte{optNOP}, mssOption(1460)...), []byte("early data"))))
 	f.Fuzz(func(t *testing.T, pkt []byte) {
-		ClampMSS(pkt, 1280)
+		before := bytes.Clone(pkt)
+		if !ClampMSS(pkt, 1136) {
+			if !bytes.Equal(pkt, before) {
+				t.Fatalf("changed without saying so:\n was %x\n now %x", before, pkt)
+			}
+			return
+		}
+		header, maxMSS := int(before[0]&0x0f)*4, 1096
+		if before[0]>>4 == 6 {
+			header, maxMSS = ipv6Header, 1076
+		}
+		changed := 0
+		for i := range pkt {
+			if pkt[i] == before[i] || i == header+16 || i == header+17 {
+				continue
+			}
+			if changed++; i < header+tcpHeaderMin+2 {
+				t.Fatalf("byte %d changed, outside the options and the checksum", i)
+			}
+		}
+		if changed == 0 || changed > 2 {
+			t.Fatalf("%d bytes changed besides the checksum, want the MSS value alone", changed)
+		}
+		if ClampMSS(bytes.Clone(pkt), 1136) {
+			t.Fatalf("an MSS above %d was left behind", maxMSS)
+		}
 	})
 }
 

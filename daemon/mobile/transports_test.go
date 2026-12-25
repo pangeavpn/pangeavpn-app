@@ -92,6 +92,28 @@ func TestAPinnedShadowsocksGetsATunnelMTUItsDatagramsFit(t *testing.T) {
 	}
 }
 
+// Hysteria2 and TUIC split a full-size packet into two datagrams at any TUN MTU the host
+// accepts, so they clamp whether pinned or not, and the next transport lifts it.
+func TestTheQUICTransportsClampTCP(t *testing.T) {
+	logs := state.NewLogStore(50)
+	attempt := &startAttempt{
+		prepared: &preparedTunnel{mtu: 1280},
+		clamp:    tunclamp.Wrap(tuntest.NewChannelTUN().TUN()),
+	}
+	for _, step := range []struct {
+		kind string
+		want int
+	}{{"hysteria2", 1136}, {"reality", 0}, {"tuic", 1136}, {"cloak", 0}, {"hysteria2", 1136}, {"shadowsocks", 0}} {
+		fitCarrier(attempt, step.kind, logs)
+		if got := attempt.clamp.ClampMTU(); got != step.want {
+			t.Fatalf("%s over a 1280 TUN: clamp = %d, want %d", step.kind, got, step.want)
+		}
+	}
+	if got := tunnelMTU(1380, "hysteria2"); got != 1380 {
+		t.Fatalf("a pinned hysteria2 gets a TUN of %d, want the setting's 1380", got)
+	}
+}
+
 func TestShadowsocksWinningOverAWiderTUNClampsTCP(t *testing.T) {
 	logs := state.NewLogStore(50)
 	attempt := &startAttempt{

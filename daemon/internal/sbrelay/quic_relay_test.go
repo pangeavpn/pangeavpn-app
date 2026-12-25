@@ -9,7 +9,9 @@ import (
 	"encoding/pem"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +32,7 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/transport"
 )
 
 const (
@@ -133,6 +136,53 @@ func startUDPEcho(t *testing.T) int {
 		}
 	}()
 	return conn.LocalAddr().(*net.UDPAddr).Port
+}
+
+// smallDropper is a path to the node that, once told to, loses every datagram under
+// 200 bytes both ways: acknowledgements, and the tail of any packet sent in two pieces.
+type smallDropper struct {
+	port     int
+	dropping atomic.Bool
+}
+
+func newSmallDropper(t *testing.T, node int) *smallDropper {
+	t.Helper()
+	client, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: node})
+	if err != nil {
+		client.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		client.Close()
+		server.Close()
+	})
+	d := &smallDropper{port: client.LocalAddr().(*net.UDPAddr).Port}
+	var peer atomic.Pointer[net.UDPAddr]
+	forward := func(read func([]byte) (int, error), write func([]byte)) {
+		buf := make([]byte, 2048)
+		for {
+			n, err := read(buf)
+			if err != nil {
+				return
+			}
+			if n >= 200 || !d.dropping.Load() {
+				write(buf[:n])
+			}
+		}
+	}
+	go forward(func(buf []byte) (int, error) {
+		n, addr, err := client.ReadFromUDP(buf)
+		if err == nil {
+			peer.Store(addr)
+		}
+		return n, err
+	}, func(pkt []byte) { server.Write(pkt) })
+	go forward(server.Read, func(pkt []byte) { client.WriteToUDP(pkt, peer.Load()) })
+	return d
 }
 
 type relayManager interface {
@@ -283,5 +333,37 @@ func TestQUICRelayDiesOnANetworkChangeAndRestarts(t *testing.T) {
 	}
 	if m.BoundLocalPort() != port || !echoes(t, port, 1412, 10*time.Second) {
 		t.Fatalf("no echo on port %d after the restart (bound %d)", port, m.BoundLocalPort())
+	}
+}
+
+// A full WireGuard packet at the clamped MTU is one QUIC datagram each way, and 16 bytes more
+// is two: with every small datagram lost, only the first still gets through.
+func TestAClampedPacketTravelsInOneDatagram(t *testing.T) {
+	const wireGuardOverhead = 32
+	echo := startUDPEcho(t)
+	for _, kind := range []string{"hysteria2", "tuic"} {
+		node := startQUICNode(t, kind)
+		path := newSmallDropper(t, node.port)
+		port := startQUICRelay(t, kind, node, path.port, echo).BoundLocalPort()
+		over := ClampMTU(kind) + 16 + wireGuardOverhead
+		if !echoes(t, port, over, 10*time.Second) {
+			t.Fatalf("%s: no echo over a clean path", kind)
+		}
+		path.dropping.Store(true)
+		if !echoes(t, port, ClampMTU(kind)+wireGuardOverhead, 5*time.Second) {
+			t.Errorf("%s: a full packet at MTU %d needed a second datagram", kind, ClampMTU(kind))
+		}
+		if echoes(t, port, over, time.Second) {
+			t.Errorf("%s: %d bytes fit one datagram too, so the clamp is lower than it needs to be", kind, over)
+		}
+	}
+}
+
+func TestOnlyTheQUICTransportsAreClamped(t *testing.T) {
+	want := map[string]int{"hysteria2": 1136, "tuic": 1136}
+	for _, kind := range append(slices.Clone(transport.AutoCascadeOrder), "wireguard", "") {
+		if got := ClampMTU(kind); got != want[kind] {
+			t.Errorf("ClampMTU(%q) = %d, want %d", kind, got, want[kind])
+		}
 	}
 }

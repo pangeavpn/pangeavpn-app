@@ -68,6 +68,21 @@ func TestLiveConfigFollowsSavedDNSAndMTU(t *testing.T) {
 	}
 }
 
+func TestLiveConfigKeepsTheQUICClamp(t *testing.T) {
+	clamp := tunclamp.Wrap(tuntest.NewChannelTUN().TUN())
+	rt := &tunnelRuntime{
+		prepared:        &preparedTunnel{address: "10.8.0.7", serverDNS: "10.8.0.1", mtu: 1280},
+		activeTransport: "hysteria2", clamp: clamp,
+	}
+	cfg := defaultConfig()
+	cfg.MTU = 1420
+	withLiveTunnel(t, rt, cfg, "auto")
+
+	if got := liveConfig(t); got.MTU != 1420 || clamp.ClampMTU() != 1136 {
+		t.Fatalf("MTU %d with the clamp at %d, want 1420 and 1136", got.MTU, clamp.ClampMTU())
+	}
+}
+
 func TestLiveConfigRefitsTheShadowsocksClamp(t *testing.T) {
 	clamp := tunclamp.Wrap(tuntest.NewChannelTUN().TUN())
 	rt := &tunnelRuntime{

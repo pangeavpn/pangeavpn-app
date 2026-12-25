@@ -78,7 +78,8 @@ func PrepareVia(exitServerID, entryServerID string) (string, error) {
 
 // tunnelMTU is the MTU the host gives the TUN. A pinned Shadowsocks gets one
 // that fits its overhead, as on desktop; Automatic keeps the setting, and
-// fitCarrier clamps TCP instead should Shadowsocks be the one that connects.
+// fitCarrier clamps TCP instead should Shadowsocks be the one that connects. A
+// pinned Hysteria2 or TUIC is clamped too: the TUN MTU cannot go under 1280.
 func tunnelMTU(setting int, preferred string) int {
 	mtu := normalizeMTU(setting)
 	if strings.TrimSpace(preferred) == "shadowsocks" && mtu > shadowsocks.MaxTunnelMTU {

@@ -380,6 +380,12 @@ type wgSocketRebinder interface {
 	RebindDeviceSockets(ctx context.Context) int
 }
 
+// wgTCPClamper sizes TCP inside the tunnel to a transport whose datagrams are smaller than the
+// interface's MTU. Optional: without it full-size packets travel in pieces.
+type wgTCPClamper interface {
+	SetClampMTU(mtu int)
+}
+
 // wgTunnelReadiness reports whether the tunnel's adapter is usable — address out of
 // DAD and AllowedIPs routes published. Optional: a manager without it is probed straight away.
 type wgTunnelReadiness interface {
@@ -633,6 +639,20 @@ func (s *Service) setActiveTransportKind(kind string) {
 	s.activeMu.Lock()
 	defer s.activeMu.Unlock()
 	s.activeTransportKind = kind
+}
+
+// fitTunnelTo clamps TCP inside the tunnel to what kind carries in one datagram, and lifts
+// the last transport's clamp when kind needs none.
+func (s *Service) fitTunnelTo(kind string) {
+	clamper, ok := s.wg.(wgTCPClamper)
+	if !ok {
+		return
+	}
+	mtu := sbrelay.ClampMTU(kind)
+	clamper.SetClampMTU(mtu)
+	if mtu > 0 {
+		s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("clamping TCP to a %d-byte MTU while %s carries the tunnel", mtu, kind))
+	}
 }
 
 func (s *Service) setConnectingTransportKind(kind string) {
@@ -1711,6 +1731,7 @@ func (s *Service) verifyCandidate(ctx context.Context, profile *state.Profile, w
 		}
 	}()
 
+	s.fitTunnelTo(kind)
 	s.machine.Set(state.StateConnecting, fmt.Sprintf("starting wireguard over %s", kind))
 	if err = s.wg.Start(ctx, *wireGuardProfile); err != nil {
 		return fmt.Errorf("%s: wireguard start: %w", kind, err)
@@ -4100,6 +4121,7 @@ func (s *Service) attachToRunningSession(ctx context.Context, profile state.Prof
 	// Asked for plain WireGuard: adopt the tunnel as-is. Starting a bridge
 	// transport here would run something the tunnel is not pointed at.
 	if preferredTransport == transportKindWireGuard {
+		s.fitTunnelTo(transportKindWireGuard)
 		s.setActiveTransportKind(transportKindWireGuard)
 		s.machine.CompareAndSet(nonDisconnectingStates, state.StateConnected, "recovered active tunnel")
 		s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("adopted running tunnel %s", profile.WireGuard.TunnelName))
@@ -4116,6 +4138,7 @@ func (s *Service) attachToRunningSession(ctx context.Context, profile state.Prof
 		return true, err
 	}
 
+	s.fitTunnelTo(kind)
 	s.setActiveTransportKind(kind)
 	s.machine.CompareAndSet(nonDisconnectingStates, state.StateConnected, "recovered active tunnel")
 	s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("adopted running tunnel %s over %s", profile.WireGuard.TunnelName, kind))

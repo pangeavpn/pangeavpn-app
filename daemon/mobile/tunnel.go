@@ -186,10 +186,11 @@ func walkCascade(attempt *startAttempt, profile *state.Profile, dev *device.Devi
 	return errors.New("mobile: " + detail)
 }
 
-// fitCarrier clamps TCP to Shadowsocks's ceiling when Automatic lands on it
-// over a TUN sized for the others: otherwise full-size segments leave as
-// datagrams too big for the path, while the small handshake still gets through.
-// A pinned Shadowsocks already has a TUN that fits (see tunnelMTU).
+// fitCarrier clamps TCP to what kind can carry over a TUN sized for the others.
+// Shadowsocks would otherwise send full-size segments as datagrams too big for
+// the path, while the small handshake still gets through; Hysteria2 and TUIC
+// would send each as two datagrams, lost if either is. A pinned Shadowsocks
+// already has a TUN that fits (see tunnelMTU).
 func fitCarrier(attempt *startAttempt, kind string, logs *state.LogStore) {
 	if attempt.clamp == nil {
 		return
@@ -199,7 +200,7 @@ func fitCarrier(attempt *startAttempt, kind string, logs *state.LogStore) {
 	mu.Unlock()
 	attempt.clamp.SetMTU(clamp)
 	if clamp > 0 {
-		logAdd(logs, state.LogInfo, fmt.Sprintf("clamping TCP to a %d-byte MTU while shadowsocks carries the tunnel", clamp))
+		logAdd(logs, state.LogInfo, fmt.Sprintf("clamping TCP to a %d-byte MTU while %s carries the tunnel", clamp, kind))
 	}
 }
 
