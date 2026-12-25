@@ -181,22 +181,25 @@ type serverInfo struct {
 // publicServer is all the host sees of a server: credentials never leave Go.
 // Each transport flag means the hub advertised it and this build can run it.
 type publicServer struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Region      string `json:"region"`
-	Country     string `json:"country"`
-	Load        *int   `json:"load"`
-	Multihop    bool   `json:"multihop"`
-	Cloak       bool   `json:"cloak"`
-	Reality     bool   `json:"reality"`
-	Hysteria2   bool   `json:"hysteria2"`
-	Shadowsocks bool   `json:"shadowsocks"`
-	AnyTLS      bool   `json:"anytls"`
-	TUIC        bool   `json:"tuic"`
-	CDN         bool   `json:"cdn"`
-	CDNWS       bool   `json:"cdnws"`
-	Naive       bool   `json:"naive"`
-	Snowflake   bool   `json:"snowflake"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Region  string `json:"region"`
+	Country string `json:"country"`
+	Load    *int   `json:"load"`
+	// Where the server stands, for a pick near the device; absent when unknown.
+	Lat         *float64 `json:"lat,omitempty"`
+	Lon         *float64 `json:"lon,omitempty"`
+	Multihop    bool     `json:"multihop"`
+	Cloak       bool     `json:"cloak"`
+	Reality     bool     `json:"reality"`
+	Hysteria2   bool     `json:"hysteria2"`
+	Shadowsocks bool     `json:"shadowsocks"`
+	AnyTLS      bool     `json:"anytls"`
+	TUIC        bool     `json:"tuic"`
+	CDN         bool     `json:"cdn"`
+	CDNWS       bool     `json:"cdnws"`
+	Naive       bool     `json:"naive"`
+	Snowflake   bool     `json:"snowflake"`
 }
 
 type sessionJSON struct {

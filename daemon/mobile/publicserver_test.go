@@ -72,7 +72,7 @@ func TestPublicServerJSONCarriesNoCredentials(t *testing.T) {
 			t.Errorf("public server JSON contains %q: %s", leak, out)
 		}
 	}
-	want := `[{"id":"fra","name":"Frankfurt","region":"eu-central","country":"DE","load":12,"multihop":true,` +
+	want := `[{"id":"fra","name":"Frankfurt","region":"eu-central","country":"DE","load":12,"lat":50.1,"lon":8.7,"multihop":true,` +
 		`"cloak":true,"reality":true,"hysteria2":true,"shadowsocks":true,"anytls":true,"tuic":true,"cdn":true,"cdnws":true,"naive":true,"snowflake":true}]`
 	if out != want {
 		t.Fatalf("got  %s\nwant %s", out, want)
@@ -96,6 +96,19 @@ func TestPublicServerFlagsNeedTheBlockAndTheBuild(t *testing.T) {
 	got = toPublicServers([]serverInfo{bare}, alwaysYes)[0]
 	if got.Reality || got.Naive || got.Snowflake || got.CDNWS {
 		t.Fatalf("a block the hub never advertised was flagged: %+v", got)
+	}
+}
+
+func TestPublicServerIsPlacedByItsCityThenItsCountry(t *testing.T) {
+	got := toPublicServers([]serverInfo{
+		{ID: "nyc", Name: "New York", Country: "US"},
+		{ID: "lost", Name: "Atlantis"},
+	}, everyBlockRunnable)
+	if nyc := got[0]; nyc.Lat == nil || nyc.Lon == nil || *nyc.Lat != 40.7 || *nyc.Lon != -74 {
+		t.Errorf("New York is placed at %v, %v", nyc.Lat, nyc.Lon)
+	}
+	if lost := got[1]; lost.Lat != nil || lost.Lon != nil {
+		t.Errorf("a server in no known place is at %v, %v", *lost.Lat, *lost.Lon)
 	}
 }
 
