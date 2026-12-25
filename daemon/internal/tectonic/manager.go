@@ -18,6 +18,7 @@ import (
 	"time"
 
 	tect "github.com/pangeavpn/tectonic"
+	"github.com/pangeavpn/tectonic/lane"
 	"github.com/pangeavpn/tectonic/shape"
 	"github.com/pangeavpn/tectonic/wire"
 
@@ -81,7 +82,20 @@ type Manager struct {
 
 	// network is the one the live session was last told it is on.
 	network string
+
+	// netMu keeps the calls that move the session in order, and guards what follows: away is that
+	// the host has no network now, lost that it went, or the host slept, since the session last
+	// moved, and movedAt when that was, by the wall clock: the monotonic one stops while some
+	// hosts sleep. lostOnCDN is the session that went by the CDN when lost was set, or nil.
+	netMu      sync.Mutex
+	away, lost bool
+	lostOnCDN  *tect.Conn
+	movedAt    time.Time
 }
+
+// returnGap spaces the moves a link that comes and goes on one network causes, so a flapping one
+// opens no burst of connections. A variable so tests can shorten it.
+var returnGap = 5 * time.Second
 
 // SetEdgePinner makes every later Start with a CDN route pin its lanes to the physical NIC.
 func (m *Manager) SetEdgePinner(pin EdgePinner) {
@@ -259,11 +273,15 @@ func (m *Manager) Start(ctx context.Context, profile state.TectonicProfile) erro
 
 // SetNetwork tells a live session the host moved to network: its lanes then take the SNI
 // mode remembered there, and the session moves onto new lanes at once rather than waiting
-// for the old ones to fail. "" is no network to dial from, and the next one is the change.
+// for the old ones to fail. The same network again moves it only after NetworkLost. "" says
+// nothing about where the host is, so it is ignored.
 func (m *Manager) SetNetwork(network string) {
 	if network == "" {
 		return
 	}
+	m.netMu.Lock()
+	defer m.netMu.Unlock()
+	m.away = false
 	m.mu.Lock()
 	conn := m.conn
 	changed := conn != nil && network != m.network
@@ -271,11 +289,95 @@ func (m *Manager) SetNetwork(network string) {
 		m.network = network
 	}
 	m.mu.Unlock()
-	if !changed {
+	switch {
+	case conn == nil:
+		m.lost, m.lostOnCDN = false, nil
+	case changed:
+		m.lost, m.lostOnCDN, m.movedAt = false, nil, time.Now().Round(0)
+		conn.SetNetwork(network, false)
+		m.logs.Add(state.LogInfo, state.SourceTectonic, "tectonic: the network changed; moving the session onto new lanes")
+	default:
+		m.returnedLocked(conn, network)
+	}
+}
+
+// NetworkLost says the host's network went: the session's lanes are most likely dead, so the next
+// SetNetwork moves it even onto the same network.
+func (m *Manager) NetworkLost() {
+	m.netMu.Lock()
+	defer m.netMu.Unlock()
+	m.lostLocked()
+}
+
+// HostSlept is NetworkLost for a host that has just woken, noticed late: lanes the session moved
+// onto a moment ago were opened since, so they are kept.
+func (m *Manager) HostSlept() {
+	m.netMu.Lock()
+	defer m.netMu.Unlock()
+	if m.gapLeft() <= 0 {
+		m.lostLocked()
+	}
+}
+
+// lostLocked notes the loss, and how the session went before it: the dials that fail while the
+// network is away make the library take the CDN for a session that needs no such thing.
+// m.netMu must be held.
+func (m *Manager) lostLocked() {
+	m.away = true
+	if m.lost {
 		return
 	}
+	m.lost = true
+	m.mu.RLock()
+	conn := m.conn
+	m.mu.RUnlock()
+	if conn != nil && onCDN(conn) {
+		m.lostOnCDN = conn
+	}
+}
+
+// onCDN reports whether a lane conn opened now would go by the CDN.
+func onCDN(conn *tect.Conn) bool { return conn.Stats().Carrier == lane.CDN.String() }
+
+// gapLeft is how much of returnGap is left since the session last moved. A clock set back
+// leaves none. m.netMu must be held.
+func (m *Manager) gapLeft() time.Duration {
+	since := time.Now().Round(0).Sub(m.movedAt)
+	if since < 0 {
+		return 0
+	}
+	return returnGap - since
+}
+
+// returnedLocked moves conn onto new lanes on the network it was already on, if that went and is
+// back, or has it done later if it last did so within returnGap. m.netMu must be held.
+func (m *Manager) returnedLocked(conn *tect.Conn, network string) {
+	if m.away || !m.lost {
+		return
+	}
+	if wait := m.gapLeft(); wait > 0 {
+		time.AfterFunc(wait, func() {
+			m.netMu.Lock()
+			defer m.netMu.Unlock()
+			m.mu.RLock()
+			current := m.conn == conn && m.network == network
+			m.mu.RUnlock()
+			if current {
+				m.returnedLocked(conn, network)
+			}
+		})
+		return
+	}
+	wentByCDN := m.lostOnCDN == conn
+	m.lost, m.lostOnCDN, m.movedAt = false, nil, time.Now().Round(0)
+	// The library moves a session only when the name changes, and then forgets that direct lanes
+	// are blocked here, so one that went by the CDN, and still would, is left to redial by itself.
+	if wentByCDN && onCDN(conn) {
+		return
+	}
+	conn.SetNetwork("", false)
 	conn.SetNetwork(network, false)
-	m.logs.Add(state.LogInfo, state.SourceTectonic, "tectonic: the network changed; moving the session onto new lanes")
+	m.logs.Add(state.LogInfo, state.SourceTectonic, "tectonic: the network is back; moving the session onto new lanes")
 }
 
 // SetGamingMode makes the next Start copy light traffic onto a second lane, and asks the

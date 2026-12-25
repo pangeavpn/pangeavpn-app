@@ -727,6 +727,11 @@ A health tick that lands more than 30 seconds late is treated as a resume from
 sleep. Checks then pause for 15 seconds, so the tunnel isn't torn down and
 redialed into a network that hasn't come back yet.
 
+A Tectonic session outlives its connections, so it needs no rebuild: the daemon
+tells it when the host changes network, and when the same one comes back after a
+drop or a sleep, and it moves onto new connections at once. A link that flaps
+moves it every 5 seconds at most.
+
 ## Process models
 
 | Mode | Daemon behavior |

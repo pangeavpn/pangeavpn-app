@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -395,5 +396,241 @@ func TestSetNetworkMovesTheSessionOntoNewLanes(t *testing.T) {
 	m.SetNetwork("other-net")
 	if got := moves(); got != 1 {
 		t.Fatalf("moves = %d after the same network again, want 1", got)
+	}
+}
+
+// startMoved starts a session on node and returns what counts the lanes it has dialled and the
+// times it was moved because its network came back.
+func startMoved(t *testing.T, m *Manager, profile state.TectonicProfile) (dials *atomic.Int32, returns func() int) {
+	t.Helper()
+	dials = new(atomic.Int32)
+	Protect = func(int) bool { dials.Add(1); return true }
+	if err := m.Start(context.Background(), profile); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		m.Stop(context.Background())
+		Protect = nil
+	})
+	return dials, func() int {
+		n := 0
+		for _, e := range m.logs.Since(0) {
+			if strings.Contains(e.Msg, "the network is back") {
+				n++
+			}
+		}
+		return n
+	}
+}
+
+func shortReturnGap(t *testing.T, d time.Duration) {
+	old := returnGap
+	returnGap = d
+	t.Cleanup(func() { returnGap = old })
+}
+
+// The network goes and the same one comes back, as on a Wi-Fi blip or a sleep: the session moves
+// onto a new lane then, once, and not while the network is away.
+func TestTheSameNetworkBackMovesTheSession(t *testing.T) {
+	node := startNode(t)
+	m := newTestManager()
+	dials, returns := startMoved(t, m, node.profile(t, time.Now().Add(24*time.Hour)))
+	if err := m.WaitForSession(context.Background(), 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	before := dials.Load()
+
+	m.NetworkLost()
+	if got := returns(); got != 0 {
+		t.Fatalf("moved %d times with no network to move to", got)
+	}
+	m.SetNetwork("test-net")
+	m.SetNetwork("test-net")
+	if got := returns(); got != 1 {
+		t.Fatalf("moved %d times when the network came back, want once", got)
+	}
+	for deadline := time.Now().Add(5 * time.Second); dials.Load() == before; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no lane was opened once the network was back")
+		}
+	}
+	if stats := m.conn.Stats(); stats.Mode.Mode != tect.SNINone {
+		t.Fatalf("SNI mode %v, want the profile's", stats.Mode.Mode)
+	}
+}
+
+// A link that flaps moves the session once a returnGap at most, but the last return is never missed,
+// and none is acted on while the network is away again.
+func TestAFlappingNetworkMovesTheSessionOnceAGap(t *testing.T) {
+	const gap = 400 * time.Millisecond
+	shortReturnGap(t, gap)
+	node := startNode(t)
+	m := newTestManager()
+	_, returns := startMoved(t, m, node.profile(t, time.Now().Add(24*time.Hour)))
+	for range 5 {
+		m.NetworkLost()
+		m.SetNetwork("test-net")
+	}
+	if got := returns(); got != 1 {
+		t.Fatalf("moved %d times while the link flapped, want 1", got)
+	}
+	time.Sleep(gap + gap/2)
+	if got := returns(); got != 2 {
+		t.Fatalf("moved %d times a gap after the link settled, want 2", got)
+	}
+	m.NetworkLost()
+	m.SetNetwork("test-net") // within the gap, so it waits
+	m.NetworkLost()
+	time.Sleep(gap + gap/2)
+	if got := returns(); got != 2 {
+		t.Fatalf("moved %d times with the network away, want 2", got)
+	}
+	m.SetNetwork("test-net")
+	if got := returns(); got != 3 {
+		t.Fatalf("moved %d times once it was back, want 3", got)
+	}
+}
+
+// A sleep moves the session as a lost network does, but not again when it is noticed only after the
+// network's return has already moved it.
+func TestASleepMovesTheSessionOnce(t *testing.T) {
+	const gap = 400 * time.Millisecond
+	shortReturnGap(t, gap)
+	node := startNode(t)
+	m := newTestManager()
+	_, returns := startMoved(t, m, node.profile(t, time.Now().Add(24*time.Hour)))
+	m.HostSlept()
+	m.SetNetwork("test-net")
+	if got := returns(); got != 1 {
+		t.Fatalf("moved %d times after a sleep, want 1", got)
+	}
+	m.HostSlept()
+	m.SetNetwork("test-net")
+	time.Sleep(gap + gap/2)
+	m.SetNetwork("test-net")
+	if got := returns(); got != 1 {
+		t.Fatalf("moved %d times for one sleep noticed twice, want 1", got)
+	}
+}
+
+// cutter relays to a node until its connections are cut.
+type cutter struct {
+	ln    net.Listener
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func startCutter(t *testing.T, node string) *cutter {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cutter{ln: ln}
+	t.Cleanup(func() { ln.Close(); c.cut() })
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", node)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			c.mu.Lock()
+			c.conns = append(c.conns, in, out)
+			c.mu.Unlock()
+			go func() { io.Copy(out, in); out.Close() }()
+			go func() { io.Copy(in, out); in.Close() }()
+		}
+	}()
+	return c
+}
+
+func (c *cutter) cut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, conn := range c.conns {
+		conn.Close()
+	}
+	c.conns = nil
+}
+
+// The dials that fail during an outage make the library take the CDN. That says nothing about how
+// the session went before it, so one on direct lanes moves when the network is back, and by them.
+func TestAnOutageDoesNotMakeADirectSessionACDNOne(t *testing.T) {
+	node := startNode(t)
+	link := startCutter(t, node.addr)
+	profile := node.profile(t, time.Now().Add(24*time.Hour))
+	profile.Node = link.ln.Addr().String()
+	profile.CDN = &state.TectonicCDNRoute{Host: "edge.cdn.example", Path: "/ws", Edge: "127.0.0.1:9"}
+	m := newTestManager()
+	m.modes = tect.NewMemoryModeStore()
+	var down atomic.Bool
+	Protect = func(int) bool { return !down.Load() }
+	t.Cleanup(func() { Protect = nil })
+	if err := m.Start(context.Background(), profile); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Stop(context.Background()) })
+	if err := m.WaitForSession(context.Background(), 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	wg, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: m.BoundLocalPort()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wg.Close()
+	// Only WireGuard starts the relay, and it speaks first with an initiation.
+	initiation := make([]byte, 148)
+	initiation[0] = 1
+	wg.SetReadDeadline(time.Now().Add(3 * time.Second))
+	wg.Write(initiation)
+	if _, err := wg.Read(make([]byte, 2048)); err != nil {
+		t.Fatalf("nothing crossed before the outage: %v", err)
+	}
+
+	down.Store(true)
+	link.cut()
+	m.NetworkLost()
+	for deadline := time.Now().Add(20 * time.Second); !onCDN(m.conn); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the outage's failures never turned the session to the CDN")
+		}
+		wg.Write([]byte("wants a lane"))
+	}
+	m.NetworkLost() // said again, late in the outage
+	down.Store(false)
+	m.SetNetwork("test-net")
+	if onCDN(m.conn) {
+		t.Fatal("the session was left on the CDN by an outage")
+	}
+	wg.SetReadDeadline(time.Now().Add(3 * time.Second))
+	wg.Write([]byte("back"))
+	if _, err := wg.Read(make([]byte, 2048)); err != nil {
+		t.Fatalf("nothing crossed once the network was back: %v", err)
+	}
+}
+
+// Moving would make the library forget that direct lanes are blocked here, so a session that goes by
+// the CDN is left to redial.
+func TestTheSameNetworkBackLeavesACDNSessionAlone(t *testing.T) {
+	node := startNode(t)
+	profile := node.profile(t, time.Now().Add(24*time.Hour))
+	profile.CDN = &state.TectonicCDNRoute{Host: "edge.cdn.example", Path: "/ws", Edge: "127.0.0.1:9"}
+	m := newTestManager()
+	m.modes = tect.NewMemoryModeStore()
+	m.modes.(tect.VerdictStore).SetVerdict("test-net", "quiet "+node.addr, time.Now().Add(time.Minute))
+	_, returns := startMoved(t, m, profile)
+	if got := m.conn.Stats().Carrier; got != lane.CDN.String() {
+		t.Fatalf("carrier %q, want the CDN", got)
+	}
+	m.NetworkLost()
+	m.SetNetwork("test-net")
+	if got := returns(); got != 0 {
+		t.Fatalf("a session on the CDN was moved %d times, want 0", got)
 	}
 }

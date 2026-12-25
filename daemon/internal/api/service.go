@@ -97,6 +97,8 @@ type tectonicManager interface {
 	Status() state.TransportStatus
 	SetGamingMode(on bool)
 	SetNetwork(network string)
+	NetworkLost()
+	HostSlept()
 }
 
 type tuicManager interface {
@@ -287,6 +289,8 @@ type Service struct {
 	// endpointRouteRepairs counts consecutive health checks that had to re-pin the
 	// tunnel's endpoint routes, so a route that never settles can't hold off recovery.
 	endpointRouteRepairs int
+	// endpointRouteRepinnedAt is when that last put a route back. Guarded by recoveryMu.
+	endpointRouteRepinnedAt time.Time
 
 	// probeResolver resolves over the live tunnel to prove it still carries
 	// traffic. Defaults to probeResolverOverUDP; tests stub it, and a nil value disables the check.
@@ -2770,21 +2774,33 @@ func (s *Service) healthLoop(ctx context.Context) {
 
 	gaps := newSuspendGapTracker(time.Now())
 	for {
+		kicked := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.healthKick:
-			// Falls through to the shared check below.
+			kicked = true
 		case <-ticker.C:
-			if gap, slept := gaps.tick(time.Now()); slept {
-				s.onSystemResume(ctx, fmt.Sprintf("health check gap of %s", gap.Round(time.Second)))
-			}
+		}
+		if gap, slept := gaps.tick(time.Now()); slept {
+			s.onHealthGap(ctx, gap, kicked)
 		}
 		s.runHealthCheck(ctx)
 		// After the check, so a retried range apply never races recovery for opMu.
 		s.splitTick()
 		gaps = gaps.checkDone(time.Now())
 	}
+}
+
+// onHealthGap handles a sleep read off the health loop's schedule. A kick means the network's
+// return woke the loop ahead of its ticker, so there is nothing to wait for and the check goes
+// ahead; Tectonic alone is told, as that check will not find its lanes dead for a while.
+func (s *Service) onHealthGap(ctx context.Context, gap time.Duration, kicked bool) {
+	if kicked {
+		s.moveTectonicAfterSleep(ctx)
+		return
+	}
+	s.onSystemResume(ctx, fmt.Sprintf("health check gap of %s", gap.Round(time.Second)))
 }
 
 // suspendGapTracker reads host sleep off the health loop's schedule: the gap
@@ -2879,6 +2895,31 @@ func (s *Service) onSystemResume(ctx context.Context, cause string) {
 			s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("rebound %d wireguard device socket(s) after resume", rebound))
 		}
 	}
+	s.moveTectonicAfterSleep(ctx)
+}
+
+// moveTectonicAfterSleep tells Tectonic its lanes died while the host slept: the session moves onto
+// new ones now if there is a network to dial from, and otherwise once onNetworkChanged reports one.
+func (s *Service) moveTectonicAfterSleep(ctx context.Context) {
+	if s.tectonic == nil {
+		return
+	}
+	s.tectonic.HostSlept()
+	if s.networkLooksUsable() && !s.noPhysicalRoute() {
+		s.setTectonicNetwork(ctx, s.currentNetworkKey())
+	}
+}
+
+// setTectonicNetwork tells Tectonic the network it is on, which can have it dial at once. Its
+// direct lanes go by the node's bypass route, and the OS may have dropped that along with the
+// link, so the route goes back first: a dial before it would go into the tunnel and hang there.
+func (s *Service) setTectonicNetwork(ctx context.Context, network string) {
+	if s.activeTransportKindSnapshot() == "tectonic" {
+		if profile, ok := s.getCurrentProfile(); ok {
+			s.ensureEndpointRoutes(ctx, profile)
+		}
+	}
+	s.tectonic.SetNetwork(network)
 }
 
 // onNetworkChanged reacts to the host's connectivity moving: once the network
@@ -2893,6 +2934,9 @@ func (s *Service) onNetworkChanged() {
 		changed := s.lastNetSig != "down"
 		s.lastNetSig = "down"
 		s.recoveryMu.Unlock()
+		if s.tectonic != nil {
+			s.tectonic.NetworkLost()
+		}
 		if changed {
 			s.logs.Add(state.LogInfo, state.SourceDaemon, "network changed: no usable default route (link down)")
 		}
@@ -2920,10 +2964,10 @@ func (s *Service) onNetworkChanged() {
 	changed := sig != s.lastNetSig
 	s.lastNetSig = sig
 	s.recoveryMu.Unlock()
-	// Tectonic outlives a network change, so it is told: it moves onto lanes
-	// opened from the new network now, not once the old ones have failed.
+	// Tectonic outlives a network change, so it is told: it moves onto lanes opened from
+	// the new network, or the one that is back, now, not once the old ones have failed.
 	if s.tectonic != nil {
-		s.tectonic.SetNetwork(network)
+		s.setTectonicNetwork(context.Background(), network)
 	}
 	// Log only a real move, so the ring's timestamps measure how fast the default
 	// route flaps — the number that decides whether any handshake can finish.

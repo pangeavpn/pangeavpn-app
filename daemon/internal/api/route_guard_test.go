@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
@@ -195,5 +197,93 @@ func TestHealthCheck_PartialRepairDoesNotSkipTheRebuild(t *testing.T) {
 	wgMgr.mu.Unlock()
 	if restarts != 1 {
 		t.Errorf("wireguard restarts = %d, want 1 — a repair reported alongside an error is not a clean repair", restarts)
+	}
+}
+
+// orderedGuard and orderedTectonic record which of the two is called first.
+type orderedGuard struct {
+	*fakeWGManager
+	calls *callLog
+}
+
+func (o orderedGuard) EnsureEndpointRoutes(ctx context.Context, profile state.WireGuardProfile) (bool, error) {
+	o.calls.add("routes")
+	return o.fakeWGManager.EnsureEndpointRoutes(ctx, profile)
+}
+
+type orderedTectonic struct {
+	tectonicManager
+	calls *callLog
+}
+
+func (o orderedTectonic) SetNetwork(string) { o.calls.add("dial") }
+
+// Tectonic dials as soon as it hears of a network, by the route the OS may have dropped with the
+// link, so the route is put back first, and after a sleep though health checks are held.
+func TestEndpointRoutesAreBackBeforeTectonicDials(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		kind string
+		tell func(*Service)
+		want []string
+	}{
+		{"network event", "tectonic", func(svc *Service) { svc.onNetworkChanged() }, []string{"routes", "dial"}},
+		{"resume", "tectonic", func(svc *Service) { svc.onSystemResume(ctx, "test resume") }, []string{"routes", "dial"}},
+		{"sleep seen at a kick", "tectonic", func(svc *Service) { svc.onHealthGap(ctx, time.Hour, true) }, []string{"routes", "dial"}},
+		{"another transport", "naive", func(svc *Service) { svc.onNetworkChanged() }, []string{"dial"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, wgMgr := newSysEventsTestService(t)
+			calls := &callLog{}
+			svc.wg = orderedGuard{wgMgr, calls}
+			svc.tectonic = orderedTectonic{svc.tectonic, calls}
+			svc.physicalRoute = func() (string, string, error) { return "Wi-Fi", "10.0.0.5", nil }
+			svc.setCurrentProfile(silentTunnelProfile())
+			svc.setActiveTransportKind(tc.kind)
+
+			tc.tell(svc)
+
+			if got := calls.list(); !slices.Equal(got, tc.want) {
+				t.Fatalf("called %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A route put back for Tectonic just ahead of a check is as new as one the check put back itself:
+// the session is not judged yet on a path it has had no round trip on. Later it is.
+func TestHealthCheck_WaitsOnARouteRepinnedJustBeforeIt(t *testing.T) {
+	svc, wgMgr, _ := connectedRouteGuardService(t)
+	profile, _ := svc.getCurrentProfile()
+	ctx := context.Background()
+	guard := func(repaired bool) {
+		wgMgr.mu.Lock()
+		defer wgMgr.mu.Unlock()
+		wgMgr.routeGuardRepaired = repaired
+	}
+
+	guard(true)
+	svc.ensureEndpointRoutes(ctx, profile)
+	guard(false)
+	if !svc.ensureEndpointRoutes(ctx, profile) {
+		t.Fatal("a check right after a repair did not wait for it")
+	}
+
+	svc.recoveryMu.Lock()
+	svc.endpointRouteRepinnedAt = time.Now().Add(-endpointRouteSettle)
+	svc.recoveryMu.Unlock()
+	if svc.ensureEndpointRoutes(ctx, profile) {
+		t.Fatal("a check still waited on a route re-pinned a while ago")
+	}
+
+	// Nor may repairs that never settle hold recovery off this way.
+	guard(true)
+	for range maxEndpointRouteRepairDeferrals + 1 {
+		svc.ensureEndpointRoutes(ctx, profile)
+	}
+	guard(false)
+	if svc.ensureEndpointRoutes(ctx, profile) {
+		t.Fatal("endless repairs held the check off")
 	}
 }

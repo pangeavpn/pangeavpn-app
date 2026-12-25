@@ -1,9 +1,13 @@
 package api
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
 )
 
 // The network-change log is the diagnostic that tells us how fast a host's
@@ -73,8 +77,12 @@ func TestOnNetworkChanged_LogsLinkDownOnce(t *testing.T) {
 // networkRecordingTectonic is the real manager, recording the networks it is told of.
 type networkRecordingTectonic struct {
 	tectonicManager
-	networks []string
+	networks    []string
+	lost, slept int
 }
+
+func (f *networkRecordingTectonic) NetworkLost() { f.lost++ }
+func (f *networkRecordingTectonic) HostSlept()   { f.slept++ }
 
 func (f *networkRecordingTectonic) SetNetwork(network string) {
 	f.networks = append(f.networks, network)
@@ -98,5 +106,39 @@ func TestOnNetworkChanged_TellsTectonicTheNetwork(t *testing.T) {
 
 	if want := []string{"wifi-home", "wifi-cafe"}; !slices.Equal(rec.networks, want) {
 		t.Fatalf("Tectonic was told %q, want %q", rec.networks, want)
+	}
+	if rec.lost != 1 {
+		t.Fatalf("Tectonic was told %d times that the network went, want once", rec.lost)
+	}
+}
+
+// After a sleep Tectonic hears that its lanes are dead, and of the network at once if there is one:
+// a wired host may wake with its link up and no event to come.
+func TestResumeTellsTectonicItsLanesAreDead(t *testing.T) {
+	notified := func(svc *Service) { svc.onSystemResume(context.Background(), "test resume") }
+	for _, tc := range []struct {
+		name     string
+		wake     func(*Service)
+		routeErr error
+		want     []string
+	}{
+		{"network up", notified, nil, []string{"wired"}},
+		{"no route yet", notified, platform.ErrNoDefaultRoute, nil},
+		{"late health tick", func(svc *Service) { svc.onHealthGap(context.Background(), time.Hour, false) }, nil, []string{"wired"}},
+		{"network event first", func(svc *Service) { svc.onHealthGap(context.Background(), time.Hour, true) }, nil, []string{"wired"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := newSysEventsTestService(t)
+			svc.physicalRoute = func() (string, string, error) { return "Ethernet", "10.0.0.5", tc.routeErr }
+			svc.networkKey = func() string { return "wired" }
+			rec := &networkRecordingTectonic{tectonicManager: svc.tectonic}
+			svc.tectonic = rec
+
+			tc.wake(svc)
+
+			if rec.slept != 1 || !slices.Equal(rec.networks, tc.want) {
+				t.Fatalf("Tectonic was told %d times that the host slept and of %q, want once and %q", rec.slept, rec.networks, tc.want)
+			}
+		})
 	}
 }
