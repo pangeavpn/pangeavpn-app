@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/transport"
 )
 
 // raceProfile carries reality, cloak, naive and anytls, so the race has
@@ -75,6 +77,65 @@ func TestConnect_Race_FallsBackInCascadeOrder(t *testing.T) {
 	}
 	if anytlsRunning(anytls) {
 		t.Fatal("anytls was left running after cloak won")
+	}
+}
+
+// A lazy transport that draws no handshake gives the device up to one that has
+// connected, long before its own wait runs out.
+func TestConnect_Race_ConnectedTransportDoesNotWaitOutABlockedCloak(t *testing.T) {
+	cloak := &fakeCloakManager{}
+	anytls := &fakeAnyTLSManager{}
+	profile := raceProfile()
+	profile.Naive = nil
+	wgMgr := &fakeWGManager{handshakeOnStart: 2}
+	svc := newTestServiceFull(t, cloak, &fakeNaiveManager{}, &fakeRealityManager{startErr: errors.New("reality boom")},
+		&fakeHysteria2Manager{}, &fakeShadowsocksManager{}, anytls, &fakeSnowflakeManager{},
+		wgMgr, &fakeKillSwitch{}, profile)
+	svc.handshakeTimeout = 10 * time.Second
+	svc.raceConfig = transport.DefaultRaceConfig
+	svc.raceConfig.LazyTurn = 100 * time.Millisecond
+
+	began := time.Now()
+	if err := svc.Connect(context.Background(), "p1", ConnectOptions{}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+	if got := svc.Status(context.Background()).ActiveTransport; got != "anytls" {
+		t.Fatalf("ActiveTransport = %q, want anytls", got)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("connected after %v: anytls waited out cloak's handshake", took)
+	}
+	cloak.mu.Lock()
+	defer cloak.mu.Unlock()
+	if !cloak.startCalled || cloak.running {
+		t.Fatalf("cloak started = %v, running = %v, want it tried and then stopped", cloak.startCalled, cloak.running)
+	}
+}
+
+// The handshake is looked for once more as the turn ends, so one that landed
+// since the last look keeps the turn.
+func TestAHandshakeLandingAsTheTurnEndsIsKept(t *testing.T) {
+	wgMgr := &fakeWGManager{noHandshake: true, running: true}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, wgMgr, &fakeKillSwitch{})
+	cfg := transport.DefaultRaceConfig
+	cfg.LazyTurn = wireGuardHandshakePollInterval / 4
+	time.AfterFunc(cfg.LazyTurn/2, func() {
+		wgMgr.mu.Lock()
+		wgMgr.noHandshake = false
+		wgMgr.mu.Unlock()
+	})
+	var turns []int
+	res, err := transport.Race(context.Background(), 2, cfg, transport.RaceFuncs[int]{
+		Lazy:  func(i int) bool { return i == 0 },
+		Start: func(_ context.Context, i int) (int, error) { return i, nil },
+		Verify: func(ctx context.Context, i, _ int) error {
+			turns = append(turns, i)
+			return svc.waitForWireGuardHandshake(ctx, state.WireGuardProfile{})
+		},
+		Discard: func(int, int) {},
+	})
+	if err != nil || res.Winner != 0 || len(turns) != 1 {
+		t.Fatalf("winner = %d (%v) after turns %v, want the lazy transport on its first", res.Winner, err, turns)
 	}
 }
 

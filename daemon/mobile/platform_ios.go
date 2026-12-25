@@ -14,8 +14,10 @@ import (
 
 const (
 	// raceMaxInFlight is lower than desktop: each racer holds its own engine,
-	// and the extension lives under iosMemoryLimit.
+	// and the extension lives under iosMemoryLimit. A dial past Grace holds its
+	// engine too, so it frees no slot here.
 	raceMaxInFlight      = 2
+	raceMaxOpen          = raceMaxInFlight
 	platformName         = "iOS"
 	anytlsClientMetadata = "pangeavpn-ios"
 

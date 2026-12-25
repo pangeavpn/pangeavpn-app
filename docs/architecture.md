@@ -361,14 +361,18 @@ network lets handshake and then starves fails that second check.
 By default the candidates race
 ([`daemon/internal/transport/race.go`](../daemon/internal/transport/race.go)).
 Each one's connection to the node is dialled ahead, in rank order, 250 ms apart
-and at most three at a time, and a failed dial lets the next start at once.
+and at most three at a time, and a failed dial lets the next start at once. A
+dial still unanswered after 3 seconds stops counting towards the three, up to
+five open in all; on iOS, where memory is short, the limit stays at two.
 There is one WireGuard device, so the started candidates are then verified one
 at a time. The next to go is the best-ranked one that has connected, as long as
 everything ranked above it has failed or is still dialling after 3 seconds. On
 a healthy network that keeps the ranked order, and only a transport that looks
 blackholed loses its turn. Cloak and Shadowsocks only bind a local listener when
 started, so they are never dialled ahead and are started as part of their own
-check. The losers' connections are closed. `disableTransportRace` turns this
+check. One that has drawn no handshake in 3 seconds gives way to the best-ranked
+transport that has connected, then goes again with its full 10. The losers'
+connections are closed. `disableTransportRace` turns this
 off, and the daemon then tries one candidate at a time, tearing each down before
 the next starts.
 

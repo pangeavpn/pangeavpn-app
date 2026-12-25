@@ -262,11 +262,15 @@ func proveOver(ctx context.Context, dev *device.Device, p *preparedTunnel, kind 
 // fresh device has none, so any non-zero value belongs to this attempt.
 func waitForHandshake(ctx context.Context, dev *device.Device, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	turnOver, over := transport.TurnOver(ctx), false
 	poll := time.NewTicker(handshakePollInterval)
 	defer poll.Stop()
 	for {
 		if lastHandshakeUnix(dev) > 0 {
 			return nil
+		}
+		if over {
+			return transport.ErrTurnOver
 		}
 		if time.Now().After(deadline) {
 			return errors.New("no wireguard handshake before timeout")
@@ -274,6 +278,8 @@ func waitForHandshake(ctx context.Context, dev *device.Device, timeout time.Dura
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-turnOver:
+			over = true
 		case <-poll.C:
 		}
 	}

@@ -1901,6 +1901,7 @@ func (s *Service) waitForWireGuardHandshake(ctx context.Context, wireGuardProfil
 	timeout := handshakeTimeoutFor(ctx, s.handshakeTimeout)
 	minHandshake := minHandshakeFrom(ctx)
 	deadline := time.Now().Add(timeout)
+	turnOver, over := transport.TurnOver(ctx), false
 	for {
 		status, err := s.wg.Status(ctx, wireGuardProfile)
 		if err != nil {
@@ -1912,12 +1913,17 @@ func (s *Service) waitForWireGuardHandshake(ctx context.Context, wireGuardProfil
 		if status.LastHandshakeUnix > minHandshake {
 			return nil
 		}
+		if over {
+			return transport.ErrTurnOver
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("no wireguard handshake within %s", timeout)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-turnOver:
+			over = true
 		case <-time.After(wireGuardHandshakePollInterval):
 		}
 	}

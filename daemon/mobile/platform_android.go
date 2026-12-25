@@ -9,6 +9,7 @@ import (
 
 const (
 	raceMaxInFlight      = 3
+	raceMaxOpen          = 5
 	platformName         = "Android"
 	anytlsClientMetadata = "pangeavpn-android"
 )

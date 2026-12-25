@@ -22,10 +22,21 @@ type RaceConfig struct {
 	// dialled this long, a lower-ranked candidate that is ready, or lazy, may
 	// go ahead of it. This keeps the cascade order when the network is fine.
 	Grace time.Duration
-	// MaxInFlight caps candidates holding a dial or an open connection at once.
+	// MaxInFlight caps candidates holding a dial or an open connection at once,
+	// not counting dials past Grace: those are most likely blackholed, and would
+	// keep the ranks below them from being tried until they time out.
 	// The highest-ranked unresolved candidate may always start, so the cap
 	// can never stall the race.
 	MaxInFlight int
+	// MaxOpen caps them with the dials past Grace counted, so a network that
+	// blackholes everything never sees a dial per transport at once. At
+	// MaxInFlight or below, a dial past Grace frees no slot.
+	MaxOpen int
+	// LazyTurn is how long a lazy candidate may wait for a WireGuard handshake
+	// while one that has connected waits for the device. Its turn is then cut
+	// (see TurnOver): the best-ranked connected candidate goes first, and the
+	// lazy one goes next with no limit. Zero never cuts a turn.
+	LazyTurn time.Duration
 }
 
 // DefaultRaceConfig: a reachable node finishes a TLS or QUIC dial well inside
@@ -35,6 +46,37 @@ var DefaultRaceConfig = RaceConfig{
 	Stagger:     250 * time.Millisecond,
 	Grace:       3 * time.Second,
 	MaxInFlight: 3,
+	MaxOpen:     5,
+	LazyTurn:    3 * time.Second,
+}
+
+// ErrTurnOver is what Verify returns when TurnOver ended its wait.
+var ErrTurnOver = errors.New("no wireguard handshake yet, and a connected transport is waiting its turn")
+
+type turnKey struct{}
+
+// raceTurn is a turn that may be cut short.
+type raceTurn struct {
+	waiting chan struct{} // Verify has begun waiting for the handshake
+	over    chan struct{} // closed when the turn is cut
+}
+
+// TurnOver marks the start of Verify's wait for a WireGuard handshake, and
+// returns a channel that closes if the race wants the device for a candidate
+// that has connected. Verify should then look for the handshake once more and,
+// without one, return ErrTurnOver; with one it must carry on, so a turn is
+// never cut between the handshake and the end of the check. The channel is nil
+// for a turn that is not to be cut, or outside a race.
+func TurnOver(ctx context.Context) <-chan struct{} {
+	turn, _ := ctx.Value(turnKey{}).(*raceTurn)
+	if turn == nil {
+		return nil
+	}
+	select {
+	case turn.waiting <- struct{}{}:
+	default:
+	}
+	return turn.over
 }
 
 // RaceFuncs are the per-candidate steps Race drives. i indexes the candidate list.
@@ -46,7 +88,8 @@ type RaceFuncs[T any] struct {
 	Start func(ctx context.Context, i int) (T, error)
 	// Verify brings WireGuard up over a started candidate and proves it carries
 	// traffic. Calls never overlap, since there is one WireGuard device. It must
-	// clean up after itself, the started transport included, when it fails.
+	// clean up after itself, the started transport included, when it fails. A lazy
+	// candidate that returns ErrTurnOver is started and verified again later.
 	Verify func(ctx context.Context, i int, v T) error
 	// Discard stops a started candidate that will not be used.
 	Discard func(i int, v T)
@@ -122,6 +165,14 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 	var wg sync.WaitGroup
 	verifying := false
 	var lastLaunch time.Time
+	// turn is the lazy turn under way while it may still be cut, and turnFrom
+	// when its handshake wait began; cut is that the last turn was. owed is the
+	// candidate whose turn was cut, or -1, and passed whether a connected one has
+	// gone ahead of it since.
+	var turn *raceTurn
+	var turnFrom time.Time
+	cut := false
+	owed, passed := -1, false
 
 	defer func() {
 		// Losers: cancel their dials, wait them out, and stop whatever they opened.
@@ -140,14 +191,21 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 		}
 	}()
 
-	inFlight := func() int {
-		count := 0
+	// slotFree reports whether one more dial fits under both caps.
+	slotFree := func(now time.Time) bool {
+		open, late := 0, 0
 		for i := range racers {
-			if s := racers[i].status; s == raceDialling || s == raceReady || s == raceVerifying {
-				count++
+			switch racers[i].status {
+			case raceDialling:
+				open++
+				if now.Sub(racers[i].startedAt) >= cfg.Grace {
+					late++
+				}
+			case raceReady, raceVerifying:
+				open++
 			}
 		}
-		return count
+		return open-late < cfg.MaxInFlight && open < max(cfg.MaxOpen, cfg.MaxInFlight)
 	}
 	// firstOpen is the best-ranked candidate not yet failed: the one the cascade
 	// would be waiting on, and so the one always allowed to start.
@@ -185,6 +243,33 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 		}
 		return true
 	}
+	// connected is the best-ranked candidate that has connected, or -1. One ranked
+	// above it may still be dialling within Grace, but it had the head start.
+	connected := func() int {
+		for i := range racers {
+			if racers[i].status == raceReady {
+				return i
+			}
+		}
+		return -1
+	}
+	// next is the candidate to verify now, or -1.
+	next := func(now time.Time) int {
+		if owed >= 0 {
+			if i := connected(); i >= 0 && !passed {
+				passed = true
+				return i
+			}
+			return owed
+		}
+		for i := range racers {
+			ready := racers[i].status == raceReady || (racers[i].status == raceIdle && f.Lazy(i))
+			if ready && eligible(i, now) {
+				return i
+			}
+		}
+		return -1
+	}
 	verify := func(i int, v T) {
 		racers[i].status = raceVerifying
 		verifying = true
@@ -192,16 +277,25 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 			f.OnVerify(i)
 		}
 		lazy := f.Lazy(i)
+		verifyCtx := raceCtx
+		turn, turnFrom, cut = nil, time.Time{}, false
+		if lazy && i != owed && cfg.LazyTurn > 0 {
+			turn = &raceTurn{waiting: make(chan struct{}, 1), over: make(chan struct{})}
+			verifyCtx = context.WithValue(raceCtx, turnKey{}, turn)
+		}
+		if i == owed {
+			owed = -1
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			var err error
 			if lazy {
 				// A lazy start is local-only, so it is part of its own check.
-				v, err = f.Start(raceCtx, i)
+				v, err = f.Start(verifyCtx, i)
 			}
 			if err == nil {
-				err = f.Verify(raceCtx, i, v)
+				err = f.Verify(verifyCtx, i, v)
 			}
 			verifies <- verifyResult[T]{i: i, value: v, err: err}
 		}()
@@ -222,7 +316,7 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 				launch(i, now)
 				continue
 			}
-			if inFlight() >= cfg.MaxInFlight || (!lastLaunch.IsZero() && now.Sub(lastLaunch) < cfg.Stagger && anyDialling(racers)) {
+			if !slotFree(now) || (!lastLaunch.IsZero() && now.Sub(lastLaunch) < cfg.Stagger && anyDialling(racers)) {
 				break
 			}
 			launch(i, now)
@@ -230,21 +324,25 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 
 		// Verify the best-ranked candidate that may go now.
 		if !verifying {
-			for i := range racers {
-				r := &racers[i]
-				ready := r.status == raceReady || (r.status == raceIdle && f.Lazy(i))
-				if ready && eligible(i, now) {
-					verify(i, r.value)
-					break
-				}
+			if i := next(now); i >= 0 {
+				verify(i, racers[i].value)
 			}
+		} else if turn != nil && !turnFrom.IsZero() && now.Sub(turnFrom) >= cfg.LazyTurn && connected() >= 0 {
+			close(turn.over)
+			turn, cut = nil, true
 		}
 
 		if !verifying && !anyDialling(racers) && firstOpen() == n {
 			return result, nil
 		}
 
+		var waiting <-chan struct{}
+		if turn != nil {
+			waiting = turn.waiting
+		}
 		select {
+		case <-waiting:
+			turnFrom = time.Now()
 		case <-ctx.Done():
 			if verifying {
 				// Verify sees the same cancellation; let it finish so the WireGuard
@@ -288,6 +386,11 @@ func Race[T any](ctx context.Context, n int, cfg RaceConfig, f RaceFuncs[T]) (Ra
 			}
 			if f.Fatal != nil && f.Fatal(v.err) {
 				return result, errors.Join(ErrRaceFatal, v.err)
+			}
+			if cut && errors.Is(v.err, ErrTurnOver) {
+				racers[v.i].status = raceIdle
+				result.Failures[v.i] = nil
+				owed, passed = v.i, false
 			}
 		case <-ticker.C:
 		}

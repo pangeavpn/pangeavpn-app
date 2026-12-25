@@ -21,3 +21,11 @@ func TestIOSDropsLoopbackDNS(t *testing.T) {
 		t.Fatalf("SetConfig kept loopback DNS %v", cfg.CustomDNS)
 	}
 }
+
+// The extension's memory limit allows two engines dialling ahead, and one whose
+// dial is most likely blackholed still counts.
+func TestIOSNeverRacesAThirdDial(t *testing.T) {
+	if cfg := raceConfig(); cfg.MaxInFlight != 2 || cfg.MaxOpen != 2 {
+		t.Fatalf("race caps = %d in flight and %d open, want 2 and 2", cfg.MaxInFlight, cfg.MaxOpen)
+	}
+}

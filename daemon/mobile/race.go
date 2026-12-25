@@ -47,10 +47,11 @@ func racersFor(profile *state.Profile, candidates []transport.Candidate, logs *s
 	return racers
 }
 
-// raceConfig is the desktop default with a per-platform cap on open racers.
+// raceConfig is the desktop default with per-platform caps on open racers.
 func raceConfig() transport.RaceConfig {
 	cfg := transport.DefaultRaceConfig
 	cfg.MaxInFlight = raceMaxInFlight
+	cfg.MaxOpen = raceMaxOpen
 	return cfg
 }
 
