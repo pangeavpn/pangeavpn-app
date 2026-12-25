@@ -362,6 +362,8 @@ func (p *Presenter) moduleA() {
 		// Hidden drops to the idle cadence, so sample once straight away rather than
 		// showing whatever was true up to two seconds before the window reappeared.
 		p.pollNow()
+		p.renderSessionClock()
+		p.async(p.refreshLogs)
 		p.async(p.refreshServersWithRetry)
 		if p.authState.Authenticated {
 			p.refreshEntitlement(0)

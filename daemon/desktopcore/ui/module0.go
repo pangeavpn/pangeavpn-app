@@ -162,6 +162,7 @@ type state0 struct {
 	autoConnectLocal   bool
 	lockdownLocal      bool
 	logsCursor         float64
+	logsRefreshing     bool
 	logEntries         []LogEntry
 	authState          AuthState
 	servers            []*Server

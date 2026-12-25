@@ -306,6 +306,7 @@ func (p *Presenter) moduleE() {
 				}
 				p.applyVerboseErrorsUi()
 				if p.verboseErrors {
+					p.async(p.refreshLogs)
 					p.showToast(p.t("verbose.on"), 5000, false)
 				} else {
 					p.showToast(p.t("verbose.off"), 5000, false)
@@ -672,7 +673,12 @@ func (p *Presenter) init() {
 	if loginMapHost := p.byID("loginMapHost"); loginMapHost != nil {
 		loginMapHost.ReplaceChildren(p.buildDriftMap())
 	}
-	p.l.SetInterval(p.renderSessionClock, 1000)
+	p.l.SetInterval(func() {
+		// Nobody reads it in a hidden window; coming back into view renders it.
+		if !p.hidden {
+			p.renderSessionClock()
+		}
+	}, 1000)
 	p.applyStoredLocale()
 	p.initLanguagePicker()
 	p.initAccentPicker()
@@ -1230,7 +1236,16 @@ func (p *Presenter) refreshStatus() *StatusResponse {
 	return status
 }
 
+// refreshLogs brings the log pane up to date while it is on screen. The cursor
+// keeps its place meanwhile, so what was missed comes when the pane is back.
 func (p *Presenter) refreshLogs() {
+	// Two at once would read from the same cursor and append the same lines twice.
+	if !p.verboseErrors || p.hidden || p.logsRefreshing {
+		return
+	}
+	p.logsRefreshing = true
+	defer func() { p.logsRefreshing = false }()
+
 	since := 0.0
 	if p.logsCursor > 0 {
 		since = p.logsCursor + 1
