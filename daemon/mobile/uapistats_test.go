@@ -2,8 +2,16 @@ package mobile
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"net"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/device"
+	"golang.zx2c4.com/wireguard/tun/tuntest"
 )
 
 func TestParseTunnelStatsSumsPeersAndKeepsTheNewestHandshake(t *testing.T) {
@@ -57,6 +65,41 @@ func TestBuildUAPIOmitsThePresharedKeyWhenUnkeyed(t *testing.T) {
 				t.Fatalf("unkeyed config carries a pre-shared key:\n%s", uapi)
 			}
 		})
+	}
+}
+
+// One device carries each transport in turn. The next one's handshake goes out
+// at once, not when WireGuard would have retried the last one's.
+func TestBuildUAPIHandshakesAtOnceOverTheNextTransport(t *testing.T) {
+	key := func() *ecdh.PrivateKey {
+		k, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("generate key: %v", err)
+		}
+		return k
+	}
+	ours, node := key(), key()
+	dev := device.NewDevice(tuntest.NewChannelTUN().TUN(), conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	defer dev.Close()
+	if err := dev.Up(); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	for _, name := range []string{"first", "next"} {
+		relay, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		defer relay.Close()
+		uapi := buildUAPI(ours.Bytes(), node.PublicKey().Bytes(), nil, relay.LocalAddr().(*net.UDPAddr).Port, datagramKeepalive)
+		if err := dev.IpcSet(uapi); err != nil {
+			t.Fatalf("IpcSet: %v", err)
+		}
+		_ = relay.SetReadDeadline(time.Now().Add(2 * time.Second))
+		buf := make([]byte, 2048)
+		n, _, err := relay.ReadFromUDP(buf)
+		if err != nil || n != device.MessageInitiationSize || buf[0] != device.MessageInitiationType {
+			t.Fatalf("over the %s transport: %d bytes (%v), want a handshake initiation", name, n, err)
+		}
 	}
 }
 

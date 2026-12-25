@@ -50,9 +50,12 @@ func peerKeys(uapi string) []string {
 // buildUAPI renders the fixed single-peer config in UAPI's hex keys. The
 // pre-shared key is a peer attribute, so it must follow that peer's public_key.
 // keepalive is the persistent keepalive in seconds; see keepaliveSeconds.
+// The peer is replaced, not updated: one kept from the last transport sends its
+// next handshake 5 s after the last, and can answer for this one with that one's.
 func buildUAPI(privRaw, pubRaw, pskRaw []byte, endpointPort, keepalive int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "private_key=%s\n", hex.EncodeToString(privRaw))
+	b.WriteString("replace_peers=true\n")
 	fmt.Fprintf(&b, "public_key=%s\n", hex.EncodeToString(pubRaw))
 	if len(pskRaw) == pq.PresharedKeySize {
 		fmt.Fprintf(&b, "preshared_key=%s\n", hex.EncodeToString(pskRaw))
