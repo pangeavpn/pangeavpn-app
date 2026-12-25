@@ -117,6 +117,37 @@ func TestWindowsEnsureChecksTheServiceThenStartsIt(t *testing.T) {
 	}
 }
 
+// Each wait before the daemon is asked holds back a launch's first hub request.
+func TestWindowsEnsureAsksARunningServiceBeforeItWaits(t *testing.T) {
+	cases := []struct {
+		name       string
+		force      bool
+		up         []bool
+		wantProbes int
+		wantSleeps int
+	}{
+		{"already up", false, []bool{true}, 1, 0},
+		{"up a little later", false, []bool{false, false, true}, 3, 2},
+		{"a forced restart waits first", true, []bool{true}, 1, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sleeps := 0
+			r := newRig(t, "windows", true, func(_ *rig, d *Deps) {
+				d.Sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+			})
+			r.runner.replies = []reply{regReply(`REG_SZ    "` + winDaemon + `"`), {prefix: "sc.exe|query", status: exit(0), stdout: "RUNNING"}}
+			r.statuses = tc.up
+			if err := r.ensure(tc.force); err != nil {
+				t.Fatal(err)
+			}
+			if r.probes != tc.wantProbes || sleeps != tc.wantSleeps {
+				t.Errorf("%d probes and %d sleeps, want %d and %d", r.probes, sleeps, tc.wantProbes, tc.wantSleeps)
+			}
+		})
+	}
+}
+
 func TestWindowsExpectedServicePathFollowsProgramData(t *testing.T) {
 	r := winRig(t, regReply(`REG_SZ    "D:\PD\PangeaVPN\PangeaDaemon.exe"`), reply{prefix: "sc.exe|query", status: exit(0), stdout: "RUNNING"})
 	r.statuses = []bool{true}

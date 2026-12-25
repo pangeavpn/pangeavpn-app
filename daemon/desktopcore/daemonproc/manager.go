@@ -243,6 +243,11 @@ func (m *Manager) ensureRunningInternal(ctx context.Context, forceRestart bool) 
 		if !serviceStart.ok {
 			return errors.New(serviceStart.message)
 		}
+		// The service is up on most launches, and every hub request of a launch waits
+		// for this. A forced restart does not ask at once: the old daemon might answer.
+		if !forceRestart && m.safeAPIReady(ctx) {
+			return nil
+		}
 
 		return m.waitForReachable(ctx)
 	}
