@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/pq"
@@ -134,7 +133,7 @@ func startTunnel(tunFd int) error {
 
 	attempt.tun = tunswap.Wrap(tunDev)
 	attempt.clamp = tunclamp.Wrap(attempt.tun)
-	dev := device.NewDevice(attempt.clamp, conn.NewDefaultBind(), newWGLogger())
+	dev := device.NewDevice(attempt.clamp, transport.NewDirectBind(), newWGLogger())
 	if err := dev.Up(); err != nil {
 		dev.Close()
 		reportError(err.Error())

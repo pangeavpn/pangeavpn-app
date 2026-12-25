@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -52,7 +53,12 @@ func startNode(t *testing.T) *testNode {
 			echo.WriteToUDP(buf[:n], from)
 		}
 	}()
+	return startNodeFor(t, echo.LocalAddr().(*net.UDPAddr).Port)
+}
 
+// startNodeFor is a node in front of the WireGuard on a loopback port.
+func startNodeFor(t testing.TB, wireGuardPort int) *testNode {
+	t.Helper()
 	cert := selfSigned(t)
 	leaf, _ := x509.ParseCertificate(cert.Certificate[0])
 	n := &testNode{secret: bytes.Repeat([]byte{7}, 32), pin: lane.PinOf(leaf).String()}
@@ -64,7 +70,7 @@ func startNode(t *testing.T) *testNode {
 		Cover: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, "<html>hello</html>")
 		}),
-		WireGuard: echo.LocalAddr().String(),
+		WireGuard: fmt.Sprintf("127.0.0.1:%d", wireGuardPort),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +85,7 @@ func startNode(t *testing.T) *testNode {
 	return n
 }
 
-func selfSigned(t *testing.T) tls.Certificate {
+func selfSigned(t testing.TB) tls.Certificate {
 	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
@@ -95,7 +101,7 @@ func selfSigned(t *testing.T) tls.Certificate {
 
 // profile issues a credential the way the hub does. SNI mode none checks the
 // pin, so the test needs no CA.
-func (n *testNode) profile(t *testing.T, expiry time.Time) state.TectonicProfile {
+func (n *testNode) profile(t testing.TB, expiry time.Time) state.TectonicProfile {
 	t.Helper()
 	id, err := wire.NewKeyID(expiry)
 	if err != nil {
@@ -134,6 +140,10 @@ func TestRelaysDatagramsThroughTheNode(t *testing.T) {
 	defer wg.Close()
 	for i := 0; i < 20; i++ {
 		msg := []byte(strings.Repeat("x", 100+i*50))
+		if i == 0 {
+			// Only WireGuard starts the relay, and it speaks first with an initiation.
+			msg = append([]byte{1, 0, 0, 0}, make([]byte, 144)...)
+		}
 		if _, err := wg.Write(msg); err != nil {
 			t.Fatal(err)
 		}

@@ -383,7 +383,7 @@ func TestTunnelAddrChanged(t *testing.T) {
 func useChannelBind(t *testing.T) {
 	t.Helper()
 	prev := newDeviceBind
-	newDeviceBind = func() conn.Bind { return bindtest.NewChannelBinds()[0] }
+	newDeviceBind = func(string) conn.Bind { return bindtest.NewChannelBinds()[0] }
 	t.Cleanup(func() { newDeviceBind = prev })
 }
 

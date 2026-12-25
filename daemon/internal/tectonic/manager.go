@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,6 +35,10 @@ var (
 // Mobile points it at VpnService.protect(); desktop leaves it nil.
 var Protect func(fd int) bool
 
+// offersSession is false on iOS. A session keeps up to 16384 datagrams (33 MB) for a device that falls
+// behind, where the loopback socket drops them, and the tunnel extension is killed at 50 MB.
+var offersSession = runtime.GOOS != "ios"
+
 // EdgePin is a CDN edge pinned to the physical NIC; see nicpin.Pin.
 type EdgePin struct {
 	Server  string
@@ -48,7 +53,7 @@ type EdgePin struct {
 type EdgePinner func(ctx context.Context, host string) (EdgePin, error)
 
 // Manager owns a loopback UDP listener WireGuard's peer Endpoint points at,
-// bridged to one Tectonic session.
+// bridged to one Tectonic session. Off iOS, a device in this process takes the session itself instead.
 type Manager struct {
 	// startMu serializes Start/Stop end to end so two callers can't both pass
 	// the running check and race to bind the same local port.
@@ -223,8 +228,12 @@ func (m *Manager) Start(ctx context.Context, profile state.TectonicProfile) erro
 	m.logs.Add(state.LogInfo, state.SourceTectonic, fmt.Sprintf(
 		"tectonic started, listening on 127.0.0.1:%d, relaying to %s", boundPort, conn.RemoteAddr()))
 
+	var session net.PacketConn = conn
+	if offersSession {
+		session = transport.OfferDirect(boundPort, conn, tect.NewBind(conn))
+	}
 	go func() {
-		bridgeErr := transport.BridgeUDP(bridgeCtx, localConn, conn, conn.RemoteAddr())
+		bridgeErr := transport.BridgeUDP(bridgeCtx, localConn, session, conn.RemoteAddr())
 		cancel()
 		localConn.Close()
 

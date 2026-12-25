@@ -23,6 +23,7 @@ import (
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/transport"
 )
 
 // wireGuardGoManager is the in-process WireGuard backend for supported OSes,
@@ -41,7 +42,7 @@ type wireGuardGoManager struct {
 var (
 	ensureSessionDNSFn            = ensureSessionDNS
 	ensureSessionEndpointRoutesFn = ensureSessionEndpointRoutes
-	newDeviceBind                 = conn.NewDefaultBind
+	newDeviceBind                 = deviceBind
 )
 
 // tunnelSession holds state for an active in-process WireGuard tunnel.
@@ -209,7 +210,7 @@ func (m *wireGuardGoManager) createInProcessDeviceWithFactory(
 	tunDev = m.wrapTUN(tunDev, info)
 
 	logger := newWGLogger(m.logs)
-	dev := device.NewDevice(tunDev, newDeviceBind(), logger)
+	dev := device.NewDevice(tunDev, newDeviceBind(wgConfig), logger)
 
 	uapi, err := wgConfigToUAPI(wgConfig)
 	if err != nil {
@@ -228,6 +229,29 @@ func (m *wireGuardGoManager) createInProcessDeviceWithFactory(
 	}
 
 	return dev, tunDev, nil
+}
+
+// deviceBind is what the device sends through: a transport's session where it offers one, sockets
+// otherwise. Plain WireGuard on Linux keeps wireguard-go's own bind, the only one whose remembered
+// source address it drops on a route change; a device there is rebuilt for a switch anyway.
+func deviceBind(wgConfig string) conn.Bind {
+	if conn.StdNetSupportsStickySockets && !hasLoopbackEndpoint(wgConfig) {
+		return conn.NewDefaultBind()
+	}
+	return transport.NewDirectBind()
+}
+
+func hasLoopbackEndpoint(wgConfig string) bool {
+	for line := range strings.SplitSeq(wgConfig, "\n") {
+		key, value, ok := parseKeyValue(strings.TrimSpace(line))
+		if !ok || !strings.EqualFold(key, "Endpoint") {
+			continue
+		}
+		if addr, err := netip.ParseAddr(parseEndpointHost(value)); err == nil && addr.IsLoopback() {
+			return true
+		}
+	}
+	return false
 }
 
 // closeDevice safely shuts down a WireGuard device. Safe to call with nil.

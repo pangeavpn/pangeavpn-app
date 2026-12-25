@@ -409,6 +409,13 @@ Application traffic
   -> VPN node and internet egress
 ```
 
+Tectonic skips the loopback step: WireGuard hands packets to its session
+in-process ([`direct.go`](../daemon/internal/transport/direct.go)). The config
+still names a loopback port, and the listener behind it serves only when no
+device in the daemon has taken the session. On iOS the packets do go through the
+listener: a session keeps more for a device that falls behind than the tunnel
+extension has memory for.
+
 | Transport | Implementation | Release status |
 | --- | --- | --- |
 | VLESS + REALITY | [`daemon/internal/reality`](../daemon/internal/reality) using embedded sing-box/uTLS | Enabled when provisioned |
