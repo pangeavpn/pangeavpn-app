@@ -1891,8 +1891,9 @@ func keepDeviceOnFailure(ctx context.Context) bool {
 }
 
 // wireGuardHandshakePollInterval is how often waitForWireGuardHandshake
-// re-reads WireGuard status while waiting for the first handshake.
-const wireGuardHandshakePollInterval = 200 * time.Millisecond
+// re-reads WireGuard status while waiting for the first handshake. A read takes
+// microseconds in-process, and a connect waits for whatever this adds.
+const wireGuardHandshakePollInterval = 20 * time.Millisecond
 
 // waitForWireGuardHandshake blocks until WireGuard reports a handshake newer
 // than the context's minimum (0 for a fresh device), or the timeout elapses.

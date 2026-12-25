@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
@@ -2646,6 +2647,34 @@ func TestWaitForWireGuardHandshake_MinHandshakeRejectsStaleReuse(t *testing.T) {
 	if err := svc.waitForWireGuardHandshake(withMinHandshake(context.Background(), stale), profile); err != nil {
 		t.Fatalf("fresh handshake past the minimum rejected: %v", err)
 	}
+}
+
+// TestWaitForWireGuardHandshake_NoticesItAtOnce: whatever the poll adds, every
+// connect, switch and rebuild waits for it.
+func TestWaitForWireGuardHandshake_NoticesItAtOnce(t *testing.T) {
+	wgMgr := &fakeWGManager{noHandshake: true}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, wgMgr, &fakeKillSwitch{})
+	svc.handshakeTimeout = 10 * time.Second
+	profile := silentTunnelProfile().WireGuard
+	synctest.Test(t, func(t *testing.T) {
+		wgMgr.mu.Lock()
+		wgMgr.running = true
+		wgMgr.mu.Unlock()
+		const roundTrip = 210 * time.Millisecond
+		start := time.Now()
+		go func() {
+			time.Sleep(roundTrip)
+			wgMgr.mu.Lock()
+			wgMgr.noHandshake = false
+			wgMgr.mu.Unlock()
+		}()
+		if err := svc.waitForWireGuardHandshake(context.Background(), profile); err != nil {
+			t.Fatal(err)
+		}
+		if late := time.Since(start) - roundTrip; late > 25*time.Millisecond {
+			t.Fatalf("noticed %v after the handshake", late)
+		}
+	})
 }
 
 // transportMemoryProfile builds a profile with cloak + naive + reality all

@@ -69,7 +69,8 @@ func (s statusJSON) with(st, detail string) statusJSON {
 // WireGuard handshake before the cascade moves on.
 const handshakeTimeout = 10 * time.Second
 
-const handshakePollInterval = 200 * time.Millisecond
+// handshakePollInterval is how late a finished handshake can be noticed.
+const handshakePollInterval = 20 * time.Millisecond
 
 // startTunnel walks the cascade over a single TUN fd. The fd is established
 // once and reused: tearing it down between rungs would flash the VPN key icon.
