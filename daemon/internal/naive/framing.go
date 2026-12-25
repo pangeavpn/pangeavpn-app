@@ -1,6 +1,7 @@
 package naive
 
 import (
+	"bufio"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -25,18 +26,29 @@ func WriteFrame(w io.Writer, payload []byte) error {
 	return nil
 }
 
-// ReadFrame reads one [2-byte big-endian length][payload] frame.
-func ReadFrame(r io.Reader) ([]byte, error) {
-	var header [2]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
+// FrameReader reads [2-byte big-endian length][payload] frames. It takes what has already
+// arrived in one system call, where a frame read straight off the engine's socket costs two.
+type FrameReader struct {
+	r   *bufio.Reader
+	buf []byte
+}
+
+func NewFrameReader(r io.Reader) *FrameReader {
+	return &FrameReader{r: bufio.NewReaderSize(r, 64<<10), buf: make([]byte, maxSaneFramePayload)}
+}
+
+// Next returns the next frame's payload, valid until the call after it.
+func (f *FrameReader) Next() ([]byte, error) {
+	header := f.buf[:2]
+	if _, err := io.ReadFull(f.r, header); err != nil {
 		return nil, fmt.Errorf("naive: read frame header: %w", err)
 	}
-	length := binary.BigEndian.Uint16(header[:])
+	length := binary.BigEndian.Uint16(header)
 	if length > maxSaneFramePayload {
 		return nil, fmt.Errorf("naive: frame length %d exceeds sane max %d bytes; stream likely desynced", length, maxSaneFramePayload)
 	}
-	payload := make([]byte, length)
-	if _, err := io.ReadFull(r, payload); err != nil {
+	payload := f.buf[:length]
+	if _, err := io.ReadFull(f.r, payload); err != nil {
 		return nil, fmt.Errorf("naive: read frame payload: %w", err)
 	}
 	return payload, nil

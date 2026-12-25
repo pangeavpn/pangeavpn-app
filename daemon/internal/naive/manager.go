@@ -367,8 +367,9 @@ func (m *Manager) relayFromWG(udpConn *net.UDPConn, stream net.Conn, relayDone c
 func (m *Manager) relayToWG(udpConn *net.UDPConn, stream net.Conn, relayDone chan<- relayStat) {
 	stat := relayStat{dir: "bridge->wg"}
 	defer func() { relayDone <- stat }()
+	frames := NewFrameReader(stream)
 	for {
-		payload, err := ReadFrame(stream)
+		payload, err := frames.Next()
 		if err != nil {
 			stat.err = err
 			return
