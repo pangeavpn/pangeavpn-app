@@ -43,6 +43,7 @@ var (
 	ensureSessionDNSFn            = ensureSessionDNS
 	ensureSessionEndpointRoutesFn = ensureSessionEndpointRoutes
 	newDeviceBind                 = deviceBind
+	setTunnelPriorityFn           = platform.SetTunnelPriority
 )
 
 // tunnelSession holds state for an active in-process WireGuard tunnel.
@@ -351,12 +352,25 @@ func (m *wireGuardGoManager) storeSession(tunnelKey string, s *tunnelSession) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sessions[tunnelKey] = s
+	m.setPriorityLocked()
 }
 
 func (m *wireGuardGoManager) removeSession(tunnelKey string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.sessions, tunnelKey)
+	m.setPriorityLocked()
+}
+
+// setPriorityLocked raises the process's priority while any tunnel device is up. mu must be held.
+func (m *wireGuardGoManager) setPriorityLocked() {
+	up := false
+	for _, s := range m.sessions {
+		up = up || s != nil && s.device != nil
+	}
+	if err := setTunnelPriorityFn(up); err != nil {
+		m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("process priority not changed: %v", err))
+	}
 }
 
 // takeSession claims a session for teardown, dropping it from the map in the
@@ -367,6 +381,7 @@ func (m *wireGuardGoManager) takeSession(tunnelKey string) (*tunnelSession, bool
 	s, ok := m.sessions[tunnelKey]
 	if ok {
 		delete(m.sessions, tunnelKey)
+		m.setPriorityLocked()
 	}
 	return s, ok
 }
