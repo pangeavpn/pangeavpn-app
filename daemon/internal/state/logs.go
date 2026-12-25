@@ -11,7 +11,9 @@ type LogStore struct {
 	mu sync.RWMutex
 	// writeMu serialises Add end-to-end (append + sink write) so concurrent
 	// callers can't interleave and write the file out of append order.
-	writeMu    sync.Mutex
+	writeMu sync.Mutex
+	// entries may run an eighth past maxEntries before it is trimmed back;
+	// readers get the last maxEntries of it.
 	entries    []LogEntry
 	maxEntries int
 	sink       *fileSink
@@ -60,7 +62,7 @@ func NewLogStore(maxEntries int) *LogStore {
 	}
 
 	return &LogStore{
-		entries:    make([]LogEntry, 0, maxEntries),
+		entries:    make([]LogEntry, 0, maxEntries+maxEntries/8+1),
 		maxEntries: maxEntries,
 	}
 }
@@ -80,10 +82,11 @@ func (s *LogStore) Add(level LogLevel, source LogSource, msg string) {
 
 	s.mu.Lock()
 	s.entries = append(s.entries, entry)
-	if len(s.entries) > s.maxEntries {
-		delta := len(s.entries) - s.maxEntries
-		copy(s.entries, s.entries[delta:])
-		s.entries = s.entries[:s.maxEntries]
+	// A trim moves the whole buffer, so a full one is not trimmed on every line.
+	if len(s.entries) > s.maxEntries+s.maxEntries/8 {
+		kept := copy(s.entries, s.entries[len(s.entries)-s.maxEntries:])
+		clear(s.entries[kept:])
+		s.entries = s.entries[:kept]
 	}
 	sink := s.sink
 	s.mu.Unlock()
@@ -99,12 +102,14 @@ func (s *LogStore) Since(since int64) []LogEntry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	entries := s.entries[max(0, len(s.entries)-s.maxEntries):]
 	if since <= 0 {
-		return append([]LogEntry(nil), s.entries...)
+		return append([]LogEntry(nil), entries...)
 	}
 
-	out := make([]LogEntry, 0, len(s.entries))
-	for _, item := range s.entries {
+	// Not sized for the store: a poll mostly finds nothing new.
+	out := []LogEntry{}
+	for _, item := range entries {
 		if item.TS >= since {
 			out = append(out, item)
 		}
