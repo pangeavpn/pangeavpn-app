@@ -363,6 +363,13 @@ class PangeaVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val blocked = TunnelBridge.holding.value && state != ConnState.CONNECTED
+        // The notification shows on the lock screen too; Android 12 and later
+        // ask for an unlock before running an action marked this way.
+        val disconnect = NotificationCompat.Action.Builder(
+            0,
+            getString(R.string.notification_disconnect),
+            disconnectIntent,
+        ).setAuthenticationRequired(true).build()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(if (blocked) getString(R.string.vpn_blocking) else null)
@@ -370,7 +377,7 @@ class PangeaVpnService : VpnService() {
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, getString(R.string.notification_disconnect), disconnectIntent)
+            .addAction(disconnect)
             .build()
     }
 

@@ -43,8 +43,17 @@ class PangeaTileService : TileService() {
     override fun onClick() {
         super.onClick()
         when (TunnelBridge.status.value.state) {
-            ConnState.CONNECTED, ConnState.CONNECTING -> PangeaVpnService.disconnect(this)
+            ConnState.CONNECTED, ConnState.CONNECTING -> disconnect()
             else -> connect()
+        }
+    }
+
+    /** Tiles answer on the lock screen, where turning protection off must not. */
+    private fun disconnect() {
+        if (isLocked) {
+            unlockAndRun { PangeaVpnService.disconnect(this) }
+        } else {
+            PangeaVpnService.disconnect(this)
         }
     }
 
