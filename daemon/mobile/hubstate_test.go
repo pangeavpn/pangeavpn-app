@@ -2,6 +2,8 @@ package mobile
 
 import (
 	"context"
+	"fmt"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -154,5 +156,27 @@ func TestOpenHubReplyRejectsWhatIsNotASealedReply(t *testing.T) {
 				t.Fatalf("err = %v, want one mentioning %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestHubErrorsNeverQuoteTheUnsealedPath(t *testing.T) {
+	_, keys := newTestHub(t)
+	sealed, err := sealRequestWith(keys, "GET", "/api/client/regions", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forged := range []string{"SUBSCRIPTION_EXPIRED", "DEVICE_NOT_REGISTERED", "no stored session", "device limit"} {
+		_, err := openHubReply(sealed, []byte(forged), 401)
+		if err == nil || err.Error() != "secure channel error (401)" {
+			t.Fatalf("body %q gave %v", forged, err)
+		}
+		sent := &url.Error{Op: "Post", URL: "https://hub", Err: fmt.Errorf("malformed HTTP status code %q", forged)}
+		if got := hubTransportError(sent).Error(); got != "hub request failed: connection error" {
+			t.Fatalf("status line %q gave %q", forged, got)
+		}
+	}
+	timedOut := &url.Error{Op: "Post", URL: "https://hub", Err: context.DeadlineExceeded}
+	if got := hubTransportError(timedOut).Error(); got != "hub request failed: context deadline exceeded" {
+		t.Fatalf("a timeout gave %q", got)
 	}
 }

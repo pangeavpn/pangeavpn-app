@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
 type dohProvider struct {
@@ -159,9 +161,21 @@ func sendOnRoute(route *hubPath, sealed sealedRequest, timeout time.Duration) (i
 	defer cancel()
 	respBytes, status, err := route.postEnvelope(ctx, sealed.route, sealed.envelope)
 	if err != nil {
-		return innerResponse{}, fmt.Errorf("hub request failed: %w", err)
+		logUnsealed("hub request failed", []byte(err.Error()))
+		return innerResponse{}, hubTransportError(err)
+	}
+	if status < 200 || status >= 300 {
+		logUnsealed(fmt.Sprintf("hub path answered %d", status), respBytes)
 	}
 	return openHubReply(sealed, respBytes, status)
+}
+
+// logUnsealed keeps what the path said for diagnosis, out of the error text.
+func logUnsealed(what string, text []byte) {
+	mu.Lock()
+	logs := wgLogs
+	mu.Unlock()
+	logAdd(logs, state.LogWarn, what+": "+clipForError(text))
 }
 
 // hubRequest is hubRequestAs for the session signed in right now.

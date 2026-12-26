@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 )
 
@@ -120,11 +121,23 @@ func raceStaggered(count int, stagger time.Duration, attempt func(ctx context.Co
 	return "", false
 }
 
+// hubTransportError says only how a request failed. net/http quotes what the
+// far end sent, such as a malformed status line, so its text is not passed on.
+func hubTransportError(err error) error {
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return fmt.Errorf("hub request failed: %w", context.DeadlineExceeded)
+	}
+	return errors.New("hub request failed: connection error")
+}
+
 // openHubReply turns one transport answer into the hub's inner response,
-// refusing error pages and anything not sealed for this request.
+// refusing error pages and anything not sealed for this request. Its errors
+// never quote the body: hosts match words in them to decide the account's
+// state, and anyone on the path can write an unsealed body.
 func openHubReply(sealed sealedRequest, body []byte, status int) (innerResponse, error) {
 	if status < 200 || status >= 300 {
-		return innerResponse{}, fmt.Errorf("secure channel error (%d): %s", status, clipForError(body))
+		return innerResponse{}, fmt.Errorf("secure channel error (%d)", status)
 	}
 	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '<' {
 		return innerResponse{}, errors.New("secure channel answered with an HTML page, not the hub")
