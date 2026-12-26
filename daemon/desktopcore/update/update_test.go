@@ -46,6 +46,18 @@ func TestToLatestRelease(t *testing.T) {
 			"releaseNotes": 5.0, "publishedAt": false, "prerelease": "true",
 		}, &LatestRelease{Version: "1.2.0", TagName: "1.2.0", ReleaseURL: FallbackReleaseURL}},
 	}
+	// Pages on an allowed host that are not this version's own release page.
+	for _, url := range []string{
+		"https://github.com/someone/else/releases/download/v1.2.0/PangeaVPN-Setup.exe",
+		"https://github.com/pangeavpn/pangeavpn-app/releases/tag/v1.2.0/../../../../../someone/else",
+		"https://github.com/pangeavpn/pangeavpn-app/releases/tag/v1.1.0",
+		"https://github.com/pangeavpn/pangeavpn-app/releases/download/v1.2.0/x.exe",
+	} {
+		got := ToLatestRelease(map[string]any{"version": "1.2.0", "releaseUrl": url})
+		if got == nil || got.ReleaseURL != FallbackReleaseURL {
+			t.Errorf("%s: got %+v", url, got)
+		}
+	}
 	for _, c := range cases {
 		if got := ToLatestRelease(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)

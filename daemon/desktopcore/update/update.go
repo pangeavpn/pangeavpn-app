@@ -210,7 +210,7 @@ func ToLatestRelease(data any) *LatestRelease {
 		return nil
 	}
 	releaseURL := FallbackReleaseURL
-	if u, ok := isNonEmptyString(field(data, "releaseUrl")); ok && isSafeReleaseURL(u) {
+	if u, ok := isNonEmptyString(field(data, "releaseUrl")); ok && app.IsReleasePageFor(u, version) {
 		releaseURL = u
 	}
 	tagName := version

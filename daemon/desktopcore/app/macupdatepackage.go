@@ -9,7 +9,10 @@ import (
 // Port of src/main/macUpdatePackage.ts: where a release's macOS installer
 // lives and how to check a download against the release's SHA256SUMS.txt.
 
-const releaseDownloadBase = "https://github.com/pangeavpn/pangeavpn-app/releases/download"
+const (
+	releaseDownloadBase = "https://github.com/pangeavpn/pangeavpn-app/releases/download"
+	releaseTagBase      = "https://github.com/pangeavpn/pangeavpn-app/releases/tag"
+)
 
 // The version comes from the hub reply and ends up in a URL, so only plain
 // semver gets through.
@@ -25,6 +28,14 @@ type MacPackageAsset struct {
 	Name         string `json:"name"`
 	URL          string `json:"url"`
 	ChecksumsURL string `json:"checksumsUrl"`
+}
+
+// IsReleasePageFor reports whether url is exactly the release page of version.
+// The hub names the page the download button opens; anything else on github.com
+// could be somebody else's release, or a direct download of their installer.
+func IsReleasePageFor(url, version string) bool {
+	plain := strings.TrimPrefix(clientkit.JSTrim(version), "v")
+	return safeVersion.Test(plain) && url == releaseTagBase+"/v"+plain
 }
 
 // MacPackageAssetFor is the signed pkg for this Mac's architecture, as CI
