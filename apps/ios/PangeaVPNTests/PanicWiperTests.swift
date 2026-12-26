@@ -32,6 +32,21 @@ final class PanicWiperTests: XCTestCase {
         XCTAssertNil(fixture.standard.defaults.object(forKey: InstallMarker.key))
     }
 
+    func testAWipeCutShortStaysPendingWithoutTheInstallMarker() throws {
+        let fixture = try WipeFixture()
+        defer { fixture.cleanUp() }
+        fixture.standard.defaults.set(true, forKey: InstallMarker.key)
+        let wiper = fixture.wiper()
+        wiper.begin()
+        XCTAssertTrue(wiper.pending)
+        XCTAssertNil(fixture.standard.defaults.object(forKey: InstallMarker.key))
+        wiper.run()
+        XCTAssertTrue(wiper.pending)
+        wiper.finish()
+        XCTAssertFalse(wiper.pending)
+        XCTAssertTrue(fixture.standard.defaults.bool(forKey: InstallMarker.key))
+    }
+
     func testDeletesContainerFilesButKeepsPreferences() throws {
         let fixture = try WipeFixture()
         defer { fixture.cleanUp() }

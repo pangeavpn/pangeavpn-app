@@ -13,6 +13,9 @@ struct PanicWiper {
     let container: URL
     let removeKeychain: () -> Bool
 
+    // In markerDefaults from the start of a wipe until it finishes, so one cut short is resumed at launch.
+    static let pendingKey = "wipePending"
+
     private static let log = Logger(subsystem: "org.pangeavpn", category: "wipe")
 
     static func live() -> PanicWiper {
@@ -25,14 +28,31 @@ struct PanicWiper {
             removeKeychain: KeychainSecretStore.removeAll)
     }
 
+    var pending: Bool { markerDefaults.bool(forKey: Self.pendingKey) }
+
+    // Without the install marker the next launch erases the Keychain before Go reads it.
+    func begin() {
+        markerDefaults.set(true, forKey: Self.pendingKey)
+        markerDefaults.removeObject(forKey: InstallMarker.key)
+    }
+
+    func finish() {
+        markerDefaults.removeObject(forKey: Self.pendingKey)
+    }
+
     // The install marker returns only once the Keychain is empty, so a failed wipe is retried at launch.
-    func run() {
+    @discardableResult
+    func run() -> Bool {
+        let resume = pending
         let keychainCleared = removeKeychain()
+        removeFiles()
         for domain in domains {
             domain.defaults.removePersistentDomain(forName: domain.name)
         }
+        // Removing the preferences took the flag with them.
+        if resume { markerDefaults.set(true, forKey: Self.pendingKey) }
         if keychainCleared { markerDefaults.set(true, forKey: InstallMarker.key) }
-        removeFiles()
+        return keychainCleared
     }
 
     // Preferences go through UserDefaults above; deleting their plist under cfprefsd would not stick.

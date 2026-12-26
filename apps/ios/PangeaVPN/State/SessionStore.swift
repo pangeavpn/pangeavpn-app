@@ -285,14 +285,21 @@ final class SessionStore {
         clearSession()
     }
 
+    // A wipe an earlier launch did not finish.
+    var wipePending: Bool { wiper.pending }
+
     // Panic: local only, because speed and leaving nothing behind matter more than freeing the slot.
+    // What is stored goes before anything that waits, as the app can be closed at any of those.
     func wipe() async {
+        wiper.begin()
+        wiper.run()
         await tunnel.disconnect()
         await tunnel.removeConfiguration()
         let core = self.core
         let outcome = await BoundedCall.run(timeout: timeouts.coreWipe) { try core.wipe() }
         report("core wipe", outcome)
-        wiper.run()
+        // Again, for what the tunnel or the core wrote while stopping.
+        if wiper.run() { wiper.finish() }
         clearSession()
     }
 

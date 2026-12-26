@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(SessionStore.self) private var session
@@ -108,7 +109,7 @@ struct RootView: View {
     // A cold launch from the quick action wipes before restoring, so no signed-in screen shows first.
     private func launch() async {
         RootScenePolicy.record(foreground: true, in: AppGroup.defaults)
-        if PanicTrigger.shared.requested { await panicWipe() }
+        if PanicTrigger.shared.requested || session.wipePending { await panicWipe() }
         await session.restore()
         hasRestored = true
         purchases.start()
@@ -176,6 +177,9 @@ struct RootView: View {
     }
 
     private func erase() async {
+        // Time to finish if the app is left during the wipe.
+        let grace = BackgroundGrace(name: "wipe")
+        defer { grace.end() }
         purchases.reset()
         await session.wipe()
         settings.resetToDefaults()
@@ -189,6 +193,23 @@ struct RootView: View {
         // The wipe cleared the app group, foreground flag included.
         RootScenePolicy.record(foreground: RootScenePolicy.isForeground(scenePhase), in: AppGroup.defaults)
         toasts.show(String(localized: "root_data_erased", defaultValue: "PangeaVPN data erased."), style: .success)
+    }
+}
+
+@MainActor
+private final class BackgroundGrace {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
