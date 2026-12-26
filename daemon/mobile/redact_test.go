@@ -424,7 +424,6 @@ func TestRedactLeavesRunsThatAreNotAccountNumbers(t *testing.T) {
 	for _, line := range []string{
 		"n " + redactAccountNormalized + "Q",
 		"x" + redactAccountNormalized,
-		"md5 d41d8cd98f00b204e9800998ecf8427e ok",
 		"five groups K7M2 Q9X4 C8V1 B6N3 R5T0.",
 		"this does work with wifi only",
 		"This Does Work With Wifi Only, then that fails over mobile data",
@@ -447,5 +446,22 @@ func TestRedactSurvivesLongRunsQuickly(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("took %v, want well under 10s", elapsed)
+	}
+}
+
+func TestRedactLaterShapes(t *testing.T) {
+	for _, c := range []struct{ line, want string }{
+		{"ether 3c:22:fb:0a:9b:01", "ether [redacted:mac]"},
+		{"dial [::ffff:203.0.113.7]:443", "dial [[redacted:ipv4]]:443"},
+		{"remote:2001:db8::7 closed", "remote: [redacted:ipv6] closed"},
+		{"panic in std::fmt at 10:22:31", "panic in std::fmt at 10:22:31"},
+		{"uid AAECAwQFBgcICQoLDA0ODw== refused", "uid [redacted:key] refused"},
+		{"bad 0123456789abcdef0123456789abcdef", "bad [redacted:token]"},
+		{"ss password=hunter2hunter2 failed", "ss password=[redacted:secret] failed"},
+		{"GET /x?k=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789%2BabcD%3D HTTP", "GET /x?k=[redacted:key] HTTP"},
+	} {
+		if got := redactDiagnostics(c.line, ""); got != c.want {
+			t.Errorf("redact(%q) = %q, want %q", c.line, got, c.want)
+		}
 	}
 }

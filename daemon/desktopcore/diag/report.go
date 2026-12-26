@@ -121,8 +121,17 @@ func tailText(text string, maxBytes int) string {
 	if size <= maxBytes {
 		return text
 	}
-	kept := clientkit.JSDecodeUTF8([]byte(text)[size-maxBytes:])
+	kept := dropPartialLine(clientkit.JSDecodeUTF8([]byte(text)[size-maxBytes:]))
 	return fmt.Sprintf("[...truncated, showing last %d bytes of %d]\n%s", len(kept), size, kept)
+}
+
+// dropPartialLine drops what a cut left of the first line: half a secret is no
+// longer a shape the redactor knows.
+func dropPartialLine(tail string) string {
+	if i := strings.IndexByte(tail, '\n'); i >= 0 && i+1 < len(tail) {
+		return tail[i+1:]
+	}
+	return tail
 }
 
 func newSection(name, text string) Section {
@@ -307,7 +316,8 @@ func readTail(filePath string, maxBytes int64) (string, error) {
 	}
 	text := clientkit.JSDecodeUTF8(buffer)
 	if size > length {
-		return fmt.Sprintf("[...truncated, showing last %d bytes of %d]\n%s", length, size, text), nil
+		text = dropPartialLine(text)
+		return fmt.Sprintf("[...truncated, showing last %d bytes of %d]\n%s", len(text), size, text), nil
 	}
 	return text, nil
 }

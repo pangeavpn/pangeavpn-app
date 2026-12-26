@@ -17,7 +17,25 @@ var (
 	redactIPv4        = clientkit.MustCompileJS(`(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])`, "g")
 	redactIPv6Full    = clientkit.MustCompileJS(`(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Za-z:])`, "g")
 	redactIPv6Compact = clientkit.MustCompileJS(`(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4})?(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4})?(?::[0-9A-Fa-f]{1,4}){0,6}(?![0-9A-Za-z:])`, "g")
+	// An IPv4-mapped address, whole: the IPv6 rules would stop at its first dot.
+	redactIPv4Mapped = clientkit.MustCompileJS(`(?<![0-9A-Za-z])::ffff:(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])`, "gi")
+	// netstat's shortened networks, "203.0.113/24".
+	redactIPv4Prefix = clientkit.MustCompileJS(`(?<![\d./])\d{1,3}(?:\.\d{1,3}){1,2}(?=\/\d)`, "g")
 )
+
+// isKeptPrefix is IsKeptIPv4 for a network written without its trailing octets.
+func isKeptPrefix(value string) bool {
+	return IsKeptIPv4(value + strings.Repeat(".0", max(3-strings.Count(value, "."), 0)))
+}
+
+// mappedIPv4 leaves a private mapped address as its plain IPv4 form, which the
+// IPv6 rules do not cut in half.
+func mappedIPv4(value string) string {
+	if plain := value[strings.LastIndexByte(value, ':')+1:]; IsKeptIPv4(plain) {
+		return plain
+	}
+	return "[redacted:ipv4]"
+}
 
 func octets(value string) []float64 {
 	split := strings.Split(value, ".")
@@ -187,9 +205,14 @@ var redactRules = []redactRule{
 	},
 	{pattern: clientkit.MustCompileJS(`\b((?:Private|Preshared|Public)Key\s*=\s*)\S+`, "g"), text: "$1[redacted:key]"},
 	{pattern: clientkit.MustCompileJS(`\b[0-9a-f]{64}\b`, "gi"), text: "[redacted:token]"},
+	// Transport passwords: 32 hex digits, or whatever follows password= or uid=.
+	{pattern: clientkit.MustCompileJS(`\b[0-9a-f]{32}\b`, "gi"), text: "[redacted:token]"},
+	{pattern: clientkit.MustCompileJS(`\b((?:password|passwd|secret|uid)=)[^\s"'&,\[]{8,}`, "gi"), text: "$1[redacted:secret]"},
+	// A key written into a URL, its padding (and + or /) percent-encoded.
+	{pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9+/])(?:[A-Za-z0-9+/]|%2[BF]){22,}(?:%3D){1,2}`, "gi"), text: "[redacted:key]"},
 	{pattern: clientkit.MustCompileJS(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`, "gi"), text: "[redacted:uuid]"},
 	{
-		pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])`, "g"),
+		pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{22,}={0,2}(?![A-Za-z0-9+/=])`, "g"),
 		fn: func(match string) string {
 			if isLikelyKey(match) {
 				return "[redacted:key]"
@@ -210,9 +233,14 @@ var redactRules = []redactRule{
 	{pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9-])[0-9A-Z]{4}(?:-[0-9A-Z]{4}){5}(?![A-Za-z0-9-])`, "g"), text: "[redacted:accountNumber]"},
 	{pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9])[0-9A-HJKMNP-TV-Z]{24}(?![A-Za-z0-9])`, "g"), text: "[redacted:accountNumber]"},
 	{pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9])\d{16}(?![A-Za-z0-9])`, "g"), text: "[redacted:accountNumber]"},
+	{pattern: clientkit.MustCompileJS(`(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{1,2}[:-]){5}[0-9A-Fa-f]{1,2}(?![0-9A-Fa-f:-])`, "g"), text: "[redacted:mac]"},
+	{pattern: redactIPv4Mapped, fn: mappedIPv4},
+	// A label glued to an address ("remote:2001:db8::7") hides it from the rules below.
+	{pattern: clientkit.MustCompileJS(`(?<![A-Za-z0-9_])([A-Za-z_]*[G-Zg-z_][A-Za-z_]*):(?=[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{0,4}:)`, "g"), text: "$1: "},
 	{pattern: redactIPv6Full, fn: keepIf(IsKeptIPv6, "[redacted:ipv6]")},
 	{pattern: redactIPv6Compact, fn: keepIf(IsKeptIPv6, "[redacted:ipv6]")},
 	{pattern: redactIPv4, fn: keepIf(IsKeptIPv4, "[redacted:ipv4]")},
+	{pattern: redactIPv4Prefix, fn: keepIf(isKeptPrefix, "[redacted:ipv4]")},
 }
 
 // currentHome is os.homedir(): the profile directory from the environment,

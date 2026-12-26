@@ -213,6 +213,15 @@ func keepIPv4(match string) string {
 	return "[redacted:ipv4]"
 }
 
+// mappedIPv4 leaves a private mapped address as its plain IPv4 form, which the
+// IPv6 rules do not cut in half.
+func mappedIPv4(match string) string {
+	if plain := match[strings.LastIndexByte(match, ':')+1:]; isKeptIPv4(plain) {
+		return plain
+	}
+	return "[redacted:ipv4]"
+}
+
 func keepIPv6(match string) string {
 	if isKeptIPv6(match) {
 		return match
@@ -240,13 +249,23 @@ var redactRules = []redactRule{
 	templateRule(`\b((?:Private|Preshared|Public)Key`+space+`*=`+space+`*)`+nonSpace+`+`, "${1}[redacted:key]"),
 	boundedBothSides(`pgt1_[A-Za-z0-9_-]{43}`, isAppTokenRune, constant("[redacted:appToken]")),
 	templateRule(`(?i)\b[0-9a-f]{64}\b`, "[redacted:token]"),
+	// Transport passwords: 32 hex digits, or whatever follows password= or uid=.
+	templateRule(`(?i)\b[0-9a-f]{32}\b`, "[redacted:token]"),
+	templateRule(`(?i)\b((?:password|passwd|secret|uid)=)[^`+jsSpace+`"'&,\[]{8,}`, "${1}[redacted:secret]"),
+	// A key written into a URL, its padding (and + or /) percent-encoded.
+	templateRule(`(?i)(?:[A-Za-z0-9+/]|%2[BF]){22,}(?:%3D){1,2}`, "[redacted:key]"),
 	templateRule(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`, "[redacted:uuid]"),
-	boundedBothSides(`[A-Za-z0-9+/]{24,}={0,2}`, isBase64Rune, keepUnlessKey),
+	boundedBothSides(`[A-Za-z0-9+/]{22,}={0,2}`, isBase64Rune, keepUnlessKey),
 	boundedRule{re: accountGroups, blocked: isASCIIAlnum, follows: anyRune, repl: redactAccountRun}.apply,
 	// Desktop's own two rules, so a run spared as prose is never one desktop redacts.
 	boundedBothSides(`[0-9A-Z]{4}(?:-[0-9A-Z]{4}){5}`, isAlnumOrDash, constant(redactedAccount)),
 	boundedBothSides(`[0-9A-HJKMNP-TV-Z]{24}`, isASCIIAlnum, constant(redactedAccount)),
 	boundedBothSides(`[0-9]{16}`, isASCIIAlnum, constant(redactedAccount)),
+	boundedBothSides(`(?:[0-9A-Fa-f]{1,2}[:-]){5}[0-9A-Fa-f]{1,2}`, isHexSepRune, constant("[redacted:mac]")),
+	// An IPv4-mapped address, whole: the IPv6 rules would stop at its first dot.
+	bounded(`(?i)::ffff:[0-9]{1,3}(?:\.[0-9]{1,3}){3}`, isASCIIAlnum, func(r rune) bool { return !isDigitOrDot(r) }, mappedIPv4),
+	// A label glued to an address ("remote:2001:db8::7") hides it from the rules below.
+	templateRule(`\b([A-Za-z_]*[G-Zg-z_][A-Za-z_]*):([0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{0,4}:)`, "${1}: ${2}"),
 	boundedBothSides(`(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}`, isAlnumOrColon, keepIPv6),
 	boundedBothSides(`(?:[0-9A-Fa-f]{1,4})?(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4})?(?::[0-9A-Fa-f]{1,4}){0,6}`, isAlnumOrColon, keepIPv6),
 	boundedBothSides(`([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})`, isDigitOrDot, keepIPv4),
@@ -414,6 +433,9 @@ func isAlnumOrDash(r rune) bool { return isASCIIAlnum(r) || r == '-' }
 func anyRune(rune) bool         { return true }
 func isAlnumOrColon(r rune) bool {
 	return isASCIIAlnum(r) || r == ':'
+}
+func isHexSepRune(r rune) bool {
+	return r == ':' || r == '-' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
 }
 func isDigitOrDot(r rune) bool  { return (r >= '0' && r <= '9') || r == '.' }
 func isRootBlocked(r rune) bool { return isASCIIAlnum(r) || r == '_' || r == '.' || r == '-' }
