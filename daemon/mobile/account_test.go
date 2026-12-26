@@ -355,6 +355,9 @@ func fillEveryStoredKey(t *testing.T, s *memoryStore, h *fakeHub) {
 	wipe := currentWipeEpoch()
 	rememberHubIP(wipe, "203.0.113.7")
 	applyDeadDrop(wipe, deadDropPayload{Seq: 7, HubIPs: []string{"203.0.113.8"}, FrontedEndpoints: []string{"drop.example"}})
+	applyDeadDrop(wipe, deadDropPayload{Seq: 1, Reserve: true})
+	// What a browser sign-in stores.
+	setStoredSince(wipe, keyNamesWrap, "wrap")
 	previous := deadDropURLs
 	deadDropURLs = nil
 	t.Cleanup(func() { deadDropURLs = previous })
