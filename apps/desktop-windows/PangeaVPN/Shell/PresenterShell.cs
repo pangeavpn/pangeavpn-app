@@ -801,10 +801,42 @@ internal sealed partial class PresenterShell : IDisposable
                 if (r.Data.TryGetProperty("text", out var text))
                 {
                     var package = new DataPackage();
-                    package.SetText(text.GetString() ?? "");
-                    Clipboard.SetContent(package);
+                    var value = text.GetString() ?? "";
+                    package.SetText(value);
+                    if (r.Data.TryGetProperty("secret", out var secret) && secret.GetBoolean())
+                    {
+                        CopySecret(package, value);
+                    }
+                    else
+                    {
+                        Clipboard.SetContent(package);
+                    }
                 }
                 break;
+        }
+    }
+
+    // A credential stays out of clipboard history and the cloud clipboard, and
+    // is cleared after two minutes unless something else has been copied.
+    private static async void CopySecret(DataPackage package, string value)
+    {
+        Clipboard.SetContentWithOptions(package, new ClipboardContentOptions
+        {
+            IsAllowedInHistory = false,
+            IsRoamable = false,
+        });
+        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(120));
+        try
+        {
+            var now = Clipboard.GetContent();
+            if (now.Contains(StandardDataFormats.Text) && await now.GetTextAsync() == value)
+            {
+                Clipboard.Clear();
+            }
+        }
+        catch (Exception)
+        {
+            // Another process holds the clipboard; the number stays.
         }
     }
 

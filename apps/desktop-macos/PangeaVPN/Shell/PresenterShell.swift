@@ -126,11 +126,29 @@ final class PresenterShell {
         case "clipboard":
             if let text = JSON.string(r.data["text"]) {
                 let pb = NSPasteboard.general
-                pb.clearContents()
-                pb.setString(text, forType: .string)
+                if (r.data["secret"] as? Bool) == true {
+                    copySecret(text, to: pb)
+                } else {
+                    pb.clearContents()
+                    pb.setString(text, forType: .string)
+                }
             }
         default:
             ShellLog.write("ui: unhandled request \(r.kind)")
+        }
+    }
+
+    // A credential stays on this Mac, is marked for clipboard managers to skip,
+    // and is cleared after two minutes unless something else has been copied.
+    private func copySecret(_ text: String, to pb: NSPasteboard) {
+        pb.prepareForNewContents(with: .currentHostOnly)
+        pb.setString(text, forType: .string)
+        pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        let written = pb.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+            if pb.changeCount == written {
+                pb.clearContents()
+            }
         }
     }
 

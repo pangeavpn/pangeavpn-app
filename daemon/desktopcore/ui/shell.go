@@ -95,6 +95,12 @@ func (p *Presenter) writeClipboard(text string) {
 	p.request(ReqClipboard, nil, map[string]any{"text": text})
 }
 
+// writeSecretClipboard is writeClipboard for a credential: the shell keeps it
+// out of clipboard history and cross-device sync, and clears it after a while.
+func (p *Presenter) writeSecretClipboard(text string) {
+	p.request(ReqClipboard, nil, map[string]any{"text": text, "secret": true})
+}
+
 // cssEnd is when a CSS transition or animation of ms started now ends, as
 // its transitionend/animationend reaches script: Chrome starts it on the
 // next frame and dispatches the end event on a frame, about two 60 Hz

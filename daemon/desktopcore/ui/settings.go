@@ -173,7 +173,7 @@ func (p *Presenter) moduleA() {
 			}
 			// The clipboard write is treated as success; the TS catch
 			// (showToast(reportError("copyAccountNumber", error))) is unreachable.
-			p.copyTextToClipboard(p.revealedAccountNumber)
+			p.writeSecretClipboard(p.revealedAccountNumber)
 			p.accountNumberCopyBtn.AddClass("copied")
 			p.setTimeout(func() { p.accountNumberCopyBtn.RemoveClass("copied") }, 2000)
 		})

@@ -69,8 +69,23 @@ type Shell struct {
 	acc  accBinder
 	live liveRegions
 
+	// clipboardGen counts the copies made, so a timed clear knows whether its
+	// own is still the latest.
+	clipboardGen int
+
 	// onKey is the host's window.key hook (set by the host).
 	onKey func(key string, ctrl, shift, alt, meta bool)
+}
+
+// clearClipboardLater empties the clipboard two minutes on, if copy gen is
+// still what this app last put there and no other app has taken it.
+func (s *Shell) clearClipboardLater(gen int) {
+	glib.TimeoutAdd(120_000, func() bool {
+		if clipboard := s.win.Clipboard(); s.clipboardGen == gen && clipboard.IsLocal() {
+			clipboard.SetText("")
+		}
+		return false
+	})
 }
 
 // newShell builds the window's content. The session is started by the
@@ -304,6 +319,10 @@ func (s *Shell) request(r dom.Request) {
 	case "clipboard":
 		if text, ok := r.Data["text"].(string); ok {
 			s.win.Clipboard().SetText(text)
+			s.clipboardGen++
+			if secret, _ := r.Data["secret"].(bool); secret {
+				s.clearClipboardLater(s.clipboardGen)
+			}
 		}
 	case "scrollTop":
 		// The main and sign-in screens do not scroll; the flow view's
