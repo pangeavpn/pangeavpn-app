@@ -1,5 +1,6 @@
 import Foundation
 import os
+import UserNotifications
 
 struct DefaultsDomain {
     let defaults: UserDefaults
@@ -12,6 +13,7 @@ struct PanicWiper {
     let markerDefaults: UserDefaults
     let container: URL
     let removeKeychain: () -> Bool
+    var clearNotifications: () -> Void = {}
 
     // In markerDefaults from the start of a wipe until it finishes, so one cut short is resumed at launch.
     static let pendingKey = "wipePending"
@@ -25,7 +27,12 @@ struct PanicWiper {
             domains: [group] + (standard.map { [$0] } ?? []),
             markerDefaults: .standard,
             container: AppGroup.containerURL,
-            removeKeychain: KeychainSecretStore.removeAll)
+            removeKeychain: KeychainSecretStore.removeAll,
+            clearNotifications: {
+                let center = UNUserNotificationCenter.current()
+                center.removeAllDeliveredNotifications()
+                center.removeAllPendingNotificationRequests()
+            })
     }
 
     var pending: Bool { markerDefaults.bool(forKey: Self.pendingKey) }

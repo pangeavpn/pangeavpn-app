@@ -155,7 +155,11 @@ struct RootView: View {
         guard hasRestored, !erasing else { return }
         // A device slot an earlier sign-out left on the hub is retried on every return to the app.
         Task { await session.retryPendingDeregistration() }
-        guard session.session != nil else { return }
+        guard session.session != nil else {
+            // The tunnel may have posted an alert after the sign-out or wipe cleared them.
+            session.clearNotifications()
+            return
+        }
         if settings.loaded { await connection.applyProfile() }
         let now = Date()
         guard RootScenePolicy.subscriptionDue(lastCheck: lastSubscriptionCheck, now: now, entitled: session.entitled)

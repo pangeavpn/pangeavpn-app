@@ -130,6 +130,20 @@ final class SessionSignOutTests: XCTestCase {
         assertCleared(store)
     }
 
+    func testWipeAndSignOutClearNotifications() async throws {
+        let fixture = try WipeFixture()
+        defer { fixture.cleanUp() }
+        var clears = 0
+        var wiper = fixture.wiper()
+        wiper.clearNotifications = { clears += 1 }
+        let core = FakeCore()
+        let store = await signedInStore(core, tunnel: trackedTunnel(core), wiper: wiper)
+        await store.signOut()
+        XCTAssertEqual(clears, 1)
+        await store.wipe()
+        XCTAssertEqual(clears, 2)
+    }
+
     func testAFinishedWipeIsNotResumed() async throws {
         let fixture = try WipeFixture()
         defer { fixture.cleanUp() }

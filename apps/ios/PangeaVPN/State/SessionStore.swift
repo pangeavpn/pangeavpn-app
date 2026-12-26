@@ -247,6 +247,7 @@ final class SessionStore {
         let abandoned = pendingFromBrowser ? pendingToken : nil
         await tunnel.disconnect()
         await tunnel.removeConfiguration()
+        clearNotifications()
         // Cancelling on the device-limit screen has no registered slot to free.
         if holdsSlot {
             await NetworkPath.waitUntilUsable(within: timeouts.networkSettle)
@@ -282,11 +283,17 @@ final class SessionStore {
     private func endDeletedSession() async {
         await tunnel.disconnect()
         await tunnel.removeConfiguration()
+        clearNotifications()
         clearSession()
     }
 
     // A wipe an earlier launch did not finish.
     var wipePending: Bool { wiper.pending }
+
+    // Connection alerts name the VPN and when it was used, so none outlives the session.
+    func clearNotifications() {
+        wiper.clearNotifications()
+    }
 
     // Panic: local only, because speed and leaving nothing behind matter more than freeing the slot.
     // What is stored goes before anything that waits, as the app can be closed at any of those.
@@ -300,6 +307,7 @@ final class SessionStore {
         report("core wipe", outcome)
         // Again, for what the tunnel or the core wrote while stopping.
         if wiper.run() { wiper.finish() }
+        wiper.clearNotifications()
         clearSession()
     }
 
