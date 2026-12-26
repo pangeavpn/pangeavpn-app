@@ -1095,7 +1095,7 @@ func (p *Presenter) serverConnectClick() {
 		for i, s := range visible {
 			infos[i] = s.view()
 		}
-		picked := view.PickRandomServer(infos, p.opts.Random)
+		picked := view.PickRandomServer(infos, p.deviceZone(), p.opts.Random)
 		if picked == nil {
 			p.setUiMessage(p.t("connect.noServer"))
 			return

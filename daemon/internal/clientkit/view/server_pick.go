@@ -4,10 +4,13 @@ package view
 //
 // Random server selection for connects with no server picked. Biased toward lightly loaded nodes
 // so a first-timer avoids a congested one, but still random so clients don't herd onto one node.
+// Unlike the TypeScript's, it draws only from the servers near this device.
 
 import (
 	"math"
 	"math/rand/v2"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/geo"
 )
 
 // PreferredMaxLoad: servers at or below this load are preferred.
@@ -19,11 +22,12 @@ func isLightlyLoaded(server ServerInfo) bool {
 	return ok && load <= PreferredMaxLoad
 }
 
-// PickRandomServer is a uniform pick from the lightly loaded servers, falling
-// back to a uniform pick across all of them when every server is congested
-// or unreported. It returns a pointer into servers, or nil for an empty list.
-// random is in [0,1) like Math.random; nil uses math/rand.
-func PickRandomServer(servers []ServerInfo, random func() float64) *ServerInfo {
+// PickRandomServer is a uniform pick from the lightly loaded servers near
+// zone, falling back to all of them when every server is congested or
+// unreported. An unknown zone has every server near. It returns a pointer
+// into servers, or nil for an empty list. random is in [0,1) like
+// Math.random; nil uses math/rand.
+func PickRandomServer(servers []ServerInfo, zone geo.Zone, random func() float64) *ServerInfo {
 	if random == nil {
 		random = rand.Float64
 	}
@@ -43,6 +47,7 @@ func PickRandomServer(servers []ServerInfo, random func() float64) *ServerInfo {
 			pool[i] = &servers[i]
 		}
 	}
+	pool = geo.Nearest(pool, zone, func(s *ServerInfo) (geo.Point, bool) { return geo.ServerPlace(s.Name, s.Country) })
 	// Clamp: Math.random() is [0,1), but an injected source at exactly 1 would
 	// index past the end and hand the connect path an undefined server.
 	index := math.Min(float64(len(pool)-1), math.Max(0, math.Floor(random()*float64(len(pool)))))

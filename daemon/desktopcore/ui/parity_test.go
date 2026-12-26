@@ -314,6 +314,7 @@ func startParity(t *testing.T, sc parityScenario, userAgent string) *parityRun {
 		UserAgentMac: &mac,
 		UserAgent:    userAgent,
 		Random:       func() float64 { return 0.5 },
+		TimeZone:     time.UTC,
 	})
 	if err != nil {
 		t.Fatal(err)

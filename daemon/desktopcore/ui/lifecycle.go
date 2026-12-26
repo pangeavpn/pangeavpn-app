@@ -21,6 +21,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/i18n"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/view"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/geo"
 )
 
 // index.ts lines 3378–4217: daemon recovery, screen swaps, language
@@ -899,7 +900,12 @@ func (p *Presenter) init() {
 		},
 		GetLastServerID: func() string { return p.lastServerIdLocal },
 		GetFallbackServerID: func() string {
-			if s := view.PickRandomServer(visibleServerInfos(), p.opts.Random); s != nil {
+			// Few servers may be near, and all of them blocked: a retry draws from everywhere.
+			zone := p.deviceZone()
+			if p.ac.State().ConsecutiveFailures > 0 {
+				zone = geo.Zone{}
+			}
+			if s := view.PickRandomServer(visibleServerInfos(), zone, p.opts.Random); s != nil {
 				return s.ID
 			}
 			return ""

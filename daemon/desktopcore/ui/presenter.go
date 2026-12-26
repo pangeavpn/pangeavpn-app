@@ -22,12 +22,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/loop"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/i18n"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/view"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/geo"
 )
 
 // IndexHTML is a copy of apps/desktop/src/renderer/index.html, kept in
@@ -112,6 +114,8 @@ type Options struct {
 	UserAgent         string
 	// Random is Math.random; nil uses math/rand.
 	Random func() float64
+	// TimeZone is the device's, which says what servers are near; nil is time.Local.
+	TimeZone *time.Location
 	// HTML overrides IndexHTML (tests).
 	HTML string
 	// OnFlush receives every non-empty patch, on the loop goroutine.
@@ -179,6 +183,9 @@ func New(opts Options) (*Presenter, error) {
 	}
 	if opts.Random == nil {
 		opts.Random = rand.Float64
+	}
+	if opts.TimeZone == nil {
+		opts.TimeZone = time.Local
 	}
 	p := &Presenter{
 		opts:     opts,
@@ -325,6 +332,9 @@ func (p *Presenter) sleep(ms float64) { p.l.Await(p.l.Sleep(ms)) }
 
 // async is `void (async () => { ... })()`.
 func (p *Presenter) async(fn func()) { p.l.Go(fn) }
+
+// deviceZone is where the device's clock says it is. It stays on the device.
+func (p *Presenter) deviceZone() geo.Zone { return geo.ZoneOf(p.opts.TimeZone, p.l.Now()) }
 
 // nowMs is Date.now().
 func (p *Presenter) nowMs() float64 { return p.l.NowMs() }
