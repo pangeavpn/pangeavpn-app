@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -193,6 +194,9 @@ func (m *inProcessManager) Start(ctx context.Context, profile state.CloakProfile
 	// re-adding it on every Start would duplicate every log line N times.
 	hookOnce.Do(func() {
 		log.AddHook(&logStoreHook{logs: m.logs})
+		// The hook is the only reader wanted: logrus's default stderr is the
+		// daemon's crash log, and dial errors there name the server.
+		log.SetOutput(io.Discard)
 	})
 
 	dialer := &cancellableDialer{ctx: sessionCtx, dialer: newNetDialer()}
