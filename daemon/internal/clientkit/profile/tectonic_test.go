@@ -38,7 +38,7 @@ func TestBuildTectonicProfile(t *testing.T) {
 
 	hub := base
 	hub.Nodes = []string{"198.51.100.5", "203.0.113.7:8443", "198.51.100.5", "x.example"}
-	hub.CDN = &TectonicCDN{Host: " cdn.example ", Path: " /ws ", Edge: " "}
+	hub.CDN = &TectonicCDN{Host: " cdn.example ", Path: " /ws ", Edge: " ", ECH: " AAIAAA== "}
 	hub.Shaping = map[string]any{"not": "an array"}
 	block := BuildTectonicProfile(hub, "192.0.2.10")
 	if block == nil || block.Node != "203.0.113.7:8443" || block.KeyID != "k" {
@@ -47,7 +47,7 @@ func TestBuildTectonicProfile(t *testing.T) {
 	if !slices.Equal(block.Nodes, []string{"198.51.100.5:8443"}) {
 		t.Errorf("nodes = %v", block.Nodes)
 	}
-	if *block.CDN != (TectonicCDN{Host: "cdn.example", Path: " /ws "}) {
+	if *block.CDN != (TectonicCDN{Host: "cdn.example", Path: " /ws ", ECH: "AAIAAA=="}) {
 		t.Errorf("cdn = %+v", *block.CDN)
 	}
 	if block.Shaping != nil {

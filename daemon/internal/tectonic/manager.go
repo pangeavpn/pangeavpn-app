@@ -4,6 +4,7 @@ package tectonic
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -428,7 +429,7 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 		Shaping:     shaping,
 	}
 	if profile.CDN != nil {
-		p.CDN = &tect.CDNRoute{Host: profile.CDN.Host, Path: profile.CDN.Path, Edge: profile.CDN.Edge}
+		p.CDN = &tect.CDNRoute{Host: profile.CDN.Host, Path: profile.CDN.Path, Edge: profile.CDN.Edge, ECH: echConfigList(profile.CDN.ECH)}
 	}
 	network := ""
 	if m.networkKey != nil {
@@ -446,6 +447,16 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 		cfg.Control = protectControl(protect)
 	}
 	return cfg, nil
+}
+
+// echConfigList decodes a CDN route's ECH config. One that is not an ECHConfigList is left
+// out rather than refusing the profile: every CDN lane would fail on it.
+func echConfigList(s string) []byte {
+	list, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s))
+	if err != nil || len(list) < 2 || int(list[0])<<8|int(list[1]) != len(list)-2 {
+		return nil
+	}
+	return list
 }
 
 // extraNodes are the node's other addresses, which lanes spread across so

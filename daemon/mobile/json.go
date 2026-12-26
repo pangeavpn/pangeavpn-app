@@ -101,6 +101,7 @@ type tectonicCDNInfo struct {
 	Host string `json:"host"`
 	Path string `json:"path"`
 	Edge string `json:"edge,omitempty"`
+	ECH  string `json:"ech,omitempty"`
 }
 
 // cdnInfo's remoteHost is the CDN-proxied hostname; remoteIp is an edge address.

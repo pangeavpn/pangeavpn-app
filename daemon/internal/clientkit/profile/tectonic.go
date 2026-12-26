@@ -33,6 +33,8 @@ type TectonicCDN struct {
 	Host string `json:"host"`
 	Path string `json:"path"`
 	Edge string `json:"edge,omitempty"`
+	// ECH is the ECHConfigList the CDN publishes for Host, base64.
+	ECH string `json:"ech,omitempty"`
 }
 
 // TectonicProfileBlock is what the daemon gets; the omitempty fields are
@@ -123,11 +125,12 @@ func BuildTectonicProfile(tectonic TectonicHubBlock, nodeIP string) *TectonicPro
 	if host == "" {
 		return nil
 	}
-	var cdnHost, cdnEdge, cdnPath string
+	var cdnHost, cdnEdge, cdnPath, cdnECH string
 	if tectonic.CDN != nil {
 		cdnHost = clientkit.JSTrim(tectonic.CDN.Host)
 		cdnEdge = clientkit.JSTrim(tectonic.CDN.Edge)
 		cdnPath = tectonic.CDN.Path
+		cdnECH = clientkit.JSTrim(tectonic.CDN.ECH)
 	}
 	coverDomain := clientkit.JSTrim(tectonic.CoverDomain)
 	// More addresses of the same node, if it has them. Lanes spread one per
@@ -183,7 +186,7 @@ func BuildTectonicProfile(tectonic TectonicHubBlock, nodeIP string) *TectonicPro
 		block.BorrowedSNI = tectonic.BorrowedSNI
 	}
 	if cdnHost != "" {
-		block.CDN = &TectonicCDN{Host: cdnHost, Path: cdnPath, Edge: cdnEdge}
+		block.CDN = &TectonicCDN{Host: cdnHost, Path: cdnPath, Edge: cdnEdge, ECH: cdnECH}
 	}
 	// Left to the daemon as it came; sniMode/sni stay unset so Tectonic picks.
 	if shaping, isArray := tectonic.Shaping.([]any); isArray && len(shaping) > 0 {

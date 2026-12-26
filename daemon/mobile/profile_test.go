@@ -315,7 +315,7 @@ func tectonicBlock(node string) string {
 	return `{"node":` + node + `,"cover_domain":"cover.example","key_id":"` +
 		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 20)) + `","device_key":"` +
 		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)) + `",
-	  "pins":["pin=="],"borrowed_sni":["www.example.org"],"cdn":{"host":"cdn.example","path":"/t","edge":"198.51.100.40"},
+	  "pins":["pin=="],"borrowed_sni":["www.example.org"],"cdn":{"host":"cdn.example","path":"/t","edge":"198.51.100.40","ech":"AAIAAA=="},
 	  "shaping":[{"name":"chrome"}]}`
 }
 
@@ -342,7 +342,7 @@ func TestBuildTectonicMapsTheHubBlock(t *testing.T) {
 	if !sameStrings(got.Pins, []string{"pin=="}) || !sameStrings(got.BorrowedSNI, []string{"www.example.org"}) {
 		t.Fatalf("pins=%v borrowedSni=%v", got.Pins, got.BorrowedSNI)
 	}
-	if got.CDN == nil || *got.CDN != (state.TectonicCDNRoute{Host: "cdn.example", Path: "/t", Edge: "198.51.100.40"}) {
+	if got.CDN == nil || *got.CDN != (state.TectonicCDNRoute{Host: "cdn.example", Path: "/t", Edge: "198.51.100.40", ECH: "AAIAAA=="}) {
 		t.Fatalf("cdn = %+v", got.CDN)
 	}
 	if string(got.Shaping) != `[{"name":"chrome"}]` || got.SNIMode != "" || got.SNI != "" {

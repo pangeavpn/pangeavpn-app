@@ -634,3 +634,25 @@ func TestTheSameNetworkBackLeavesACDNSessionAlone(t *testing.T) {
 		t.Fatalf("a session on the CDN was moved %d times, want 0", got)
 	}
 }
+
+// The CDN's ECH config goes to Tectonic with the route; a damaged one is left out.
+func TestProfileCarriesTheCDNsECHConfig(t *testing.T) {
+	node := startNode(t)
+	m := newTestManager()
+	for ech, want := range map[string][]byte{
+		"":           nil,
+		"AAIBAg==":   {0, 2, 1, 2},
+		"AAkBAg==":   nil, // says it is longer than it is
+		"not base64": nil,
+	} {
+		p := node.profile(t, time.Now().Add(24*time.Hour))
+		p.CDN = &state.TectonicCDNRoute{Host: "cdn.example", Path: "/ws", ECH: ech}
+		cfg, err := m.config(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Profile.CDN == nil || !slices.Equal(cfg.Profile.CDN.ECH, want) {
+			t.Fatalf("ech %q: CDN route %+v, want ECH %v", ech, cfg.Profile.CDN, want)
+		}
+	}
+}

@@ -320,7 +320,7 @@ func buildTectonic(info *tectonicInfo, nodeIP string) *state.TectonicProfile {
 	}
 	if info.CDN != nil {
 		if cdnHost := strings.TrimSpace(info.CDN.Host); cdnHost != "" {
-			out.CDN = &state.TectonicCDNRoute{Host: cdnHost, Path: info.CDN.Path, Edge: strings.TrimSpace(info.CDN.Edge)}
+			out.CDN = &state.TectonicCDNRoute{Host: cdnHost, Path: info.CDN.Path, Edge: strings.TrimSpace(info.CDN.Edge), ECH: strings.TrimSpace(info.CDN.ECH)}
 		}
 	}
 	// Passed on as the hub sent it, like desktop; the daemon parses it at start.

@@ -307,6 +307,9 @@ type TectonicProfile struct {
 
 // TectonicCDNRoute reaches a Tectonic node through a CDN (WebSocket over TLS).
 type TectonicCDNRoute struct {
+	// ECH is the ECHConfigList the CDN publishes for Host, base64; with it the
+	// ClientHello carries Host encrypted.
+	ECH string `json:"ech,omitempty"`
 	// Host is the CDN host name, used as the SNI and the HTTP Host.
 	Host string `json:"host"`
 	// Path is the WebSocket path the CDN forwards to the node.
