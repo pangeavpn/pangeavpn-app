@@ -3,12 +3,13 @@
 package platform
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
 
 func TestBuildDarwinUninstallScriptUnwiresPFConfBeforeRemovingAnchor(t *testing.T) {
-	script := buildDarwinUninstallScript(1234)
+	script := darwinUninstallScript()
 	unwire := strings.Index(script, "/usr/bin/grep -vF '"+pfAnchorLine+"' "+pfConfPath)
 	removeAnchor := strings.Index(script, "/bin/rm -f "+pfAnchorFilePath)
 	reload := strings.Index(script, "/sbin/pfctl -f "+pfConfPath)
@@ -20,5 +21,8 @@ func TestBuildDarwinUninstallScriptUnwiresPFConfBeforeRemovingAnchor(t *testing.
 	}
 	if !strings.HasSuffix(script, "/bin/launchctl bootout system/com.pangea.pangeavpn.daemon 2>/dev/null || true") {
 		t.Error("booting out the daemon must be the last step")
+	}
+	if out, err := exec.Command("/bin/sh", "-n", "-c", script).CombinedOutput(); err != nil {
+		t.Errorf("the script does not parse: %v: %s", err, out)
 	}
 }

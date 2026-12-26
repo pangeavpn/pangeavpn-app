@@ -3,14 +3,15 @@
 package platform
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
 
 func TestBuildLinuxUninstallScript(t *testing.T) {
-	script := buildLinuxUninstallScript(1234, 99)
+	script := linuxUninstallScript()
 	for _, want := range []string{
-		"kill -0 1234",
+		`kill -0 "$1"`,
 		"systemctl disable pangea-daemon pangea-killswitch-boot",
 		"dpkg --purge pangeavpn",
 		"rm -rf /etc/pangeavpn /opt/PangeaVPN",
@@ -19,10 +20,10 @@ func TestBuildLinuxUninstallScript(t *testing.T) {
 			t.Errorf("script missing %q", want)
 		}
 	}
-	if !strings.HasSuffix(script, "kill 99 >/dev/null 2>&1 || true") {
+	if !strings.HasSuffix(script, `kill "$2" >/dev/null 2>&1 || true`) {
 		t.Error("stopping the daemon itself must be the last step")
 	}
-	if strings.Contains(buildLinuxUninstallScript(0, 99), "kill -0") {
-		t.Error("a non-positive app pid must not emit a wait loop")
+	if out, err := exec.Command("/bin/sh", "-n", "-c", script).CombinedOutput(); err != nil {
+		t.Errorf("the script does not parse: %v: %s", err, out)
 	}
 }

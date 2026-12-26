@@ -5,13 +5,14 @@ package platform
 import (
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 )
 
 // Detached cleanup under the daemon's root launchd token — no auth prompt.
 func SpawnSelfUninstall(appPID int) error {
-	cmd := exec.Command("/bin/sh", "-c", buildDarwinUninstallScript(appPID))
+	cmd := exec.Command("/bin/sh", "-c", darwinUninstallScript(), "pangeavpn-uninstall", strconv.Itoa(appPID))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("spawn self-uninstall: %w", err)
@@ -20,14 +21,11 @@ func SpawnSelfUninstall(appPID int) error {
 	return nil
 }
 
-func buildDarwinUninstallScript(appPID int) string {
-	wait := ""
-	if appPID > 0 {
-		wait = fmt.Sprintf("n=0; while /bin/kill -0 %d 2>/dev/null && [ $n -lt 60 ]; do /bin/sleep 0.5; n=$((n+1)); done", appPID)
-	}
+// $1 is the pid of the app to wait for, or 0.
+func darwinUninstallScript() string {
 	tmp := pfConfPath + ".pangea-tmp"
 	return strings.Join([]string{
-		wait,
+		`if [ "$1" -gt 0 ]; then n=0; while /bin/kill -0 "$1" 2>/dev/null && [ $n -lt 60 ]; do /bin/sleep 0.5; n=$((n+1)); done; fi`,
 		"/bin/launchctl bootout system/com.pangea.pangeavpn.pf 2>/dev/null || true",
 		// pf.conf loads the anchor file by path: unwire it first, or every later reload fails.
 		fmt.Sprintf("if /usr/bin/grep -qF '%[1]s' %[2]s; then /usr/bin/grep -vF '%[1]s' %[2]s > %[3]s && /bin/cat %[3]s > %[2]s; /bin/rm -f %[3]s; fi", pfAnchorLine, pfConfPath, tmp),
