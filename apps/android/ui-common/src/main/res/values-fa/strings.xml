@@ -30,9 +30,9 @@
     <string name="hero_provisioning">در حال آماده‌سازی...</string>
     <string name="hero_region">منطقه</string>
     <string name="hero_select_server">انتخاب سرور</string>
-    <string name="killswitch_body">تا زمانی که دوباره متصل شوید یا کلید قطع اضطراری را خاموش کنید، فقط ترافیک VPN مجاز است.</string>
+    <string name="killswitch_body">برای مسدود کردن همه ترافیک وقتی VPN متصل نیست، تنظیمات VPN را باز کنید و برای PangeaVPN هر دو گزینه «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را روشن کنید.</string>
     <string name="killswitch_open_settings">باز کردن تنظیمات VPN</string>
-    <string name="killswitch_title">کلید قطع اضطراری فعال است</string>
+    <string name="killswitch_title">کلید قطع اضطراری</string>
     <string name="login_account_label">شماره حساب</string>
     <string name="login_hint">شماره حساب خود را در pangeavpn.org/account پیدا کنید</string>
     <string name="login_signin">ورود</string>

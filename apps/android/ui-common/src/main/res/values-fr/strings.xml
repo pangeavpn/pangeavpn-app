@@ -30,9 +30,9 @@
     <string name="hero_provisioning">Provisionnement...</string>
     <string name="hero_region">Région</string>
     <string name="hero_select_server">Sélectionner un serveur</string>
-    <string name="killswitch_body">Seul le trafic VPN est autorisé jusqu\'à ce que vous vous reconnectiez ou désactiviez le kill switch.</string>
+    <string name="killswitch_body">Pour bloquer tout le trafic lorsque le VPN n\'est pas connecté, ouvrez les paramètres VPN et activez pour PangeaVPN à la fois VPN permanent et Bloquer les connexions sans VPN.</string>
     <string name="killswitch_open_settings">Ouvrir les paramètres VPN</string>
-    <string name="killswitch_title">Kill Switch actif</string>
+    <string name="killswitch_title">Kill Switch</string>
     <string name="login_account_label">Numéro de compte</string>
     <string name="login_hint">Trouvez votre numéro de compte sur pangeavpn.org/account</string>
     <string name="login_signin">Se connecter</string>

@@ -30,9 +30,9 @@
     <string name="hero_provisioning">正在配置...</string>
     <string name="hero_region">区域</string>
     <string name="hero_select_server">选择服务器</string>
-    <string name="killswitch_body">在重新连接或关闭断网保护之前，仅允许 VPN 流量通过。</string>
+    <string name="killswitch_body">若要在 VPN 未连接时阻止所有流量，请打开 VPN 设置，为 PangeaVPN 同时开启“始终开启的 VPN”和“屏蔽未使用 VPN 的所有连接”。</string>
     <string name="killswitch_open_settings">打开 VPN 设置</string>
-    <string name="killswitch_title">断网保护已启用</string>
+    <string name="killswitch_title">断网保护</string>
     <string name="login_account_label">账号</string>
     <string name="login_hint">在 pangeavpn.org/account 查找您的账号</string>
     <string name="login_signin">登录</string>

@@ -251,19 +251,19 @@ const MOBILE_ONLY = {
     fa: "متصل نیست. تا برقراری دوباره اتصال یا قطع آن توسط شما، ترافیک اینترنت مسدود است."
   },
   killswitch_title: {
-    en: "Kill Switch Active", es: "Kill Switch activo", fr: "Kill Switch actif",
-    ru: "Kill Switch включён", uk: "Аварійне вимкнення активне",
-    zh: "断网保护已启用", ar: "مفتاح الإيقاف مفعّل", fa: "کلید قطع اضطراری فعال است"
+    en: "Kill switch", es: "Kill Switch", fr: "Kill Switch",
+    ru: "Kill Switch", uk: "Аварійне вимкнення",
+    zh: "断网保护", ar: "مفتاح الإيقاف", fa: "کلید قطع اضطراری"
   },
   killswitch_body: {
-    en: "Only VPN traffic is allowed until you reconnect or turn off the kill switch.",
-    es: "Solo se permite el tráfico de la VPN hasta que vuelvas a conectar o desactives el Kill Switch.",
-    fr: "Seul le trafic VPN est autorisé jusqu'à ce que vous vous reconnectiez ou désactiviez le kill switch.",
-    ru: "Разрешён только VPN-трафик, пока вы не переподключитесь или не отключите Kill Switch.",
-    uk: "Дозволено лише трафік VPN, доки ви не підключитеся знову або не вимкнете аварійне вимкнення.",
-    zh: "在重新连接或关闭断网保护之前，仅允许 VPN 流量通过。",
-    ar: "يُسمح بحركة VPN فقط حتى تعيد الاتصال أو توقف مفتاح الإيقاف.",
-    fa: "تا زمانی که دوباره متصل شوید یا کلید قطع اضطراری را خاموش کنید، فقط ترافیک VPN مجاز است."
+    en: "To block all traffic whenever the VPN is not connected, open VPN settings and turn on both Always-on VPN and Block connections without VPN for PangeaVPN.",
+    es: "Para bloquear todo el tráfico cuando la VPN no esté conectada, abre los ajustes de VPN y activa para PangeaVPN tanto VPN siempre activada como Bloquear conexiones sin VPN.",
+    fr: "Pour bloquer tout le trafic lorsque le VPN n'est pas connecté, ouvrez les paramètres VPN et activez pour PangeaVPN à la fois VPN permanent et Bloquer les connexions sans VPN.",
+    ru: "Чтобы блокировать весь трафик, когда VPN не подключён, откройте настройки VPN и включите для PangeaVPN оба параметра: «Постоянная VPN» и «Блокировать соединения без VPN».",
+    uk: "Щоб блокувати весь трафік, коли VPN не підключено, відкрийте налаштування VPN і ввімкніть для PangeaVPN обидва параметри: «Постійна VPN» і «Блокувати з'єднання без VPN».",
+    zh: "若要在 VPN 未连接时阻止所有流量，请打开 VPN 设置，为 PangeaVPN 同时开启“始终开启的 VPN”和“屏蔽未使用 VPN 的所有连接”。",
+    ar: "لحظر كل حركة البيانات عندما لا تكون VPN متصلة، افتح إعدادات VPN وفعّل لتطبيق PangeaVPN كلاً من «شبكة VPN دائمة التشغيل» و«حظر الاتصالات بدون VPN».",
+    fa: "برای مسدود کردن همه ترافیک وقتی VPN متصل نیست، تنظیمات VPN را باز کنید و برای PangeaVPN هر دو گزینه «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را روشن کنید."
   },
   killswitch_open_settings: {
     en: "Open VPN Settings", es: "Abrir ajustes de VPN", fr: "Ouvrir les paramètres VPN",

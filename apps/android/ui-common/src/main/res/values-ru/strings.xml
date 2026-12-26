@@ -30,9 +30,9 @@
     <string name="hero_provisioning">Подготовка...</string>
     <string name="hero_region">Регион</string>
     <string name="hero_select_server">Выбрать сервер</string>
-    <string name="killswitch_body">Разрешён только VPN-трафик, пока вы не переподключитесь или не отключите Kill Switch.</string>
+    <string name="killswitch_body">Чтобы блокировать весь трафик, когда VPN не подключён, откройте настройки VPN и включите для PangeaVPN оба параметра: «Постоянная VPN» и «Блокировать соединения без VPN».</string>
     <string name="killswitch_open_settings">Открыть настройки VPN</string>
-    <string name="killswitch_title">Kill Switch включён</string>
+    <string name="killswitch_title">Kill Switch</string>
     <string name="login_account_label">Номер аккаунта</string>
     <string name="login_hint">Номер аккаунта — на pangeavpn.org/account</string>
     <string name="login_signin">Войти</string>

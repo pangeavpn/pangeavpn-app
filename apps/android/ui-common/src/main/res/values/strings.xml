@@ -30,9 +30,9 @@
     <string name="hero_provisioning">Provisioning...</string>
     <string name="hero_region">Region</string>
     <string name="hero_select_server">Select server</string>
-    <string name="killswitch_body">Only VPN traffic is allowed until you reconnect or turn off the kill switch.</string>
+    <string name="killswitch_body">To block all traffic whenever the VPN is not connected, open VPN settings and turn on both Always-on VPN and Block connections without VPN for PangeaVPN.</string>
     <string name="killswitch_open_settings">Open VPN Settings</string>
-    <string name="killswitch_title">Kill Switch Active</string>
+    <string name="killswitch_title">Kill switch</string>
     <string name="login_account_label">Account number</string>
     <string name="login_hint">Find your account number at pangeavpn.org/account</string>
     <string name="login_signin">Sign In</string>

@@ -30,9 +30,9 @@
     <string name="hero_provisioning">Підготовка...</string>
     <string name="hero_region">Регіон</string>
     <string name="hero_select_server">Вибрати сервер</string>
-    <string name="killswitch_body">Дозволено лише трафік VPN, доки ви не підключитеся знову або не вимкнете аварійне вимкнення.</string>
+    <string name="killswitch_body">Щоб блокувати весь трафік, коли VPN не підключено, відкрийте налаштування VPN і ввімкніть для PangeaVPN обидва параметри: «Постійна VPN» і «Блокувати з\'єднання без VPN».</string>
     <string name="killswitch_open_settings">Відкрити налаштування VPN</string>
-    <string name="killswitch_title">Аварійне вимкнення активне</string>
+    <string name="killswitch_title">Аварійне вимкнення</string>
     <string name="login_account_label">Номер акаунта</string>
     <string name="login_hint">Номер акаунта — на pangeavpn.org/account</string>
     <string name="login_signin">Увійти</string>
