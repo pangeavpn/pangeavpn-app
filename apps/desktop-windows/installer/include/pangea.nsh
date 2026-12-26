@@ -238,6 +238,19 @@ FunctionEnd
   Pop $0
 !macroend
 
+; Removes a junction itself, never what it points at.
+!macro PangeaRemoveJunction PATH
+  Push $0
+  System::Call 'kernel32::GetFileAttributesW(w "${PATH}") i .r0'
+  ${If} $0 != -1
+    IntOp $0 $0 & 0x400 ; FILE_ATTRIBUTE_REPARSE_POINT
+    ${If} $0 != 0
+      RMDir "${PATH}"
+    ${EndIf}
+  ${EndIf}
+  Pop $0
+!macroend
+
 !macro customInstall
   SetShellVarContext all
 
@@ -265,6 +278,18 @@ FunctionEnd
   nsExec::ExecToLog 'sc.exe stop PangeaDaemon'
   !insertmacro PangeaWaitServiceStopped "PangeaDaemon"
   nsExec::ExecToLog 'sc.exe delete PangeaDaemon'
+
+  ; An earlier installer may have locked a directory with a file planted in it,
+  ; which CopyFiles cannot overwrite and reports no error for. Administrators
+  ; of the directory can still delete it.
+  !insertmacro PangeaRemoveJunction "$APPDATA\PangeaVPN\bin"
+  CreateDirectory "$APPDATA\PangeaVPN\bin"
+  !insertmacro PangeaRemoveJunction "$APPDATA\PangeaVPN\bin\win"
+  CreateDirectory "$APPDATA\PangeaVPN\bin\win"
+  Delete "$APPDATA\PangeaVPN\bin\win\*.*"
+  Delete "$APPDATA\PangeaVPN\PangeaDaemon.exe"
+  Delete "$APPDATA\PangeaVPN\wireguard.dll"
+  Delete "$APPDATA\PangeaVPN\wintun.dll"
 
   CopyFiles /SILENT "$INSTDIR\resources\daemon\PangeaDaemon.exe" "$APPDATA\PangeaVPN\PangeaDaemon.exe"
   CopyFiles /SILENT "$INSTDIR\resources\daemon\wireguard.dll" "$APPDATA\PangeaVPN\wireguard.dll"
