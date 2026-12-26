@@ -130,3 +130,34 @@ func TestUIHostKeepsLocalStorage(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// Two previews of one query show the same servers: the parity checks compare them.
+func TestPreviewsAreAlike(t *testing.T) {
+	seen := map[string]bool{}
+	for range 6 {
+		c := New(Options{})
+		c.Call("ui.start", []byte(`{"platform":"darwin","preview":"state=CONNECTED","osLocale":"en-US"}`))
+		loads := ""
+		for deadline := time.Now().Add(10 * time.Second); loads == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			var snap struct {
+				Result dom.Patch `json:"result"`
+			}
+			if err := json.Unmarshal(c.Call("ui.snapshot", []byte(`{}`)), &snap); err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range snap.Result.Nodes {
+				if strings.HasSuffix(n.Text, "%") {
+					loads += n.Text + " "
+				}
+			}
+		}
+		c.Close()
+		if loads == "" {
+			t.Fatal("no server shows its load")
+		}
+		seen[loads] = true
+	}
+	if len(seen) != 1 {
+		t.Errorf("previews show different servers: %v", seen)
+	}
+}

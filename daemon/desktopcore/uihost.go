@@ -12,6 +12,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/ui/dom"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/webstorage"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 )
 
 // The presenter host: a shell that draws the renderer's element tree.
@@ -110,6 +111,7 @@ func (c *Core) uiMethods() map[string]method {
 				c.mu.Lock()
 				c.preview = true
 				c.mu.Unlock()
+				clientkit.LightestFirst()
 				bus = bridge.NewBus()
 				if err := pv.Register(bus); err != nil {
 					return nil, err

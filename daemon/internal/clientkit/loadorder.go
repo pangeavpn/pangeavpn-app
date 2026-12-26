@@ -21,6 +21,9 @@ func SpreadLightLoad() {
 	loadSpread.Store(&seed)
 }
 
+// LightestFirst undoes SpreadLightLoad, for a preview: two of them must look the same.
+func LightestFirst() { loadSpread.Store(nil) }
+
 // CompareLoad orders two nodes for an automatic choice. The order holds for the
 // life of the process, so repeated picks agree.
 func CompareLoad(aID string, a float64, bID string, b float64) int {
