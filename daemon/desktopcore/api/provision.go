@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -334,7 +335,11 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 	if err != nil {
 		return nil, err
 	}
-	excludeIPs := filterIPv4(unique)
+	// The hub names these, and each leaves the tunnel for every app: none may
+	// be a LAN address or the session's resolver.
+	excludeIPs := slices.DeleteFunc(filterIPv4(unique), func(ip string) bool {
+		return !clientkit.IsPublicIP(ip) || slices.Contains(dns.Servers, ip)
+	})
 	// CDN edges (and Snowflake) stay in the tunnel: an edge serves other
 	// sites too, so the daemon pins its own sockets to the NIC instead of
 	// carving the address out for every app.

@@ -4691,7 +4691,7 @@ func killSwitchPermits(profile state.Profile) []string {
 			out = append(out, h)
 		}
 	}
-	return withoutSharedHosts(profile, out)
+	return permittableHosts(profile, out)
 }
 
 // sharedEdgeHosts are destinations on shared CDN infrastructure: their addresses serve
@@ -4720,6 +4720,22 @@ func withoutSharedHosts(profile state.Profile, hosts []string) []string {
 		}
 	}
 	return out
+}
+
+// permittableHosts is what of hosts may get an all-app permit and a route
+// around the tunnel. The hub names these addresses, so beyond the shared edges
+// it also refuses an address literal no node has: a LAN or loopback one, or the
+// session's own resolver, whose lookups would then leave in clear.
+func permittableHosts(profile state.Profile, hosts []string) []string {
+	resolvers := map[string]bool{}
+	for _, server := range wg.Resolvers(profile.WireGuard) {
+		resolvers[hostKey(server)] = true
+	}
+	out := withoutSharedHosts(profile, hosts)
+	return slices.DeleteFunc(out, func(host string) bool {
+		addr, err := netip.ParseAddr(hostKey(host))
+		return err == nil && (!platform.DaemonEgressAddr(addr) || resolvers[hostKey(host)])
+	})
 }
 
 func hostKey(host string) string {
@@ -4837,7 +4853,7 @@ func withTransportBypassHosts(profile state.Profile) state.WireGuardProfile {
 	// Same source as the kill-switch permits, and for the same reason: the
 	// hub's addresses when it sent any, never a node hostname we would have to look up (see transportPermitHosts).
 	copyProfile.BypassHosts = append(copyProfile.BypassHosts, transportPermitHosts(profile)...)
-	copyProfile.BypassHosts = withoutSharedHosts(profile, copyProfile.BypassHosts)
+	copyProfile.BypassHosts = permittableHosts(profile, copyProfile.BypassHosts)
 	return copyProfile
 }
 
@@ -4916,7 +4932,7 @@ func (s *Service) vouchedHosts() map[string]bool {
 			hosts = append(hosts, host)
 		}
 		// Shared CDN edges are never vouched: a permit for one would open it to every app.
-		for _, ip := range ipLiterals(withoutSharedHosts(profile, hosts)) {
+		for _, ip := range ipLiterals(permittableHosts(profile, hosts)) {
 			vouched[ip] = true
 		}
 	}

@@ -4,6 +4,7 @@ package clientkit
 // address to dial verbatim or a name to resolve. Port of src/shared/ipLiteral.ts.
 
 import (
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -71,4 +72,17 @@ func IsIPv6Literal(host string) bool {
 // IsIPLiteral is either.
 func IsIPLiteral(host string) bool {
 	return IsIPv4Literal(host) || IsIPv6Literal(host)
+}
+
+var carrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+// IsPublicIP reports an address literal a node on the internet can have:
+// not a LAN, carrier NAT, loopback, link-local or multicast one.
+func IsPublicIP(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !carrierGradeNAT.Contains(addr)
 }

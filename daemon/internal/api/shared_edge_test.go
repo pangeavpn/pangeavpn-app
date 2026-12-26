@@ -250,3 +250,22 @@ func TestWSS_IsADedicatedNodeNotASharedEdge(t *testing.T) {
 		t.Errorf("vouchedHosts() = %v, want the node %s", svc.vouchedHosts(), node)
 	}
 }
+
+// The hub names the transport addresses, so a resolver or a LAN address among
+// them must get neither an all-app permit nor a route around the tunnel.
+func TestHubNamedResolverAndLANAddressGetNoPermit(t *testing.T) {
+	profile := state.Profile{
+		WireGuard:            state.WireGuardProfile{DNS: []string{"9.9.9.9"}, BypassHosts: []string{"10.0.0.1", "198.51.100.7"}},
+		Cloak:                state.CloakProfile{RemoteHost: "192.168.1.1"},
+		TransportEndpointIPs: []string{"9.9.9.9", "127.0.0.1", "203.0.113.5"},
+	}
+	for name, hosts := range map[string][]string{
+		"killSwitchPermits": killSwitchPermits(profile),
+		"bypassHosts":       withTransportBypassHosts(profile).BypassHosts,
+	} {
+		slices.Sort(hosts)
+		if want := []string{"198.51.100.7", "203.0.113.5"}; !slices.Equal(slices.Compact(hosts), want) {
+			t.Errorf("%s = %v, want %v", name, hosts, want)
+		}
+	}
+}

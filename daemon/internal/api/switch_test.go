@@ -26,7 +26,7 @@ func switchProfilePair() (state.Profile, state.Profile) {
 			},
 		}
 	}
-	return mk("srv-a", "10.0.0.1"), mk("srv-b", "10.0.0.2")
+	return mk("srv-a", "192.0.2.1"), mk("srv-b", "192.0.2.2")
 }
 
 // Connect to A on a pinned transport, switch to B, expect Connected on B.
