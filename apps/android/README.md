@@ -166,7 +166,9 @@ Edit the key map / mobile-only strings in that script, not the generated XML.
 
 - `minSdk 24` (maximizes Android TV coverage), `targetSdk 35`.
 - The kill switch is Android's system *Always-on VPN → Block connections without
-  VPN*; the app deep-links to it and keeps the TUN up across reconnects (fail-closed).
+  VPN*; the app deep-links to it. While a tunnel is wanted the app keeps an
+  interface up (fail-closed) through reconnects and server switches, until the
+  user disconnects.
 - Only sockets that egress the real network are `protect()`ed; the WireGuard↔Cloak
   hop is loopback and isn't captured by the TUN.
 - Wi-Fi↔mobile handovers are rebuilt, not roamed. WireGuard survives a changed

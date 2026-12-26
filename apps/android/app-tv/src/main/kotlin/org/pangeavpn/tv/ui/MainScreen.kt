@@ -70,6 +70,7 @@ fun MainScreen(connectionViewModel: ConnectionViewModel, settingsViewModel: Sett
         initialValue = connectionViewModel.status.value,
     )
     val uiState by connectionViewModel.uiState.collectAsState()
+    val holding by connectionViewModel.holding.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
 
     val connectFocusRequester = remember { FocusRequester() }
@@ -124,8 +125,11 @@ fun MainScreen(connectionViewModel: ConnectionViewModel, settingsViewModel: Sett
                         connectionViewModel.selectServer(node.id)
                         connectionViewModel.connect(node.id)
                     },
+                    holding = holding,
                     onConnectClick = {
-                        when (status.state) {
+                        if (holding) {
+                            connectionViewModel.disconnect()
+                        } else when (status.state) {
                             ConnState.CONNECTED -> connectionViewModel.disconnect()
                             ConnState.DISCONNECTED, ConnState.ERROR -> {
                                 val serverId = uiState.selectedServerId
@@ -157,6 +161,7 @@ private fun HeroPanel(
     connectFocusRequester: FocusRequester,
     onRegionClick: (Region) -> Unit,
     onConnectClick: () -> Unit,
+    holding: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -212,6 +217,7 @@ private fun HeroPanel(
 
         ConnectButton(
             state = status.state,
+            holding = holding,
             onClick = onConnectClick,
             modifier = Modifier.focusRequester(connectFocusRequester),
         )

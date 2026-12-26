@@ -39,6 +39,9 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
     /** [status] with moving byte counters; a screen collects it only while it is on show. */
     val liveStatus: Flow<TunnelStatus> = TunnelBridge.liveStatus
 
+    /** Traffic is being held with no tunnel up; see [TunnelBridge.holding]. */
+    val holding: StateFlow<Boolean> = TunnelBridge.holding
+
     private val _uiState = MutableStateFlow(ConnectionUiState())
     val uiState: StateFlow<ConnectionUiState> = _uiState.asStateFlow()
 

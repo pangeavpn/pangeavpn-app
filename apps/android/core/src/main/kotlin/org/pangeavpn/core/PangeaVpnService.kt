@@ -12,14 +12,16 @@ import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -36,15 +38,22 @@ private const val BLACKHOLE_PREFIX_V6 = 128
 
 private const val REBUILD_SETTLE_MS = 1_500L
 private const val REBUILD_RETRY_MS = 3_000L
+private const val REBUILD_RETRY_MAX_MS = 60_000L
 private const val REBUILD_ATTEMPTS = 3
 private const val APPLY_SETTLE_MS = 400L
+
+// The interface that holds traffic has no tunnel behind it. Both addresses are
+// documentation ones, outside the LAN ranges, so DNS stays inside it.
+private const val HOLD_ADDRESS = "192.0.2.2"
+private const val HOLD_DNS = "192.0.2.1"
 
 class PangeaVpnService : VpnService() {
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var activeFd: ParcelFileDescriptor? = null
     private var activeServerId: String? = null
-    private var rebuildJob: Job? = null
+    /** The one job bringing a tunnel up: a connect, a switch or a reconnect. */
+    private var connectJob: Job? = null
     private var applyJob: Job? = null
     @Volatile private var foregroundActive = false
 
@@ -57,11 +66,13 @@ class PangeaVpnService : VpnService() {
         scope.launch {
             // The notification only names the state, and the status also carries
             // byte counters: re-posting on those would redraw it every poll.
-            TunnelBridge.status.map { it.state }.distinctUntilChanged().collect { state ->
-                if (foregroundActive) {
-                    notificationManager().notify(NOTIFICATION_ID, buildNotification(state))
+            combine(TunnelBridge.status.map { it.state }, TunnelBridge.holding, ::Pair)
+                .distinctUntilChanged()
+                .collect { (state, _) ->
+                    if (foregroundActive) {
+                        notificationManager().notify(NOTIFICATION_ID, buildNotification(state))
+                    }
                 }
-            }
         }
     }
 
@@ -87,57 +98,124 @@ class PangeaVpnService : VpnService() {
 
     private fun startTunnel(serverId: String) {
         activeServerId = serverId
-        scope.launch {
-            try {
-                establish(serverId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                TunnelBridge.setError(e.message ?: "connection failed")
-                endForeground()
-                stopSelf()
+        applyJob?.cancel()
+        connectJob?.cancel()
+        connectJob = scope.launch {
+            // An interface already up means the user is relying on it: a failed
+            // switch keeps traffic held and retries instead of letting it out.
+            val relied = activeFd != null
+            val connect = runCatchingCancellable { establish(serverId) }
+            if (connect.isSuccess) {
+                TunnelBridge.setHolding(false)
+            } else if (relied) {
+                reconnect(serverId)
+            } else {
+                giveUp(connect.exceptionOrNull()?.message ?: "connection failed")
             }
         }
     }
 
     private suspend fun establish(serverId: String) {
-        val pfd = openInterface(TunnelBridge.prepare(serverId))
-        TunnelBridge.start(pfd.detachFd().toLong())
+        val config = TunnelBridge.prepare(serverId)
+        val pfd = openInterface(config)
+        // The new interface is up before the old tunnel lets go of the old one,
+        // so there is no moment without one. A no-op when nothing runs.
+        withContext(NonCancellable) { TunnelBridge.stopForSwitch() }
+        TunnelBridge.start(pfd)
+    }
+
+    private suspend fun giveUp(reason: String) {
+        currentCoroutineContext().ensureActive()
+        activeServerId = null
+        withContext(NonCancellable) { runCatchingCancellable { TunnelBridge.stop() } }
+        currentCoroutineContext().ensureActive()
+        TunnelBridge.setError(reason)
+        closeInterface()
+        endForeground()
+        stopSelf()
+    }
+
+    /** Holds traffic and tries until a tunnel is up; only the user ends it sooner. */
+    private suspend fun reconnect(serverId: String) {
+        var wait = REBUILD_RETRY_MS
+        var attempt = 1
+        holdTraffic()
+        while (true) {
+            withContext(NonCancellable) { runCatchingCancellable { TunnelBridge.stopForSwitch() } }
+            if (attempt < REBUILD_ATTEMPTS) TunnelBridge.setConnecting()
+            if (runCatchingCancellable { establish(serverId) }.isSuccess) {
+                TunnelBridge.setHolding(false)
+                return
+            }
+            // A failed attempt may have left an interface that takes in this
+            // app too, which would cut it off from the hub until the next one.
+            holdTraffic()
+            if (attempt >= REBUILD_ATTEMPTS) TunnelBridge.setError(getString(R.string.vpn_blocking))
+            attempt++
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(REBUILD_RETRY_MAX_MS)
+        }
     }
 
     /** Builds the interface for config; a second call replaces the running one in place. */
     private suspend fun openInterface(config: TunnelConfig): ParcelFileDescriptor {
-        val settings = TunnelBridge.getSettings()
-        val builder = Builder()
-            .setSession("PangeaVPN")
+        val builder = interfaceBuilder(TunnelBridge.getSettings().allowLan)
             .addAddress(config.address, config.prefixLength)
-        tunnelRoutes(settings.allowLan).forEach { builder.addRoute(it.address, it.prefixLength) }
-        builder.blackholeIpv6(settings.allowLan)
         config.dns.forEach { builder.addDnsServer(it) }
         builder.setMtu(config.mtu)
+        return replaceInterface(builder)
+    }
+
+    /** Puts up an interface nothing reads, so traffic is dropped rather than sent
+     *  around the VPN. This app is left out of it to keep reaching the hub,
+     *  whose names the system resolver looks up on an unprotected socket. */
+    private suspend fun holdTraffic() {
+        runCatchingCancellable {
+            val builder = interfaceBuilder(TunnelBridge.getSettings().allowLan)
+                .addAddress(HOLD_ADDRESS, 32)
+                .addDnsServer(HOLD_DNS)
+            builder.addDisallowedApplication(packageName)
+            replaceInterface(builder)
+        }.onSuccess { TunnelBridge.setHolding(true) }
+    }
+
+    private fun interfaceBuilder(allowLan: Boolean): Builder {
+        val builder = Builder().setSession("PangeaVPN")
+        tunnelRoutes(allowLan).forEach { builder.addRoute(it.address, it.prefixLength) }
+        builder.blackholeIpv6(allowLan)
         builder.setBlocking(false)
         // A VPN counts as metered unless it says otherwise, which makes every
         // app treat Wi-Fi as mobile data. False means "as the network beneath".
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         applySplitTunnel(builder)
+        return builder
+    }
 
+    /** Keeps our own descriptor: Go is only ever given a duplicate, so the
+     *  interface stays up after the core lets go of it. */
+    private fun replaceInterface(builder: Builder): ParcelFileDescriptor {
         val pfd = builder.establish() ?: error("VPN permission not granted")
         activeFd?.close()
         activeFd = pfd
         return pfd
     }
 
+    private fun closeInterface() {
+        activeFd?.close()
+        activeFd = null
+        TunnelBridge.setHolding(false)
+    }
+
     /** Hands the running tunnel a rebuilt interface; the peer and transport stay up.
      *  Settling first folds a burst of toggles into one apply, and a failure reconnects. */
     private fun applyLive() {
-        if (activeServerId == null || rebuildJob?.isActive == true) return
+        if (activeServerId == null || connectJob?.isActive == true) return
         applyJob?.cancel()
         applyJob = scope.launch {
             delay(APPLY_SETTLE_MS)
-            if (activeServerId == null || rebuildJob?.isActive == true) return@launch
+            if (activeServerId == null || connectJob?.isActive == true) return@launch
             val applied = runCatchingCancellable {
-                val pfd = openInterface(TunnelBridge.liveConfig())
-                TunnelBridge.swapTun(pfd.detachFd().toLong())
+                TunnelBridge.swapTun(openInterface(TunnelBridge.liveConfig()))
             }
             if (applied.isFailure) rebuild()
         }
@@ -155,18 +233,11 @@ class PangeaVpnService : VpnService() {
 
     private fun rebuild() {
         applyJob?.cancel()
-        rebuildJob?.cancel()
-        rebuildJob = scope.launch {
+        connectJob?.cancel()
+        connectJob = scope.launch {
             // Settling first: a handover reports several times before it lands.
             delay(REBUILD_SETTLE_MS)
-            val serverId = activeServerId ?: return@launch
-            for (attempt in 1..REBUILD_ATTEMPTS) {
-                withContext(NonCancellable) { runCatchingCancellable { TunnelBridge.stop() } }
-                val rebuilt = runCatchingCancellable { establish(serverId) }
-                if (rebuilt.isSuccess) return@launch
-                if (attempt < REBUILD_ATTEMPTS) delay(REBUILD_RETRY_MS * attempt)
-            }
-            TunnelBridge.setError("could not reconnect after the network changed")
+            reconnect(activeServerId ?: return@launch)
         }
     }
 
@@ -198,11 +269,13 @@ class PangeaVpnService : VpnService() {
     private fun stopTunnel() {
         activeServerId = null
         applyJob?.cancel()
-        rebuildJob?.cancel()
+        connectJob?.cancel()
         scope.launch {
             withContext(NonCancellable) { runCatchingCancellable { TunnelBridge.stop() } }
-            activeFd?.close()
-            activeFd = null
+            // A connect may have arrived while the core was letting go.
+            if (activeServerId != null) return@launch
+            closeInterface()
+            TunnelBridge.setDisconnected()
             endForeground()
             stopSelf()
         }
@@ -220,8 +293,7 @@ class PangeaVpnService : VpnService() {
 
     override fun onDestroy() {
         TunnelBridge.protector = { true }
-        activeFd?.close()
-        activeFd = null
+        closeInterface()
         scope.cancel()
         super.onDestroy()
     }
@@ -266,8 +338,10 @@ class PangeaVpnService : VpnService() {
             Intent(this, PangeaVpnService::class.java).setAction(ACTION_DISCONNECT),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val blocked = TunnelBridge.holding.value && state != ConnState.CONNECTED
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
+            .setContentText(if (blocked) getString(R.string.vpn_blocking) else null)
             .setSmallIcon(R.drawable.ic_stat_pangea)
             .setContentIntent(openAppIntent())
             .setOngoing(true)

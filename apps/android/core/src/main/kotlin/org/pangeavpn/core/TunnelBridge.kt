@@ -1,6 +1,7 @@
 package org.pangeavpn.core
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,15 @@ object TunnelBridge : StatusSink {
     /** Every state change as the core pushes it. The byte counters in it only
      *  move while [liveStatus] is being collected. */
     val status: StateFlow<TunnelStatus> = _status.asStateFlow()
+
+    private val _holding = MutableStateFlow(false)
+    /** True while the service keeps traffic off the network with no tunnel to
+     *  carry it, which the user can only end by disconnecting. */
+    val holding: StateFlow<Boolean> = _holding.asStateFlow()
+
+    fun setHolding(holding: Boolean) {
+        _holding.value = holding
+    }
 
     private val watchers = MutableStateFlow(0)
 
@@ -107,6 +117,15 @@ object TunnelBridge : StatusSink {
         _status.value = _status.value.copy(state = ConnState.ERROR, detail = detail)
     }
 
+    fun setConnecting() {
+        _status.value = TunnelStatus(state = ConnState.CONNECTING)
+    }
+
+    /** For a stop with no tunnel to stop, where the core pushes nothing. */
+    fun setDisconnected() {
+        _status.value = TunnelStatus()
+    }
+
     suspend fun login(token: String): Session = withContext(Dispatchers.IO) {
         json.decodeFromString(Mobile.login(token))
     }
@@ -155,8 +174,10 @@ object TunnelBridge : StatusSink {
         json.decodeFromString(Mobile.prepare(serverId))
     }
 
-    suspend fun start(fd: Long): Unit = withContext(Dispatchers.IO) {
-        Mobile.start(fd)
+    /** Go owns the duplicate it is given; [tun] stays the caller's. Duplicated
+     *  here, with no suspension before the call, so a cancelled caller leaks none. */
+    suspend fun start(tun: ParcelFileDescriptor): Unit = withContext(Dispatchers.IO) {
+        Mobile.start(tun.dup().detachFd().toLong())
     }
 
     /** The running tunnel's interface under the settings saved now; throws when none runs. */
@@ -164,13 +185,18 @@ object TunnelBridge : StatusSink {
         json.decodeFromString(Mobile.liveConfig())
     }
 
-    /** Moves the running tunnel onto a new interface; Go owns [fd] either way. */
-    suspend fun swapTun(fd: Long): Unit = withContext(Dispatchers.IO) {
-        Mobile.swapTUN(fd)
+    /** Moves the running tunnel onto a new interface; [tun] stays the caller's. */
+    suspend fun swapTun(tun: ParcelFileDescriptor): Unit = withContext(Dispatchers.IO) {
+        Mobile.swapTUN(tun.dup().detachFd().toLong())
     }
 
     suspend fun stop(): Unit = withContext(Dispatchers.IO) {
         Mobile.stop()
+    }
+
+    /** Stops the tunnel for an immediate [start], without reporting disconnected. */
+    suspend fun stopForSwitch(): Unit = withContext(Dispatchers.IO) {
+        Mobile.stopForSwitch()
     }
 
     /** A status pushed while the read was in flight is newer than the read, and

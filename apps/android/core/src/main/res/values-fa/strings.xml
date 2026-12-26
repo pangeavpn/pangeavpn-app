@@ -7,4 +7,5 @@
     <string name="notification_disconnected">قطع شده</string>
     <string name="notification_disconnecting">در حال قطع اتصال</string>
     <string name="notification_error">خطا</string>
+    <string name="vpn_blocking">متصل نیست. تا برقراری دوباره اتصال یا قطع آن توسط شما، ترافیک اینترنت مسدود است.</string>
 </resources>

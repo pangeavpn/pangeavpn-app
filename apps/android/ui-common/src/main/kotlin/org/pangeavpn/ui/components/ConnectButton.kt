@@ -44,11 +44,15 @@ fun ConnectButton(
     state: ConnState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Traffic is held with no tunnel up, so the button has to offer the way out.
+    holding: Boolean = false,
 ) {
-    val busy = state == ConnState.CONNECTING || state == ConnState.DISCONNECTING
-    val connected = state == ConnState.CONNECTED
+    val offersDisconnect = holding && state != ConnState.DISCONNECTING
+    val busy = !offersDisconnect &&
+        (state == ConnState.CONNECTING || state == ConnState.DISCONNECTING)
+    val connected = offersDisconnect || state == ConnState.CONNECTED
 
-    val label = when (state) {
+    val label = if (offersDisconnect) stringResource(R.string.hero_disconnect) else when (state) {
         ConnState.CONNECTED -> stringResource(R.string.hero_disconnect)
         ConnState.CONNECTING -> stringResource(R.string.hero_provisioning)
         ConnState.DISCONNECTING -> stringResource(R.string.hero_disconnecting)

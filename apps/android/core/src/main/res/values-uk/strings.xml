@@ -7,4 +7,5 @@
     <string name="notification_disconnected">ВІДКЛЮЧЕНО</string>
     <string name="notification_disconnecting">ВІДКЛЮЧЕННЯ</string>
     <string name="notification_error">ПОМИЛКА</string>
+    <string name="vpn_blocking">Немає з\'єднання. Інтернет-трафік заблоковано, доки з\'єднання не відновиться або ви не відключитеся.</string>
 </resources>

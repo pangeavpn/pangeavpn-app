@@ -7,4 +7,5 @@
     <string name="notification_disconnected">DISCONNECTED</string>
     <string name="notification_disconnecting">DISCONNECTING</string>
     <string name="notification_error">ERROR</string>
+    <string name="vpn_blocking">Not connected. Internet traffic is blocked until you reconnect or disconnect.</string>
 </resources>

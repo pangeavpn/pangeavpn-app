@@ -77,6 +77,7 @@ fun MainScreen(
         initialValue = connectionViewModel.status.value,
     )
     val uiState by connectionViewModel.uiState.collectAsState()
+    val holding by connectionViewModel.holding.collectAsState()
 
     var showServerSheet by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -172,9 +173,12 @@ fun MainScreen(
 
                 ConnectButton(
                     state = status.state,
+                    holding = holding,
                     modifier = Modifier.padding(top = 18.dp),
                     onClick = {
-                        when (status.state) {
+                        if (holding) {
+                            connectionViewModel.disconnect()
+                        } else when (status.state) {
                             ConnState.CONNECTED -> connectionViewModel.disconnect()
                             ConnState.DISCONNECTED, ConnState.ERROR -> {
                                 onConnectRequested()

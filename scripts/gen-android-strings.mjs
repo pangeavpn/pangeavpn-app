@@ -18,7 +18,8 @@ const CORE_KEYS = new Set([
   "notification_disconnected",
   "notification_error",
   "notification_disconnect",
-  "notification_channel_name"
+  "notification_channel_name",
+  "vpn_blocking"
 ]);
 
 // Notification titles reuse the state wording rather than translating it twice.
@@ -238,6 +239,16 @@ const MOBILE_ONLY = {
     en: "VPN status", es: "Estado de la VPN", fr: "État du VPN",
     ru: "Состояние VPN", uk: "Стан VPN",
     zh: "VPN 状态", ar: "حالة VPN", fa: "وضعیت VPN"
+  },
+  vpn_blocking: {
+    en: "Not connected. Internet traffic is blocked until you reconnect or disconnect.",
+    es: "Sin conexión. El tráfico de Internet está bloqueado hasta que se vuelva a conectar o te desconectes.",
+    fr: "Non connecté. Le trafic Internet est bloqué jusqu'à la reconnexion ou jusqu'à ce que vous vous déconnectiez.",
+    ru: "Нет подключения. Интернет-трафик заблокирован, пока соединение не восстановится или вы не отключитесь.",
+    uk: "Немає з'єднання. Інтернет-трафік заблоковано, доки з'єднання не відновиться або ви не відключитеся.",
+    zh: "未连接。在重新连接或您断开之前，互联网流量将被阻止。",
+    ar: "غير متصل. حركة الإنترنت محظورة حتى يعود الاتصال أو تقطعه.",
+    fa: "متصل نیست. تا برقراری دوباره اتصال یا قطع آن توسط شما، ترافیک اینترنت مسدود است."
   },
   killswitch_title: {
     en: "Kill Switch Active", es: "Kill Switch activo", fr: "Kill Switch actif",

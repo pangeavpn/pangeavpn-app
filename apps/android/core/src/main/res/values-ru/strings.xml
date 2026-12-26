@@ -7,4 +7,5 @@
     <string name="notification_disconnected">ОТКЛЮЧЕНО</string>
     <string name="notification_disconnecting">ОТКЛЮЧЕНИЕ</string>
     <string name="notification_error">ОШИБКА</string>
+    <string name="vpn_blocking">Нет подключения. Интернет-трафик заблокирован, пока соединение не восстановится или вы не отключитесь.</string>
 </resources>
