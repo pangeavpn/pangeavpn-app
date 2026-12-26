@@ -47,6 +47,12 @@ type DaemonEgressPermitter interface {
 	SetDaemonEgress(ctx context.Context, hosts, dedicated []string) error
 }
 
+// Reasserter puts back an armed lock's rules when something else has removed
+// them; restored reports that it had to. It never arms a lock that is off.
+type Reasserter interface {
+	Reassert(ctx context.Context) (restored bool, err error)
+}
+
 // TunnelRef scopes a permit to an adapter: Name is what pf/nftables match on;
 // WindowsLUID avoids a by-name lookup racing a rebuild that reuses the name.
 type TunnelRef struct {

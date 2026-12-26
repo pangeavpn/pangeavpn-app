@@ -228,3 +228,40 @@ func TestStrictReversePathFilterReadsTheHost(t *testing.T) {
 	}
 	t.Logf("strict reverse-path filtering: %v", strict)
 }
+
+// Rules another tool removed are put back, and a cleared lock stays cleared.
+func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
+	for _, backend := range []string{"nft", "iptables"} {
+		t.Run(backend, func(t *testing.T) {
+			h := newLinuxSplitHarness(t, backend == "nft")
+			ctx := t.Context()
+			live := true
+			prevNFT, prevIPT := nftLive, iptLive
+			t.Cleanup(func() { nftLive, iptLive = prevNFT, prevIPT })
+			nftLive = func(context.Context) bool { return live }
+			iptLive = nftLive
+
+			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+				t.Fatal(err)
+			}
+			renders := len(h.renders)
+			if restored, err := h.ks.Reassert(ctx); err != nil || restored || len(h.renders) != renders {
+				t.Fatalf("live rules: restored=%v err=%v", restored, err)
+			}
+			live = false
+			if restored, err := h.ks.Reassert(ctx); err != nil || !restored {
+				t.Fatalf("removed rules: restored=%v err=%v", restored, err)
+			}
+			if got := h.last(); got.backend != backend || !slices.Contains(got.rules.EndpointIPs, "203.0.113.5") {
+				t.Fatalf("restored %+v", got)
+			}
+			if err := h.ks.Clear(ctx); err != nil {
+				t.Fatal(err)
+			}
+			renders = len(h.renders)
+			if restored, err := h.ks.Reassert(ctx); err != nil || restored || len(h.renders) != renders {
+				t.Fatalf("after Clear: restored=%v err=%v", restored, err)
+			}
+		})
+	}
+}

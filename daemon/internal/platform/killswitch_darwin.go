@@ -104,6 +104,36 @@ func (ks *darwinKillSwitch) setState(active, allowLAN bool) {
 func (ks *darwinKillSwitch) Enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	ks.opMu.Lock()
 	defer ks.opMu.Unlock()
+	return ks.enable(ctx, endpointHosts, allowLAN, locked)
+}
+
+// Reassert loads the lock again if pf has been switched off or its anchor
+// flushed. Held under opMu, so it cannot re-arm after a Clear.
+func (ks *darwinKillSwitch) Reassert(ctx context.Context) (bool, error) {
+	ks.opMu.Lock()
+	defer ks.opMu.Unlock()
+
+	active, allowLAN := ks.snapshotState()
+	if !active {
+		return false, nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, pfProbeTimeout)
+	defer cancel()
+	if pfIsEnabled(probeCtx) && pfVerifyLive(probeCtx) == nil {
+		return false, nil
+	}
+	st, err := loadKillSwitchState()
+	if err != nil {
+		return false, fmt.Errorf("kill switch reassert: load state: %w", err)
+	}
+	if err := ks.enable(ctx, st.EndpointIPs, allowLAN, st.Locked); err != nil {
+		return false, fmt.Errorf("kill switch reassert: %w", err)
+	}
+	return true, nil
+}
+
+// enable is Enable with opMu held.
+func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	wasActive, _ := ks.snapshotState()
 
 	ips, err := resolveEndpointHosts(ctx, endpointHosts)
@@ -123,7 +153,7 @@ func (ks *darwinKillSwitch) Enable(ctx context.Context, endpointHosts []string, 
 		// Only skip re-arming if the live anchor still enforces the lock and
 		// carries the split permits; an externally flushed anchor is re-applied.
 		if stringSlicesEqual(prev.EndpointIPs, ips) && prev.AllowLAN == allowLAN && ks.pfSplit.equal(ks.split) {
-			if pfVerifyLive(ctx) == nil {
+			if pfIsEnabled(ctx) && pfVerifyLive(ctx) == nil {
 				return persistLockedUpgrade(prev, locked)
 			}
 		}

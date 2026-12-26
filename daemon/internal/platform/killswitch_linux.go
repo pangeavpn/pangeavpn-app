@@ -25,6 +25,7 @@ func init() {
 var (
 	_ SplitTunnelPermitter  = (*linuxKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*linuxKillSwitch)(nil)
+	_ Reasserter            = (*linuxKillSwitch)(nil)
 )
 
 // Seams so lifecycle tests never run nft or iptables.
@@ -34,6 +35,8 @@ var (
 	nftRemove    = removeNFTRules
 	iptApply     = applyIPTablesRules
 	iptRemove    = removeIPTablesRules
+	nftLive      = nftTableLive
+	iptLive      = iptablesLockLive
 )
 
 type linuxKillSwitch struct {
@@ -202,6 +205,34 @@ func (ks *linuxKillSwitch) Active() bool {
 		return true
 	}
 	return ks.lockLive()
+}
+
+// Reassert re-renders the lock from the persisted state if the armed backend no
+// longer holds it. Held under ks.mu, so it cannot re-arm after a Clear.
+func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+
+	if !ks.active {
+		return false, nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, liveProbeTimeout)
+	defer cancel()
+	live := iptLive
+	if ks.useNFT {
+		live = nftLive
+	}
+	if live(probeCtx) {
+		return false, nil
+	}
+	st, err := loadKillSwitchState()
+	if err != nil {
+		return false, fmt.Errorf("kill switch reassert: load state: %w", err)
+	}
+	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, AllowLAN: ks.allowLAN, Split: ks.split}); err != nil {
+		return false, fmt.Errorf("kill switch reassert %w", err)
+	}
+	return true, nil
 }
 
 // SetSplitEgress lets the daemon's marked bypass sockets out of the lock.

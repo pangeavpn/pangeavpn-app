@@ -3008,7 +3008,25 @@ func (s *Service) kickHealthCheck() {
 	}
 }
 
+// reassertKillSwitch restores an armed lock that another tool removed.
+func (s *Service) reassertKillSwitch(ctx context.Context) {
+	reasserter, ok := s.killSwitch.(platform.Reasserter)
+	if !ok {
+		return
+	}
+	restored, err := reasserter.Reassert(ctx)
+	if err != nil {
+		s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("kill switch: its rules are gone and could not be restored: %v", err))
+		return
+	}
+	if restored {
+		s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch: its rules had been removed; restored them")
+	}
+}
+
 func (s *Service) runHealthCheck(ctx context.Context) {
+	// Ahead of every hold, and for an idle Lockdown lock too.
+	s.reassertKillSwitch(ctx)
 	if s.healthHeld() {
 		return
 	}
@@ -3582,6 +3600,7 @@ func (s *Service) rebuildSilentSession(ctx context.Context, profile state.Profil
 	// Bring-up assumes the kill switch is already armed — true across a rebuild of a
 	// live session, but not when a resume has taken the WFP session out from under us.
 	s.syncDaemonEgress(ctx, daemonEgressHosts(profile))
+	s.reassertKillSwitch(ctx)
 	if !s.killSwitch.Active() {
 		s.logs.Add(state.LogWarn, state.SourceDaemon, "rebuild: kill switch was not armed; re-arming before bring-up")
 		if err := s.killSwitch.Enable(ctx, s.sessionKillSwitchPermits(profile, opts.AllowLAN), opts.AllowLAN, opts.Lockdown); err != nil {
