@@ -52,9 +52,10 @@ func setCrashOutput(dir string) (time.Time, error) {
 		return lastCrash, err
 	}
 	// The runtime keeps its own handle on the file.
-	defer f.Close()
-	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
-		return lastCrash, fmt.Errorf("set crash output: %w", err)
+	setErr := debug.SetCrashOutput(f, debug.CrashOptions{})
+	closeErr := f.Close()
+	if setErr != nil {
+		return lastCrash, fmt.Errorf("set crash output: %w", setErr)
 	}
-	return lastCrash, nil
+	return lastCrash, closeErr
 }
