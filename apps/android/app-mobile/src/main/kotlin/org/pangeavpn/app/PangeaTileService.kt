@@ -7,12 +7,12 @@ import android.service.quicksettings.TileService
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.pangeavpn.core.LastServerStore
 import org.pangeavpn.core.PangeaVpnService
 import org.pangeavpn.core.TunnelBridge
 import org.pangeavpn.core.model.ConnState
@@ -56,14 +56,11 @@ class PangeaTileService : TileService() {
             openApp()
             return
         }
-        val scopeForLaunch = scope ?: CoroutineScope(Dispatchers.Main + Job()).also { scope = it }
-        scopeForLaunch.launch {
-            val lastServer = runCatching { TunnelBridge.getSettings().lastServerId }.getOrNull()
-            if (lastServer.isNullOrEmpty()) {
-                openApp()
-            } else {
-                PangeaVpnService.connect(this@PangeaTileService, lastServer)
-            }
+        val lastServer = LastServerStore(this).get()
+        if (lastServer.isEmpty()) {
+            openApp()
+        } else {
+            PangeaVpnService.connect(this, lastServer)
         }
     }
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.pangeavpn.core.LastServerStore
 import org.pangeavpn.core.PangeaVpnService
 import org.pangeavpn.core.TunnelBridge
 import org.pangeavpn.core.data.SessionRepository
@@ -112,6 +113,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         signingOut = true
         viewModelScope.launch {
             PangeaVpnService.disconnect(getApplication())
+            LastServerStore(getApplication()).set("")
             runCatchingCancellable { SessionRepository.signOut() }
             _state.value = _state.value.copy(signedOut = true)
             signingOut = false

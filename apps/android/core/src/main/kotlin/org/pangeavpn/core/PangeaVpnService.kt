@@ -86,8 +86,10 @@ class PangeaVpnService : VpnService() {
             }
             ACTION_DISCONNECT -> stopTunnel()
             ACTION_APPLY_SETTINGS -> applyLive()
+            SERVICE_INTERFACE, null -> startFromSystem()
         }
-        return START_NOT_STICKY
+        // Sticky while a tunnel is wanted, so a killed service comes back.
+        return if (activeServerId != null) START_STICKY else START_NOT_STICKY
     }
 
     private fun beginForeground() {
@@ -106,7 +108,7 @@ class PangeaVpnService : VpnService() {
             val relied = activeFd != null
             val connect = runCatchingCancellable { establish(serverId) }
             if (connect.isSuccess) {
-                TunnelBridge.setHolding(false)
+                connected(serverId)
             } else if (relied) {
                 reconnect(serverId)
             } else {
@@ -122,6 +124,11 @@ class PangeaVpnService : VpnService() {
         // so there is no moment without one. A no-op when nothing runs.
         withContext(NonCancellable) { TunnelBridge.stopForSwitch() }
         TunnelBridge.start(pfd)
+    }
+
+    private fun connected(serverId: String) {
+        LastServerStore(this).set(serverId)
+        TunnelBridge.setHolding(false)
     }
 
     private suspend fun giveUp(reason: String) {
@@ -144,7 +151,7 @@ class PangeaVpnService : VpnService() {
             withContext(NonCancellable) { runCatchingCancellable { TunnelBridge.stopForSwitch() } }
             if (attempt < REBUILD_ATTEMPTS) TunnelBridge.setConnecting()
             if (runCatchingCancellable { establish(serverId) }.isSuccess) {
-                TunnelBridge.setHolding(false)
+                connected(serverId)
                 return
             }
             // A failed attempt may have left an interface that takes in this
@@ -155,6 +162,23 @@ class PangeaVpnService : VpnService() {
             delay(wait)
             wait = (wait * 2).coerceAtMost(REBUILD_RETRY_MAX_MS)
         }
+    }
+
+    /** Android started the service itself: Always-on VPN, or a restart after the
+     *  process was killed. Traffic is held first, as the network may not be up. */
+    private fun startFromSystem() {
+        beginForeground()
+        if (activeServerId != null) return
+        val serverId = LastServerStore(this).get()
+        // No consent means no interface can be built, so there is nothing to try.
+        if (serverId.isEmpty() || VpnService.prepare(this) != null) {
+            endForeground()
+            stopSelf()
+            return
+        }
+        activeServerId = serverId
+        connectJob?.cancel()
+        connectJob = scope.launch { reconnect(serverId) }
     }
 
     /** Builds the interface for config; a second call replaces the running one in place. */
