@@ -92,7 +92,7 @@ func (m *mapLayer) snapshot(snap *gtk.Snapshot) {
 	scale, ox, oy, placed := m.placement()
 	if !resting || !placed {
 		if r := boxIn(p, x, y, size, now, mapdraw.AllLayers, w, h); r != nil {
-			p.Draw(canvas{snap.AppendCairo(r)}, x, y, size, now)
+			drawInto(snap, r, func(c canvas) { p.Draw(c, x, y, size, now) })
 		}
 		return
 	}
@@ -104,7 +104,7 @@ func (m *mapLayer) snapshot(snap *gtk.Snapshot) {
 	snap.PushOpacity(opacity)
 	m.under.append(snap)
 	if r := boxIn(p, x, y, size, now, mapdraw.Orbit, w, h); r != nil {
-		p.DrawLayers(canvas{snap.AppendCairo(r)}, x, y, size, now, mapdraw.Orbit)
+		drawInto(snap, r, func(c canvas) { p.DrawLayers(c, x, y, size, now, mapdraw.Orbit) })
 	}
 	m.over.append(snap)
 	snap.Pop()
@@ -163,12 +163,12 @@ func (t *mapTexture) keep(p *mapdraw.Painter, l mapdraw.Layers, key mapKey, now 
 		return
 	}
 	img := cairo.CreateImageSurface(cairo.FormatARGB32, pw, ph)
-	defer img.Close()
+	defer closeSurface(img)
 	cr := cairo.Create(img)
 	cr.Translate(key.ox-px0, key.oy-py0)
 	cr.Scale(key.scale, key.scale)
 	p.DrawLayers(canvas{cr}, key.x, key.y, key.size, now, l)
-	cr.Close()
+	closeContext(cr)
 	img.Flush()
 	// cairo's ARGB32 is premultiplied, in native byte order: B, G, R, A
 	// in memory on the little-endian machines the app is built for.

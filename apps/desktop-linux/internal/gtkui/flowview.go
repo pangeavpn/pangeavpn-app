@@ -917,7 +917,7 @@ func (f *flowView) buildSpecial(w *flowWidget, it flow.Item) gtk.Widgetter {
 		x.SetHExpand(true)
 		x.SetVExpand(true)
 		x.SetCanTarget(false)
-		x.SetDrawFunc(func(a *gtk.DrawingArea, cr *cairo.Context, aw, ah int) {
+		setDraw(x, func(a *gtk.DrawingArea, cr *cairo.Context, aw, ah int) {
 			col := a.Color()
 			cr.SetSourceRGBA(float64(col.Red()), float64(col.Green()), float64(col.Blue()), float64(col.Alpha()))
 			cx, cy := float64(aw)/2, float64(ah)/2
@@ -991,7 +991,7 @@ func newSpinner(size int, width float64) *spinner {
 	s.SetHAlign(gtk.AlignCenter)
 	s.SetVAlign(gtk.AlignCenter)
 	s.SetCanTarget(false)
-	s.SetDrawFunc(func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
+	setDraw(s.DrawingArea, func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		r := (float64(min(w, h)) - s.width) / 2
 		cx, cy := float64(w)/2, float64(h)/2
 		track, active := token("spinner_track"), token("spinner_active")

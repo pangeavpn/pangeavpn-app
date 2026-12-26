@@ -73,7 +73,7 @@ func newLoginView(s *Shell) *loginView {
 	v.aside = gtk.NewDrawingArea()
 	v.aside.SetHExpand(true)
 	v.aside.SetVExpand(true)
-	v.aside.SetDrawFunc(v.drawAside)
+	setDraw(v.aside, v.drawAside)
 	asideWrap.SetChild(v.aside)
 	word := named(box(false, 10, "login-wordmark"), "LoginWordmark")
 	word.SetHAlign(gtk.AlignStart)
@@ -286,6 +286,7 @@ func (v *loginView) drawAside(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		p.AddColorStopRGBA(0.62, accent.R, accent.G, accent.B, 0)
 		cr.SetSource(p)
 		cr.Paint()
+		closePattern(p)
 	}
 
 	if v.painter != nil {
@@ -305,6 +306,7 @@ func (v *loginView) drawAside(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		p.AddColorStopRGBA(0.42, bg.R, bg.G, bg.B, 0)
 		cr.SetSource(p)
 		cr.Paint()
+		closePattern(p)
 	}
 }
 
@@ -316,9 +318,13 @@ func (v *loginView) drawGlowingMap(cr *cairo.Context, x, y float64, accent style
 	pad := int(math.Ceil(3 * sigma))
 	size := 300 + 2*pad
 	img := cairo.CreateImageSurface(cairo.FormatARGB32, size, size)
-	v.painter.Draw(canvas{cairo.Create(img)}, float64(pad), float64(pad), 300, time.Now())
+	defer closeSurface(img)
+	on := cairo.Create(img)
+	v.painter.Draw(canvas{on}, float64(pad), float64(pad), 300, time.Now())
+	closeContext(on)
 	img.Flush()
 	glow := cairo.CreateImageSurface(cairo.FormatARGB32, size, size)
+	defer closeSurface(glow)
 	glow.Flush()
 	mapdraw.DropShadow(glow.Data(), img.Data(), size, size, img.Stride(), sigma,
 		mapdraw.RGBA{R: accent.R, G: accent.G, B: accent.B, A: 0.35})

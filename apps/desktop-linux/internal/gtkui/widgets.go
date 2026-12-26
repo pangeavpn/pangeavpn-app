@@ -106,7 +106,7 @@ func newIcon(w, h int) *icon {
 	i.SetHAlign(gtk.AlignCenter)
 	i.SetVAlign(gtk.AlignCenter)
 	i.SetCanTarget(false)
-	i.SetDrawFunc(func(area *gtk.DrawingArea, cr *cairo.Context, w, h int) {
+	setDraw(i.DrawingArea, func(area *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		if i.ic == nil {
 			return
 		}
@@ -166,7 +166,7 @@ func newFlag(w, h int, radius float64) *flag {
 	f.SetHAlign(gtk.AlignStart)
 	f.SetVAlign(gtk.AlignStart)
 	f.SetCanTarget(false)
-	f.SetDrawFunc(func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
+	setDraw(f.DrawingArea, func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		fw, fh := float64(w), float64(h)
 		c := canvas{cr}
 		if f.ic == nil {
@@ -227,7 +227,7 @@ func brandMark(size int, tok string) *gtk.DrawingArea {
 	a.SetContentHeight(size)
 	a.SetVAlign(gtk.AlignCenter)
 	a.SetCanTarget(false)
-	a.SetDrawFunc(func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
+	setDraw(a, func(_ *gtk.DrawingArea, cr *cairo.Context, w, h int) {
 		if logoSurface == nil {
 			img, err := png.Decode(bytes.NewReader(logoPNG))
 			if err != nil {
