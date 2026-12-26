@@ -639,20 +639,32 @@ func TestTheSameNetworkBackLeavesACDNSessionAlone(t *testing.T) {
 func TestProfileCarriesTheCDNsECHConfig(t *testing.T) {
 	node := startNode(t)
 	m := newTestManager()
-	for ech, want := range map[string][]byte{
-		"":           nil,
-		"AAIBAg==":   {0, 2, 1, 2},
-		"AAkBAg==":   nil, // says it is longer than it is
-		"not base64": nil,
-	} {
+	withECH := func(ech string) []byte {
 		p := node.profile(t, time.Now().Add(24*time.Hour))
 		p.CDN = &state.TectonicCDNRoute{Host: "cdn.example", Path: "/ws", ECH: ech}
 		cfg, err := m.config(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Profile.CDN == nil || !slices.Equal(cfg.Profile.CDN.ECH, want) {
-			t.Fatalf("ech %q: CDN route %+v, want ECH %v", ech, cfg.Profile.CDN, want)
+		if cfg.Profile.CDN == nil {
+			t.Fatalf("ech %q: no CDN route", ech)
+		}
+		return cfg.Profile.CDN.ECH
+	}
+	if got := withECH("AAIBAg=="); got != nil {
+		t.Fatalf("ECH %v went to a library with no fallback", got)
+	}
+	prev := passCDNECH
+	passCDNECH = true
+	t.Cleanup(func() { passCDNECH = prev })
+	for ech, want := range map[string][]byte{
+		"":           nil,
+		"AAIBAg==":   {0, 2, 1, 2},
+		"AAkBAg==":   nil, // says it is longer than it is
+		"not base64": nil,
+	} {
+		if got := withECH(ech); !slices.Equal(got, want) {
+			t.Fatalf("ech %q: got %v, want %v", ech, got, want)
 		}
 	}
 }

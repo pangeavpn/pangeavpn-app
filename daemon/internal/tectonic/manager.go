@@ -429,7 +429,10 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 		Shaping:     shaping,
 	}
 	if profile.CDN != nil {
-		p.CDN = &tect.CDNRoute{Host: profile.CDN.Host, Path: profile.CDN.Path, Edge: profile.CDN.Edge, ECH: echConfigList(profile.CDN.ECH)}
+		p.CDN = &tect.CDNRoute{Host: profile.CDN.Host, Path: profile.CDN.Path, Edge: profile.CDN.Edge}
+		if passCDNECH {
+			p.CDN.ECH = echConfigList(profile.CDN.ECH)
+		}
 	}
 	network := ""
 	if m.networkKey != nil {
@@ -448,6 +451,11 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 	}
 	return cfg, nil
 }
+
+// passCDNECH hands the CDN's ECH config to Tectonic. Off until go.mod pins a version that
+// dials without ECH when ECH fails: the pinned one does not, so a network that drops ECH
+// would lose the CDN carrier altogether. Turn it on in the commit that moves the pin.
+var passCDNECH = false
 
 // echConfigList decodes a CDN route's ECH config. One that is not an ECHConfigList is left
 // out rather than refusing the profile: every CDN lane would fail on it.
