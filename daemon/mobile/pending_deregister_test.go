@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func pendingIn(t *testing.T, s *memoryStore) *pendingDeregister {
@@ -147,5 +148,39 @@ func TestWipeForgetsAPendingSlot(t *testing.T) {
 	}
 	if pendingIn(t, s) != nil {
 		t.Fatal("a wipe left the signed-out license behind")
+	}
+}
+
+func TestPendingDeregisterExpires(t *testing.T) {
+	s, ident, h := newSignedInHub(t)
+	h.offline()
+	_ = Deregister()
+	Logout()
+
+	old := pendingIn(t, s)
+	old.SavedAt = time.Now().Add(-pendingDeregisterTTL - time.Minute).Unix()
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Set(keyPendingDeregister, string(raw))
+
+	h.online()
+	if err := RetryPendingDeregister(); err != nil {
+		t.Fatalf("RetryPendingDeregister: %v", err)
+	}
+	if p := pendingIn(t, s); p != nil {
+		t.Fatalf("expired record for %s kept the license", ident.pubB64)
+	}
+	if n := len(h.requestsTo("/api/device/deregister")); n != 0 {
+		t.Fatalf("deregister requests = %d, want none", n)
+	}
+}
+
+func TestPendingDeregisterWithoutADateStartsItsTime(t *testing.T) {
+	s, _ := initForTest(t, map[string]string{keyPendingDeregister: `{"licenseKey":"lk","identityPubkey":"pub"}`})
+	p := pendingIn(t, s)
+	if p == nil || p.SavedAt == 0 {
+		t.Fatalf("pending = %+v, want it kept and dated", p)
 	}
 }

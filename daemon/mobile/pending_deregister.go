@@ -8,11 +8,16 @@ package mobile
 import (
 	"encoding/json"
 	"sync"
+	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
 const keyPendingDeregister = "pendingDeregister"
+
+// pendingDeregisterTTL bounds how long a signed-out account's key stays on the
+// device for a retry; after it the slot is removed from the account's device list.
+const pendingDeregisterTTL = 7 * 24 * time.Hour
 
 // deregGate keeps deregistration and sign-in apart, so neither deletes the
 // registration the other just made for a reused identity.
@@ -21,6 +26,8 @@ var deregGate sync.Mutex
 type pendingDeregister struct {
 	LicenseKey     string `json:"licenseKey"`
 	IdentityPubkey string `json:"identityPubkey"`
+	// SavedAt is in Unix seconds.
+	SavedAt int64 `json:"savedAt,omitempty"`
 }
 
 // slotFreed means the hub no longer lists the device under this account.
@@ -32,7 +39,11 @@ func slotFreed(err error) bool {
 	return err == nil
 }
 
+// loadPendingDeregister returns the slot still to be freed, dropping a record
+// that has expired.
 func loadPendingDeregister() *pendingDeregister {
+	storeGate.Lock()
+	defer storeGate.Unlock()
 	mu.Lock()
 	st := store
 	mu.Unlock()
@@ -43,10 +54,22 @@ func loadPendingDeregister() *pendingDeregister {
 	if json.Unmarshal([]byte(st.Get(keyPendingDeregister)), &p) != nil || p.LicenseKey == "" || p.IdentityPubkey == "" {
 		return nil
 	}
+	switch {
+	case p.SavedAt == 0:
+		// Written before records expired: its time starts now.
+		p.SavedAt = time.Now().Unix()
+		if raw, err := json.Marshal(p); err == nil {
+			st.Set(keyPendingDeregister, string(raw))
+		}
+	case time.Since(time.Unix(p.SavedAt, 0)) > pendingDeregisterTTL:
+		st.Set(keyPendingDeregister, "")
+		return nil
+	}
 	return &p
 }
 
 func savePendingDeregister(p pendingDeregister) {
+	p.SavedAt = time.Now().Unix()
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return

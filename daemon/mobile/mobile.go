@@ -120,6 +120,8 @@ func Init(s SecretStore, p SocketProtector, sk StatusSink, nk NetworkKeyProvider
 	cloak.DialerControl = protectingControl
 	cloak.DialerKeepAlive = cloakKeepAlive
 	_ = startProtectServer(filesDir, logs)
+	// Retries only run from the sign-in screen, so expiry is applied here too.
+	loadPendingDeregister()
 }
 
 // SetPreferredTransport pins one transport, or "" / "auto" for the cascade.
