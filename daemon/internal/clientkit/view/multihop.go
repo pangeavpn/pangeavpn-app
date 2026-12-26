@@ -6,7 +6,11 @@ package view
 // which main uses for tray-driven reconnects, because the renderer cannot
 // import across tsconfigs; here it reuses the region grouping of regions.go.
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
+)
 
 // EntryCandidates are the entry-capable servers outside the exit's region,
 // lightest first, hub order on ties. They point into servers.
@@ -18,7 +22,9 @@ func EntryCandidates(servers []ServerInfo, exitServerID string) []*ServerInfo {
 			candidates = append(candidates, &servers[i])
 		}
 	}
-	sort.SliceStable(candidates, func(a, b int) bool { return LoadOf(*candidates[a]) < LoadOf(*candidates[b]) })
+	sort.SliceStable(candidates, func(a, b int) bool {
+		return clientkit.CompareLoad(candidates[a].ID, LoadOf(*candidates[a]), candidates[b].ID, LoadOf(*candidates[b])) < 0
+	})
 	return candidates
 }
 

@@ -97,15 +97,16 @@ func GroupRegions(servers []ServerInfo) []*Region {
 	return out
 }
 
-// PickNode is the lowest-load node in the region; nodes with no load report
-// sort last. nil for a region without nodes.
+// PickNode is the node the client would use in the region: the lightest, or one
+// of the lightly loaded ones (see clientkit.CompareLoad). Nodes with no load
+// report sort last. nil for a region without nodes.
 func PickNode(region *Region) *ServerInfo {
 	if len(region.Nodes) == 0 {
 		return nil
 	}
 	best := region.Nodes[0]
 	for _, node := range region.Nodes {
-		if LoadOf(*node) < LoadOf(*best) {
+		if clientkit.CompareLoad(node.ID, LoadOf(*node), best.ID, LoadOf(*best)) < 0 {
 			best = node
 		}
 	}

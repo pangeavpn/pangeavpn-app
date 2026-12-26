@@ -13,6 +13,7 @@ import (
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/host"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/mainproc"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/platform"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit"
 )
 
 // Error codes a front end can switch on. Messages are for logs, not users:
@@ -100,6 +101,8 @@ type method func(ctx context.Context, args json.RawMessage) (any, error)
 
 // New builds a Core. It does no I/O; the first Call does.
 func New(opts Options) *Core {
+	// The interface and the reconnect path both pick nodes, in one process.
+	clientkit.SpreadLightLoad()
 	url := opts.DaemonURL
 	if url == "" {
 		url = DefaultDaemonURL

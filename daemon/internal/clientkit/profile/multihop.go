@@ -101,17 +101,9 @@ func EntryCandidates[T Hop](servers []T, exitServerID string) []T {
 			candidates = append(candidates, server)
 		}
 	}
-	// Array.prototype.sort is stable, and loadOf(a) - loadOf(b) has the
-	// sign of the comparison for every finite load.
 	slices.SortStableFunc(candidates, func(a, b T) int {
-		la, lb := multihopLoadOf(a.HopServer()), multihopLoadOf(b.HopServer())
-		switch {
-		case la < lb:
-			return -1
-		case la > lb:
-			return 1
-		}
-		return 0
+		ha, hb := a.HopServer(), b.HopServer()
+		return clientkit.CompareLoad(ha.ID, multihopLoadOf(ha), hb.ID, multihopLoadOf(hb))
 	})
 	return candidates
 }
