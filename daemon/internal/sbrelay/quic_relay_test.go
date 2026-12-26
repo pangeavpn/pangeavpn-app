@@ -226,13 +226,22 @@ func testHysteria2Profile(node quicNode, port, echo int) state.Hysteria2Profile 
 // wait is up, and reports whether it came back whole.
 func echoes(t *testing.T, relayPort, size int, wait time.Duration) bool {
 	t.Helper()
+	conn := dialRelay(t, relayPort)
+	defer conn.Close()
+	return echoesOn(conn, size, wait)
+}
+
+// dialRelay is a local sender. The relay keeps answering the first one it heard.
+func dialRelay(t *testing.T, relayPort int) *net.UDPConn {
+	t.Helper()
 	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: relayPort})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	// Only a WireGuard initiation moves the relay from an earlier call's socket to this one.
-	conn.Write(append([]byte{1, 0, 0, 0}, make([]byte, 144)...))
+	return conn
+}
+
+func echoesOn(conn *net.UDPConn, size int, wait time.Duration) bool {
 	pkt := bytes.Repeat([]byte{0xa5}, size)
 	buf := make([]byte, 2048)
 	for deadline := time.Now().Add(wait); time.Now().Before(deadline); {
@@ -346,14 +355,16 @@ func TestAClampedPacketTravelsInOneDatagram(t *testing.T) {
 		path := newSmallDropper(t, node.port)
 		port := startQUICRelay(t, kind, node, path.port, echo).BoundLocalPort()
 		over := ClampMTU(kind) + 16 + wireGuardOverhead
-		if !echoes(t, port, over, 10*time.Second) {
+		conn := dialRelay(t, port)
+		defer conn.Close()
+		if !echoesOn(conn, over, 10*time.Second) {
 			t.Fatalf("%s: no echo over a clean path", kind)
 		}
 		path.dropping.Store(true)
-		if !echoes(t, port, ClampMTU(kind)+wireGuardOverhead, 5*time.Second) {
+		if !echoesOn(conn, ClampMTU(kind)+wireGuardOverhead, 5*time.Second) {
 			t.Errorf("%s: a full packet at MTU %d needed a second datagram", kind, ClampMTU(kind))
 		}
-		if echoes(t, port, over, time.Second) {
+		if echoesOn(conn, over, time.Second) {
 			t.Errorf("%s: %d bytes fit one datagram too, so the clamp is lower than it needs to be", kind, over)
 		}
 	}

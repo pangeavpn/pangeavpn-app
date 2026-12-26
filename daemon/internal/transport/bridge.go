@@ -2,9 +2,11 @@ package transport
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -15,9 +17,14 @@ const MaxConsecutiveBridgeErrors = 32
 
 // BridgeUDP relays WireGuard's loopback socket to a transport's packet conn as a
 // single-flow NAT; failed deliveries are dropped since WireGuard retries.
+//
+// Any local process can write to the socket, so a new source takes over the
+// replies only once the server answers its handshake: a forged initiation is
+// relayed but never answered.
 func BridgeUDP(ctx context.Context, local *net.UDPConn, remote net.PacketConn, remoteAddr net.Addr) error {
 	errCh := make(chan error, 2)
 	var peer atomic.Pointer[net.UDPAddr]
+	var moving pendingPeers
 	var wg sync.WaitGroup
 	wg.Add(2)
 
@@ -47,7 +54,7 @@ func BridgeUDP(ctx context.Context, local *net.UDPConn, remote net.PacketConn, r
 				if !isWireGuardInitiation(buf[:n]) {
 					continue
 				}
-				peer.Store(addr)
+				moving.add(binary.LittleEndian.Uint32(buf[4:8]), addr)
 			}
 			if _, err := remote.WriteTo(buf[:n], remoteAddr); err != nil {
 				if IsBridgeShutdown(err) {
@@ -84,6 +91,14 @@ func BridgeUDP(ctx context.Context, local *net.UDPConn, remote net.PacketConn, r
 				continue
 			}
 			dst := peer.Load()
+			if index, cookie, ok := wireGuardAnswer(buf[:n]); ok {
+				if addr := moving.answered(index, cookie); addr != nil {
+					dst = addr
+					if !cookie {
+						peer.Store(addr)
+					}
+				}
+			}
 			if dst == nil {
 				continue // no local client observed yet, drop
 			}
@@ -135,12 +150,69 @@ func sameUDPAddr(a, b *net.UDPAddr) bool {
 	return a.Port == b.Port && a.IP.Equal(b.IP)
 }
 
-// wireGuardInitiationLen is a WireGuard handshake-initiation datagram: message
-// type 1 plus three zero reserved bytes, 148 bytes total.
-const wireGuardInitiationLen = 148
+// WireGuard message lengths: a handshake initiation (type 1), the response to
+// it (type 2) and the cookie reply (type 3).
+const (
+	wireGuardInitiationLen = 148
+	wireGuardResponseLen   = 92
+	wireGuardCookieLen     = 64
+)
 
-// isWireGuardInitiation gates re-pinning the reply peer: a forged initiation
-// only diverts ciphertext the forger cannot read.
+// isWireGuardInitiation reports a handshake-initiation datagram: message type 1
+// plus three zero reserved bytes.
 func isWireGuardInitiation(pkt []byte) bool {
 	return len(pkt) == wireGuardInitiationLen && pkt[0] == 1 && pkt[1] == 0 && pkt[2] == 0 && pkt[3] == 0
+}
+
+// wireGuardAnswer reads the initiation's sender index back out of a server's
+// answer to it; cookie reports a cookie reply, which accepts no handshake.
+func wireGuardAnswer(pkt []byte) (index uint32, cookie, ok bool) {
+	switch {
+	case len(pkt) == wireGuardResponseLen && pkt[0] == 2 && pkt[1] == 0 && pkt[2] == 0 && pkt[3] == 0:
+		return binary.LittleEndian.Uint32(pkt[8:12]), false, true
+	case len(pkt) == wireGuardCookieLen && pkt[0] == 3 && pkt[1] == 0 && pkt[2] == 0 && pkt[3] == 0:
+		return binary.LittleEndian.Uint32(pkt[4:8]), true, true
+	}
+	return 0, false, false
+}
+
+// maxPendingPeers is far more than one device has in flight, so forged
+// initiations would have to flood within one round trip to push its own out.
+const maxPendingPeers = 256
+
+// pendingPeers are new sources whose initiations await the server's answer,
+// by sender index.
+type pendingPeers struct {
+	mu    sync.Mutex
+	addrs map[uint32]*net.UDPAddr
+	order []uint32 // oldest first
+}
+
+func (p *pendingPeers) add(index uint32, addr *net.UDPAddr) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.addrs == nil {
+		p.addrs = make(map[uint32]*net.UDPAddr)
+	}
+	if _, known := p.addrs[index]; !known {
+		if len(p.order) == maxPendingPeers {
+			delete(p.addrs, p.order[0])
+			p.order = p.order[1:]
+		}
+		p.order = append(p.order, index)
+	}
+	p.addrs[index] = addr
+}
+
+// answered is the source that sent the initiation with index, or nil. An
+// accepted handshake clears it; a cookie reply leaves it to try again.
+func (p *pendingPeers) answered(index uint32, cookie bool) *net.UDPAddr {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	addr := p.addrs[index]
+	if addr != nil && !cookie {
+		delete(p.addrs, index)
+		p.order = slices.DeleteFunc(p.order, func(i uint32) bool { return i == index })
+	}
+	return addr
 }

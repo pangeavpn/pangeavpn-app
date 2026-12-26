@@ -168,3 +168,62 @@ func TestIsBridgeShutdown(t *testing.T) {
 		t.Error("a per-datagram failure must not end the bridge")
 	}
 }
+
+// Any local process can write to the port: the replies follow a new source only
+// once the server has answered its handshake.
+func TestBridgeUDP_OnlyAnAnsweredInitiationMovesThePeer(t *testing.T) {
+	listen := func() *net.UDPConn {
+		c, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	local, remote, server := listen(), listen(), listen()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = BridgeUDP(ctx, local, remote, server.LocalAddr()) }()
+
+	message := func(length int, kind byte, indexAt int, index byte) []byte {
+		p := make([]byte, length)
+		p[0], p[indexAt] = kind, index
+		return p
+	}
+	read := func(c *net.UDPConn) []byte {
+		buf := make([]byte, 2048)
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, err := c.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return buf[:n]
+	}
+	up := func(from *net.UDPConn, p []byte) {
+		if _, err := from.WriteToUDP(p, local.LocalAddr().(*net.UDPAddr)); err != nil {
+			t.Fatal(err)
+		}
+		read(server)
+	}
+	down := func(p []byte, to *net.UDPConn) {
+		if _, err := server.WriteToUDP(p, remote.LocalAddr().(*net.UDPAddr)); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(to); len(got) != len(p) {
+			t.Fatalf("got %d bytes, want %d", len(got), len(p))
+		}
+	}
+
+	device, forger, rebound := listen(), listen(), listen()
+	data := []byte("data")
+	up(device, message(wireGuardInitiationLen, 1, 4, 1))
+	up(forger, message(wireGuardInitiationLen, 1, 4, 2))
+	up(forger, message(wireGuardInitiationLen, 1, 4, 3))
+	down(data, device)
+
+	up(rebound, message(wireGuardInitiationLen, 1, 4, 9))
+	down(message(wireGuardCookieLen, 3, 4, 9), rebound)
+	down(data, device)
+	down(message(wireGuardResponseLen, 2, 8, 9), rebound)
+	down(data, rebound)
+}

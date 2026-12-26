@@ -330,10 +330,13 @@ func TestDirectSession_OnlyAnInitiationStartsTheRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectUp(t, s, string(initiation()))
-	s.down <- []byte("reply")
+	// The server's answer to that initiation is what moves the replies to wg.
+	response := make([]byte, wireGuardResponseLen)
+	response[0] = 2
+	s.down <- response
 	buf := make([]byte, 2048)
 	wg.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if n, err := wg.Read(buf); err != nil || string(buf[:n]) != "reply" {
+	if n, err := wg.Read(buf); err != nil || n != len(response) {
 		t.Fatalf("the relay returned %q, %v", buf[:n], err)
 	}
 
