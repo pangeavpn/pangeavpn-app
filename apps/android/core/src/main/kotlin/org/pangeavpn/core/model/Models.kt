@@ -38,6 +38,9 @@ data class Server(
     val region: String,
     val country: String,
     val load: Int?,
+    /** Where the server stands, in degrees; the core leaves both out when it does not know. */
+    val lat: Double? = null,
+    val lon: Double? = null,
 )
 
 @Serializable

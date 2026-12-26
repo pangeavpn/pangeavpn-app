@@ -39,6 +39,7 @@ import org.pangeavpn.core.model.TunnelStatus
 import org.pangeavpn.core.nodeFor
 import org.pangeavpn.core.pickNode
 import org.pangeavpn.core.regionOfServer
+import org.pangeavpn.core.serverForConnect
 import org.pangeavpn.core.shownServerId
 import org.pangeavpn.core.viewmodel.ConnectionViewModel
 import org.pangeavpn.core.viewmodel.SettingsViewModel
@@ -133,7 +134,10 @@ fun MainScreen(connectionViewModel: ConnectionViewModel, settingsViewModel: Sett
                             ConnState.CONNECTED -> connectionViewModel.disconnect()
                             ConnState.DISCONNECTED, ConnState.ERROR -> {
                                 val serverId = uiState.selectedServerId
-                                    ?: regions.firstOrNull()?.let { pickNode(it).id }
+                                    ?: serverForConnect(
+                                        uiState.servers,
+                                        afterFailure = status.state == ConnState.ERROR,
+                                    )?.id
                                 serverId?.let(connectionViewModel::connect)
                             }
                             ConnState.CONNECTING, ConnState.DISCONNECTING -> Unit

@@ -79,12 +79,13 @@ fun regionSlots(regions: List<Region>, selectedKey: String?, slots: Int = REGION
 /**
  * Uniform pick from the lightly loaded servers, falling back to all of them
  * when every server is congested or none reports load. Deliberately not
- * load-proportional, so clients do not herd onto one node.
+ * load-proportional, so clients do not herd onto one node. With a [near], only
+ * from the servers there.
  */
-fun pickRandomServer(servers: List<Server>, random: Random = Random.Default): Server? {
+fun pickRandomServer(servers: List<Server>, random: Random = Random.Default, near: DevicePlace? = null): Server? {
     if (servers.isEmpty()) return null
     val light = servers.filter { server -> server.load?.let { it <= PREFERRED_MAX_LOAD } == true }
-    val pool = light.ifEmpty { servers }
+    val pool = nearestServers(light.ifEmpty { servers }, near)
     return pool[random.nextInt(pool.size)]
 }
 
