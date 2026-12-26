@@ -44,6 +44,9 @@ type linuxKillSwitch struct {
 	active   bool
 	useNFT   bool // true = nftables, false = iptables
 	allowLAN bool
+	// clearing: a Clear was asked for since the last Enable, so a failed one
+	// must not have Reassert put the lock back.
+	clearing bool
 	// split is what every render carries for split tunnelling; never persisted.
 	split splitPermits
 	// shared is every daemon-only address seen this process; no render permits it to all apps.
@@ -107,6 +110,7 @@ func (ks *linuxKillSwitch) Enable(ctx context.Context, endpointHosts []string, a
 	// failure still leaves them trackable by Clear.
 	ks.active = true
 	ks.allowLAN = allowLAN
+	ks.clearing = false
 
 	// Saved only after the rules land: saving first let a failed re-apply leave
 	// phantom state that the next attempt's equality check would match.
@@ -174,6 +178,7 @@ func (ks *linuxKillSwitch) Clear(ctx context.Context) error {
 	defer ks.mu.Unlock()
 	// Dropped first: a re-arm after a failed Clear must not bring the permits back.
 	ks.split, ks.shared = splitPermits{}, nil
+	ks.clearing = true
 
 	// Tear down both backends unconditionally: which one is live cannot be
 	// trusted after a restart (useNFT is in-memory only, never persisted).
@@ -213,7 +218,7 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 
-	if !ks.active {
+	if !ks.active || ks.clearing {
 		return false, nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, liveProbeTimeout)

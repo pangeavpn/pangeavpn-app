@@ -64,7 +64,10 @@ func (e *pfSplitError) Unwrap() error { return e.err }
 type darwinKillSwitch struct {
 	// opMu serialises Enable/Update/Clear; stateMu guards the flags so
 	// Active() (called by every /status) never queues behind a slow op.
-	opMu     sync.Mutex
+	opMu sync.Mutex
+	// clearing: a Clear was asked for since the last Enable, so a failed one
+	// must not have Reassert put the lock back. Guarded by opMu.
+	clearing bool
 	stateMu  sync.Mutex
 	active   bool
 	allowLAN bool
@@ -104,7 +107,11 @@ func (ks *darwinKillSwitch) setState(active, allowLAN bool) {
 func (ks *darwinKillSwitch) Enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	ks.opMu.Lock()
 	defer ks.opMu.Unlock()
-	return ks.enable(ctx, endpointHosts, allowLAN, locked)
+	err := ks.enable(ctx, endpointHosts, allowLAN, locked)
+	if err == nil {
+		ks.clearing = false
+	}
+	return err
 }
 
 // Reassert loads the lock again if pf has been switched off or its anchor
@@ -114,7 +121,7 @@ func (ks *darwinKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	defer ks.opMu.Unlock()
 
 	active, allowLAN := ks.snapshotState()
-	if !active {
+	if !active || ks.clearing {
 		return false, nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, pfProbeTimeout)
@@ -257,6 +264,7 @@ func (ks *darwinKillSwitch) Clear(ctx context.Context) error {
 	defer ks.opMu.Unlock()
 	// Dropped first: a re-arm after a failed Clear must not bring the permits back.
 	ks.split, ks.egressGID, ks.shared = splitPermits{}, 0, nil
+	ks.clearing = true
 
 	if err := pfRemoveAnchor(ctx); err != nil {
 		return fmt.Errorf("kill switch clear: remove anchor: %w", err)

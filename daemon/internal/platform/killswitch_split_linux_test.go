@@ -255,6 +255,19 @@ func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
 			if got := h.last(); got.backend != backend || !slices.Contains(got.rules.EndpointIPs, "203.0.113.5") {
 				t.Fatalf("restored %+v", got)
 			}
+			// A Clear that failed half way is not undone behind the user's back.
+			prevNFTRemove, prevIPTRemove := nftRemove, iptRemove
+			t.Cleanup(func() { nftRemove, iptRemove = prevNFTRemove, prevIPTRemove })
+			nftRemove = func(context.Context) error { return errors.New("busy") }
+			iptRemove = nftRemove
+			if err := h.ks.Clear(ctx); err == nil {
+				t.Fatal("Clear succeeded with a failing backend")
+			}
+			renders = len(h.renders)
+			if restored, err := h.ks.Reassert(ctx); err != nil || restored || len(h.renders) != renders {
+				t.Fatalf("after a failed Clear: restored=%v err=%v", restored, err)
+			}
+			nftRemove, iptRemove = prevNFTRemove, prevIPTRemove
 			if err := h.ks.Clear(ctx); err != nil {
 				t.Fatal(err)
 			}
