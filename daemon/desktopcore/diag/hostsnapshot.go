@@ -81,14 +81,20 @@ const DarwinSoftwarePattern = "vpn|nord|mullvad|proton|express|surfshark|cybergh
 // route's interface + address, the resolver, any system proxy/PAC, and a
 // filtered pass over processes and the system-trust CAs together show whether a
 // filter or TLS interceptor (e.g. Zscaler) sits in front of this Mac. The
-// diagnostics redactor keeps RFC1918/link-local addresses, so a VPN client's
-// private addresses survive while real endpoints are stripped.
+// diagnostics redactor keeps link-local and most RFC1918 addresses, so the LAN's
+// shape survives while real endpoints are stripped. Hardware addresses, the
+// gateway column, DNS search domains and proxy host names are never read out:
+// each can place or name the sender.
 var darwinScript = strings.Join([]string{
 	"echo '## os'; sw_vers 2>/dev/null",
-	"echo '## interfaces'; ifconfig 2>/dev/null",
+	"echo '## interfaces'; ifconfig 2>/dev/null | grep -Ewv 'ether|lladdr'",
 	"echo '## default route'; route -n get default 2>/dev/null",
-	"echo '## routing table (inet)'; netstat -rn -f inet 2>/dev/null | head -n 40",
-	"echo '## dns'; scutil --dns 2>/dev/null | grep -Ei 'nameserver|if_index|reach|domain' | head -n 40",
+	// Destination, flags and interface. netstat shortens a network to "203.0.113",
+	// so the prefix length is written back for the redactor to recognise it.
+	"echo '## routing table (inet)'; netstat -rn -f inet 2>/dev/null | head -n 40 | " +
+		"awk 'NF >= 4 { if ($1 ~ /^[0-9]+([.][0-9]+)?([.][0-9]+)?$/) $1 = $1 \"/\" 8 * split($1, o, \".\"); print $1, $3, $4 }'",
+	"echo '## dns'; scutil --dns 2>/dev/null | grep -Ei 'nameserver|if_index|reach' | head -n 40; " +
+		"echo \"search domains: $(scutil --dns 2>/dev/null | grep -c 'search domain')\"",
 	// Does outbound UDP work at all, and does QUIC on 443 specifically? A filter
 	// that blocks UDP/443 (common with Zscaler) stops hysteria2/tuic while leaving
 	// DNS/UDP53 alone, so the two lines together localise the block.
@@ -98,7 +104,7 @@ var darwinScript = strings.Join([]string{
 		"else echo 'udp/53: dig unavailable'; fi; " +
 		"if curl --http3-only -s -o /dev/null -m 4 https://cloudflare.com 2>/dev/null; then echo 'quic udp/443 to cloudflare: ok'; " +
 		"else echo 'quic udp/443 to cloudflare: failed (blocked, or this curl lacks http3)'; fi",
-	"echo '## system proxies'; scutil --proxy 2>/dev/null",
+	"echo '## system proxies'; scutil --proxy 2>/dev/null | grep -E '(Enable|Port|ExcludeSimpleHostnames) :'",
 	"echo '## network services'; networksetup -listnetworkserviceorder 2>/dev/null",
 	"echo '## interceptor/security software (processes)'; ps -axo comm= 2>/dev/null | grep -Ei '" + DarwinSoftwarePattern + "' | sort -u | head -n 60",
 	"echo '## system-trust CAs matching known interceptors'; security find-certificate -a /Library/Keychains/System.keychain 2>/dev/null | grep -i labl | grep -Ei '" + DarwinSoftwarePattern + "' | sort -u | head -n 40",

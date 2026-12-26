@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -117,5 +119,41 @@ func TestDarwinSnapshotJoinsProbes(t *testing.T) {
 	boom := errors.New("probe failed")
 	if _, err := CollectDarwinHostSnapshot(context.Background(), []func(context.Context) (string, error){probe("", boom)}); err == nil {
 		t.Fatal("a failed probe must fail the snapshot")
+	}
+}
+
+// The macOS script runs here against stand-ins for the tools it reads, with
+// made-up values in the shapes they print.
+func TestDarwinScriptLeavesOutIdentifiers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs /bin/sh")
+	}
+	dir := t.TempDir()
+	for name, out := range map[string]string{
+		"ifconfig": "en0: flags=8863<UP> mtu 1500\n\tether 3c:22:fb:0a:9b:01\n\tinet 192.168.1.4 netmask 0xffffff00",
+		"netstat":  "Destination Gateway Flags Netif Expire\ndefault 0:1b:2:3c:4:5 UGScg en0\n203.0.113 link#14 UCS en0",
+		"scutil": "nameserver[0] : 192.168.1.1\n  search domain[0] : corp.example\n  domain : campus.example\n" +
+			"  HTTPEnable : 1\n  HTTPPort : 8080\n  HTTPProxy : proxy.corp.example\n  ProxyAutoConfigURLString : http://pac.corp.example/p",
+		"curl": "", "dig": "", "ps": "", "security": "", "sw_vers": "", "route": "", "networksetup": "",
+	} {
+		script := "#!/bin/sh\ncat <<'END'\n" + out + "\nEND\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := runSnapshot(context.Background(), "/bin/sh", []string{"-c", darwinScript}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"3c:22:fb", "0:1b:2", "link#14", "corp.example", "campus.example"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%q survived:\n%s", gone, out)
+		}
+	}
+	for _, kept := range []string{"inet 192.168.1.4", "default UGScg en0", "203.0.113/24 UCS en0", "search domains: 1", "HTTPPort : 8080"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("lost %q:\n%s", kept, out)
+		}
 	}
 }
