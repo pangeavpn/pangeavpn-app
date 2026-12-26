@@ -63,9 +63,11 @@ func (m *wireGuardGoManager) startWindows(ctx context.Context, profile state.Wir
 		state.LogDebug,
 		state.SourceWireGuard,
 		fmt.Sprintf(
-			"wireguard profile summary: tunnel=%s addresses=%s dns=%s endpoints=%s",
+			// Never the tunnel address: the hub can map it to the account, and
+			// this log goes into diagnostics reports.
+			"wireguard profile summary: tunnel=%s addresses=%d dns=%s endpoints=%s",
 			profile.TunnelName,
-			formatDebugStringList(parsed.addresses),
+			len(parsed.addresses),
 			formatDebugStringList(parsed.dnsServers),
 			formatDebugStringList(parsed.endpointHosts),
 		),

@@ -6,7 +6,8 @@ import "testing"
 // these are spot checks with the TS module's output.
 func TestRedactDiagnostics(t *testing.T) {
 	for _, c := range []struct{ line, home, want string }{
-		{"route 10.8.0.2/32 via 8.8.8.8", "", "route 10.8.0.2/32 via [redacted:ipv4]"},
+		{"route 10.8.0.2/32 via 8.8.8.8", "", "route [redacted:ipv4]/32 via [redacted:ipv4]"},
+		{"utun4 inet 10.10.1.37 --> 10.10.1.37, lan 192.168.1.4", "", "utun4 inet [redacted:ipv4] --> [redacted:ipv4], lan 192.168.1.4"},
 		{"token login rejected for K7M2-9QXD-4RTB-8WZC-3NVF-6HJP (401)", "", "token login rejected for [redacted:accountNumber] (401)"},
 		{"this does work with wifi only", "", "this does work with wifi only"},
 		{"open D:\\Profiles\\dana\\AppData\\x.exe failed", "D:\\Profiles\\dana", "open [redacted:user]\\AppData\\x.exe failed"},

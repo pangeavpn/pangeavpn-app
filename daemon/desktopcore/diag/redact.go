@@ -36,16 +36,17 @@ func octets(value string) []float64 {
 	return parts
 }
 
-// IsKeptIPv4 is isKeptIpv4: loopback, RFC1918, link-local and the
-// unspecified/broadcast addresses. These say how the tunnel was wired and
-// identify nobody, so they survive.
+// IsKeptIPv4 is isKeptIpv4: loopback, 172.16/12, 192.168/16, link-local and
+// the unspecified/broadcast addresses. These say how the machine was wired and
+// identify nobody, so they survive. 10/8 does not: the tunnel pools live there,
+// and a device's own tunnel address names its account to the hub.
 func IsKeptIPv4(value string) bool {
 	parts := octets(value)
 	if parts == nil {
 		return true
 	}
 	a, b := parts[0], parts[1]
-	if a == 127 || a == 10 || a == 0 {
+	if a == 127 || a == 0 {
 		return true
 	}
 	if a == 172 && b >= 16 && b <= 31 {

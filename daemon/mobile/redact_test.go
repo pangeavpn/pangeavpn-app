@@ -193,7 +193,7 @@ func TestRedactRemovesEachSecretAndKeepsTheLine(t *testing.T) {
 }
 
 func TestRedactKeepsTunnelAddresses(t *testing.T) {
-	line := "route 10.8.0.2/32 via 192.168.1.1, daemon listening on 127.0.0.1:7890, link-local 169.254.3.9"
+	line := "route 192.168.8.2/32 via 192.168.1.1, daemon listening on 127.0.0.1:7890, link-local 169.254.3.9"
 	if got := redactDiagnostics(line, currentHome()); got != line {
 		t.Fatalf("got %q, want %q", got, line)
 	}
@@ -201,7 +201,10 @@ func TestRedactKeepsTunnelAddresses(t *testing.T) {
 	if got := redactDiagnostics(probe, currentHome()); got != probe {
 		t.Fatalf("got %q, want %q", got, probe)
 	}
-	for ip, want := range map[string]bool{"10.0.0.1": true, "172.31.255.254": true, "172.32.0.1": false, "8.8.8.8": false} {
+	if got := redactDiagnostics("addresses=10.10.1.37/32", ""); got != "addresses=[redacted:ipv4]/32" {
+		t.Fatalf("tunnel address survived: %q", got)
+	}
+	for ip, want := range map[string]bool{"10.0.0.1": false, "172.31.255.254": true, "172.32.0.1": false, "8.8.8.8": false} {
 		if got := isKeptIPv4(ip); got != want {
 			t.Errorf("isKeptIPv4(%q) = %v, want %v", ip, got, want)
 		}
@@ -242,7 +245,7 @@ func TestRedactKeepsLineCount(t *testing.T) {
 	block := strings.Join([]string{
 		"2026-09-13T10:22:31.000Z [log] connecting to fra-01",
 		"2026-09-13T10:22:31.400Z [log] peer key " + redactWGKey,
-		"2026-09-13T10:22:33.900Z [log] handshake ok via 10.8.0.1",
+		"2026-09-13T10:22:33.900Z [log] handshake ok via 192.168.8.1",
 	}, "\n")
 	out := redactDiagnostics(block, currentHome())
 	if got := len(strings.Split(out, "\n")); got != 3 {
@@ -251,7 +254,7 @@ func TestRedactKeepsLineCount(t *testing.T) {
 	if strings.Contains(out, redactWGKey) {
 		t.Fatalf("leaked the key in: %s", out)
 	}
-	for _, want := range []string{"connecting to fra-01", "handshake ok via 10.8.0.1"} {
+	for _, want := range []string{"connecting to fra-01", "handshake ok via 192.168.8.1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lost %q in: %s", want, out)
 		}

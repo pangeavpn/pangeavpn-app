@@ -302,8 +302,9 @@ func homeDirRule(homeDir string) redactRule {
 	return boundedRule{re: re, follows: isHomePathEnd, repl: constant(redactedUser)}.apply
 }
 
-// isKeptIPv4 keeps loopback, RFC1918, link-local and the unspecified and
-// broadcast addresses: they say how the tunnel was wired and identify nobody.
+// isKeptIPv4 keeps loopback, 172.16/12, 192.168/16, link-local and the
+// unspecified and broadcast addresses: they say how the device was wired and
+// identify nobody. 10/8 does not: the tunnel pools live there.
 func isKeptIPv4(value string) bool {
 	parts := strings.Split(value, ".")
 	if len(parts) != 4 {
@@ -318,7 +319,7 @@ func isKeptIPv4(value string) bool {
 		n[i] = v
 	}
 	switch {
-	case n[0] == 127 || n[0] == 10 || n[0] == 0:
+	case n[0] == 127 || n[0] == 0:
 		return true
 	case n[0] == 172 && n[1] >= 16 && n[1] <= 31:
 		return true
