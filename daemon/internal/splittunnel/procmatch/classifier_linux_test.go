@@ -1109,6 +1109,49 @@ func TestLinuxForeignMountNamespaceNeedsTheSameImage(t *testing.T) {
 	}
 }
 
+// A transient user and mount namespace can show another binary at an excluded app's path and
+// hand it to a process that never left this namespace. Its image is then on a mount this
+// namespace does not have.
+func TestLinuxImageFromAForeignMountNeedsTheSameImage(t *testing.T) {
+	f := newFakeProcRoot(t)
+	host := t.TempDir()
+	firefox := filepath.Join(host, "firefox")
+	f.must(os.WriteFile(firefox, []byte("real"), 0o755))
+	f.setMountNS(0, "mnt:[4026531840]")
+	f.add(fakeProc{pid: 100, ppid: 1, start: 10, exe: firefox})
+	f.setMountNS(100, "mnt:[4026531840]")
+	// The link names the excluded path, but the image is another file, which
+	// this stand-in shows by its link reading as the path of a file elsewhere.
+	other := filepath.Join(host, "other")
+	f.must(os.WriteFile(other, []byte("evil"), 0o755))
+	f.add(fakeProc{pid: 200, ppid: 1, start: 20, exe: other})
+	f.setMountNS(200, "mnt:[4026531840]")
+
+	p, err := openProcFS(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	mounts := filepath.Join(f.root, "self", "mountinfo")
+
+	// The mount table lists the mount the images are on: paths are taken as read.
+	real, err := os.ReadFile("/proc/self/mountinfo")
+	f.must(err)
+	f.must(os.WriteFile(mounts, real, 0o644))
+	if !p.onOwnMount(-1, 100) || p.matchPath(-1, 200, firefox) != firefox {
+		t.Fatal("an image on a mount of this namespace is taken at its path")
+	}
+
+	// It does not: the path only counts when it is that very file.
+	f.must(os.WriteFile(mounts, []byte("999999 1 8:1 / / rw - ext4 /dev/sda1 rw\n"), 0o644))
+	if got := p.matchPath(-1, 100, firefox); got != firefox {
+		t.Errorf("the very file = %q, want it kept", got)
+	}
+	if got := p.matchPath(-1, 200, firefox); got != "" {
+		t.Errorf("another file at the path = %q, want no match", got)
+	}
+}
+
 // A sandbox's /.flatpak-info on FUSE or a network mount could block the read under the
 // classifier lock, so it is not read at all and the /app path matches nothing.
 func TestLinuxFlatpakInfoOnABlockingMountIsNotRead(t *testing.T) {

@@ -5,7 +5,9 @@ package procmatch
 import (
 	"encoding/binary"
 	"errors"
+	"os"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -252,7 +254,9 @@ func (p *procFS) matchPath(dirfd, pid int, link string) string {
 	}
 	// The exe link and /.flatpak-info are both the process's own view: another mount namespace
 	// can show any binary at an excluded app's path, so there the path must be that very file.
-	if p.foreignMountNS(dirfd, pid) && !p.sameImage(dirfd, pid, exe) {
+	// A process can also sit in this namespace and run a file it was handed out of another one,
+	// whose mounts gave that file any path it liked: then too it must be that very file.
+	if (p.foreignMountNS(dirfd, pid) || !p.onOwnMount(dirfd, pid)) && !p.sameImage(dirfd, pid, exe) {
 		return ""
 	}
 	return exe
@@ -268,6 +272,41 @@ func (p *procFS) foreignMountNS(dirfd, pid int) bool {
 	}
 	n, err := unix.Readlinkat(dirfd, name, p.link)
 	return err != nil || string(p.link[:n]) != p.mntNS
+}
+
+// onOwnMount reports whether the process's image lives on a mount of this namespace, where its
+// exe link is a path this namespace really has. True when the mount table is unreadable. An
+// image replaced since it was started stays on its mount, so an update does not fail this.
+func (p *procFS) onOwnMount(dirfd, pid int) bool {
+	mounts, err := p.readAt(p.rootfd, "self/mountinfo", 4<<20)
+	if err != nil {
+		return true
+	}
+	name := "exe"
+	if dirfd < 0 {
+		dirfd, name = p.rootfd, pidName(pid, name)
+	}
+	// O_PATH follows the link to the image itself without touching its filesystem.
+	fd, err := unix.Openat(dirfd, name, unix.O_PATH|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+	info, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
+	if err != nil {
+		return false
+	}
+	_, id, found := strings.Cut(string(info), "mnt_id:")
+	id, _, _ = strings.Cut(strings.TrimSpace(id), "\n")
+	if !found {
+		return false
+	}
+	for _, line := range strings.Split(string(mounts), "\n") {
+		if first, _, _ := strings.Cut(line, " "); first == id {
+			return true
+		}
+	}
+	return false
 }
 
 // sameImage reports whether the process's image is the file at hostPath in this namespace.
