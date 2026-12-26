@@ -219,6 +219,11 @@ func (s *ConfigStore) persistLocked(cfg Config) error {
 	}
 
 	if prev, err := os.ReadFile(s.path); err == nil && len(prev) > 0 {
+		// A backup of credentials being removed or replaced would outlive the
+		// sign-out that dropped them, so it takes the new config instead.
+		if !s.keepsEveryProfile(prev, cfg) {
+			prev = payload
+		}
 		_ = os.WriteFile(s.path+".bak", prev, 0o600)
 	}
 
@@ -233,6 +238,30 @@ func (s *ConfigStore) persistLocked(cfg Config) error {
 	}
 
 	return nil
+}
+
+// keepsEveryProfile reports whether each profile in the stored file prev is
+// still in next, unchanged. An unreadable prev counts as not kept.
+func (s *ConfigStore) keepsEveryProfile(prev []byte, next Config) bool {
+	old, _, err := s.decodeConfig(prev)
+	if err != nil {
+		return false
+	}
+	kept := make(map[string]bool, len(next.Profiles))
+	for _, p := range next.Profiles {
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return false
+		}
+		kept[string(raw)] = true
+	}
+	for _, p := range old.Profiles {
+		raw, err := json.Marshal(p)
+		if err != nil || !kept[string(raw)] {
+			return false
+		}
+	}
+	return true
 }
 
 func marshalConfig(cfg Config) ([]byte, error) {

@@ -3,6 +3,7 @@ package state_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
@@ -313,5 +314,30 @@ func TestNewConfigStore_CleansUpStaleTempFile(t *testing.T) {
 	}
 	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
 		t.Fatalf("expected stale tmp file to be cleaned up, stat err = %v", err)
+	}
+}
+
+// Removing or replacing a profile must not leave its credentials in the backup.
+func TestConfigStore_BackupDropsRemovedProfiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cs, err := state.NewConfigStore(path)
+	if err != nil {
+		t.Fatalf("NewConfigStore: %v", err)
+	}
+	gone := testProfile("p1")
+	gone.Cloak.Password = "marker-removed-password"
+	for _, profiles := range [][]state.Profile{{gone}, {}} {
+		if err := cs.Set(state.Config{Profiles: profiles}); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
+	}
+	for _, file := range []string{path, path + ".bak"} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if strings.Contains(string(raw), "marker-removed-password") {
+			t.Fatalf("%s still holds the removed credential", file)
+		}
 	}
 }
