@@ -271,6 +271,7 @@ func RestoreSession() (string, error) {
 	scope, ident := scopeLocked(), identity
 	mu.Unlock()
 	if scope.licenseKey == "" {
+		dropSignedOutCaches()
 		return "", errors.New("mobile: no stored session")
 	}
 	if ident == nil {

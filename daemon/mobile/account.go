@@ -30,6 +30,24 @@ var storedKeys = []string{
 // sessionKeys belong to one signed-in account and go with it.
 var sessionKeys = []string{keyLicense, keySubscription, keyServers, keyNamesWrap}
 
+// dropSignedOutCaches erases caches stored after their session was cleared: a
+// tunnel process still fetching when the app wiped can write them back.
+func dropSignedOutCaches() {
+	storeGate.Lock()
+	defer storeGate.Unlock()
+	mu.Lock()
+	st := store
+	mu.Unlock()
+	if st == nil || st.Get(keyLicense) != "" {
+		return
+	}
+	for _, key := range []string{keyServers, keySubscription} {
+		if st.Get(key) != "" {
+			st.Set(key, "")
+		}
+	}
+}
+
 // signOutLocally ends a session the hub has definitively refused, so no later
 // start retries a dead key. The identity stays, keeping its device slot.
 func signOutLocally(scope callScope) {

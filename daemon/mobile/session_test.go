@@ -498,3 +498,17 @@ func TestCachedServersNeedsASession(t *testing.T) {
 		t.Fatal("CachedServers signed out = nil error, want not authenticated")
 	}
 }
+
+// A tunnel process still fetching during a wipe can write the list back after it.
+func TestRestoreSignedOutErasesALateServerList(t *testing.T) {
+	s, _ := initForTest(t, map[string]string{keyServers: "late", keySubscription: "late", keyHubSS: "route"})
+	if _, err := RestoreSession(); err == nil {
+		t.Fatal("restored with no session")
+	}
+	if s.Get(keyServers) != "" || s.Get(keySubscription) != "" {
+		t.Fatal("a signed-out restore kept the server list")
+	}
+	if s.Get(keyHubSS) == "" {
+		t.Fatal("the hub route needed to sign in was erased")
+	}
+}
