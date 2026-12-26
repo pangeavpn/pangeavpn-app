@@ -19,7 +19,6 @@ import (
 	"time"
 
 	tect "github.com/pangeavpn/tectonic"
-	"github.com/pangeavpn/tectonic/lane"
 	"github.com/pangeavpn/tectonic/shape"
 	"github.com/pangeavpn/tectonic/wire"
 
@@ -87,10 +86,9 @@ type Manager struct {
 	// netMu keeps the calls that move the session in order, and guards what follows: away is that
 	// the host has no network now, lost that it went, or the host slept, since the session last
 	// moved, and movedAt when that was, by the wall clock: the monotonic one stops while some
-	// hosts sleep. lostOnCDN is the session that went by the CDN when lost was set, or nil.
+	// hosts sleep.
 	netMu      sync.Mutex
 	away, lost bool
-	lostOnCDN  *tect.Conn
 	movedAt    time.Time
 }
 
@@ -292,9 +290,9 @@ func (m *Manager) SetNetwork(network string) {
 	m.mu.Unlock()
 	switch {
 	case conn == nil:
-		m.lost, m.lostOnCDN = false, nil
+		m.lost = false
 	case changed:
-		m.lost, m.lostOnCDN, m.movedAt = false, nil, time.Now().Round(0)
+		m.lost, m.movedAt = false, time.Now().Round(0)
 		conn.SetNetwork(network, false)
 		m.logs.Add(state.LogInfo, state.SourceTectonic, "tectonic: the network changed; moving the session onto new lanes")
 	default:
@@ -320,25 +318,8 @@ func (m *Manager) HostSlept() {
 	}
 }
 
-// lostLocked notes the loss, and how the session went before it: the dials that fail while the
-// network is away make the library take the CDN for a session that needs no such thing.
-// m.netMu must be held.
-func (m *Manager) lostLocked() {
-	m.away = true
-	if m.lost {
-		return
-	}
-	m.lost = true
-	m.mu.RLock()
-	conn := m.conn
-	m.mu.RUnlock()
-	if conn != nil && onCDN(conn) {
-		m.lostOnCDN = conn
-	}
-}
-
-// onCDN reports whether a lane conn opened now would go by the CDN.
-func onCDN(conn *tect.Conn) bool { return conn.Stats().Carrier == lane.CDN.String() }
+// lostLocked notes the loss. m.netMu must be held.
+func (m *Manager) lostLocked() { m.away, m.lost = true, true }
 
 // gapLeft is how much of returnGap is left since the session last moved. A clock set back
 // leaves none. m.netMu must be held.
@@ -369,15 +350,8 @@ func (m *Manager) returnedLocked(conn *tect.Conn, network string) {
 		})
 		return
 	}
-	wentByCDN := m.lostOnCDN == conn
-	m.lost, m.lostOnCDN, m.movedAt = false, nil, time.Now().Round(0)
-	// The library moves a session only when the name changes, and then forgets that direct lanes
-	// are blocked here, so one that went by the CDN, and still would, is left to redial by itself.
-	if wentByCDN && onCDN(conn) {
-		return
-	}
-	conn.SetNetwork("", false)
-	conn.SetNetwork(network, false)
+	m.lost, m.movedAt = false, time.Now().Round(0)
+	conn.NetworkReturned()
 	m.logs.Add(state.LogInfo, state.SourceTectonic, "tectonic: the network is back; moving the session onto new lanes")
 }
 
@@ -429,10 +403,8 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 		Shaping:     shaping,
 	}
 	if profile.CDN != nil {
-		p.CDN = &tect.CDNRoute{Host: profile.CDN.Host, Path: profile.CDN.Path, Edge: profile.CDN.Edge}
-		if passCDNECH {
-			p.CDN.ECH = echConfigList(profile.CDN.ECH)
-		}
+		p.CDN = &tect.CDNRoute{Host: profile.CDN.Host, Path: profile.CDN.Path, Edge: profile.CDN.Edge,
+			ECH: echConfigList(profile.CDN.ECH)}
 	}
 	network := ""
 	if m.networkKey != nil {
@@ -451,11 +423,6 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 	}
 	return cfg, nil
 }
-
-// passCDNECH hands the CDN's ECH config to Tectonic. Off until go.mod pins a version that
-// dials without ECH when ECH fails: the pinned one does not, so a network that drops ECH
-// would lose the CDN carrier altogether. Turn it on in the commit that moves the pin.
-var passCDNECH = false
 
 // echConfigList decodes a CDN route's ECH config. One that is not an ECHConfigList is left
 // out rather than refusing the profile: every CDN lane would fail on it.

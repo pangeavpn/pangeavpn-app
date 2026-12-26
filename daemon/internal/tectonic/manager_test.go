@@ -559,6 +559,9 @@ func (c *cutter) cut() {
 	c.conns = nil
 }
 
+// onCDN reports whether a lane conn opened now would go by the CDN.
+func onCDN(conn *tect.Conn) bool { return conn.Stats().Carrier == lane.CDN.String() }
+
 // The dials that fail during an outage make the library take the CDN. That says nothing about how
 // the session went before it, so one on direct lanes moves when the network is back, and by them.
 func TestAnOutageDoesNotMakeADirectSessionACDNOne(t *testing.T) {
@@ -615,26 +618,6 @@ func TestAnOutageDoesNotMakeADirectSessionACDNOne(t *testing.T) {
 	}
 }
 
-// Moving would make the library forget that direct lanes are blocked here, so a session that goes by
-// the CDN is left to redial.
-func TestTheSameNetworkBackLeavesACDNSessionAlone(t *testing.T) {
-	node := startNode(t)
-	profile := node.profile(t, time.Now().Add(24*time.Hour))
-	profile.CDN = &state.TectonicCDNRoute{Host: "edge.cdn.example", Path: "/ws", Edge: "127.0.0.1:9"}
-	m := newTestManager()
-	m.modes = tect.NewMemoryModeStore()
-	m.modes.(tect.VerdictStore).SetVerdict("test-net", "quiet "+node.addr, time.Now().Add(time.Minute))
-	_, returns := startMoved(t, m, profile)
-	if got := m.conn.Stats().Carrier; got != lane.CDN.String() {
-		t.Fatalf("carrier %q, want the CDN", got)
-	}
-	m.NetworkLost()
-	m.SetNetwork("test-net")
-	if got := returns(); got != 0 {
-		t.Fatalf("a session on the CDN was moved %d times, want 0", got)
-	}
-}
-
 // The CDN's ECH config goes to Tectonic with the route; a damaged one is left out.
 func TestProfileCarriesTheCDNsECHConfig(t *testing.T) {
 	node := startNode(t)
@@ -651,12 +634,6 @@ func TestProfileCarriesTheCDNsECHConfig(t *testing.T) {
 		}
 		return cfg.Profile.CDN.ECH
 	}
-	if got := withECH("AAIBAg=="); got != nil {
-		t.Fatalf("ECH %v went to a library with no fallback", got)
-	}
-	prev := passCDNECH
-	passCDNECH = true
-	t.Cleanup(func() { passCDNECH = prev })
 	for ech, want := range map[string][]byte{
 		"":           nil,
 		"AAIBAg==":   {0, 2, 1, 2},
