@@ -19,6 +19,8 @@ import (
 const (
 	keyDeadDropSeq     = "deadDropSeq"
 	keyDeadDropAttempt = "deadDropLastAttempt"
+	// keyDeadDropReserveSeq is the reserve key's replay floor.
+	keyDeadDropReserveSeq = "deadDropReserveSeq"
 )
 
 // reseedFromDeadDrop folds a verified blob into the caches the search reads,
@@ -31,7 +33,7 @@ func reseedFromDeadDrop(wipe uint64, logs *state.LogStore) bool {
 	}
 	setStoredSince(wipe, keyDeadDropAttempt, strconv.FormatInt(now.UnixMilli(), 10))
 
-	payload, source, ok := fetchDeadDropPayload(storedInt(keyDeadDropSeq), now)
+	payload, source, ok := fetchDeadDropPayload(storedInt(keyDeadDropSeq), storedInt(keyDeadDropReserveSeq), now)
 	if !ok {
 		logAdd(logs, state.LogInfo, "dead drop had nothing usable")
 		return false
@@ -43,7 +45,11 @@ func reseedFromDeadDrop(wipe uint64, logs *state.LogStore) bool {
 // applyDeadDrop caches a verified payload's addresses, reporting whether that
 // changed anything the search reads.
 func applyDeadDrop(wipe uint64, payload deadDropPayload) bool {
-	setStoredSince(wipe, keyDeadDropSeq, strconv.FormatInt(payload.Seq, 10))
+	floor := keyDeadDropSeq
+	if payload.Reserve {
+		floor = keyDeadDropReserveSeq
+	}
+	setStoredSince(wipe, floor, strconv.FormatInt(payload.Seq, 10))
 
 	changed := false
 	if merged := mergeFrontedEndpoints(loadFrontedEndpoints(), payload.FrontedEndpoints); merged != nil {
@@ -60,7 +66,7 @@ func applyDeadDrop(wipe uint64, payload deadDropPayload) bool {
 
 // fetchDeadDropPayload returns the first published file that passes every
 // check; one bad mirror never ends the search.
-func fetchDeadDropPayload(minSeq int64, now time.Time) (deadDropPayload, string, bool) {
+func fetchDeadDropPayload(minSeq, reserveMinSeq int64, now time.Time) (deadDropPayload, string, bool) {
 	client := &http.Client{
 		Timeout:   deadDropFetchTimeout,
 		Transport: &http.Transport{DialContext: protectedDialer(deadDropFetchTimeout).DialContext},
@@ -73,7 +79,7 @@ func fetchDeadDropPayload(minSeq int64, now time.Time) (deadDropPayload, string,
 		if !ok {
 			continue
 		}
-		if payload, ok := verifyDeadDropBlob(body, productionDeadDropKeys, minSeq, now); ok {
+		if payload, ok := verifyDeadDropBlob(body, productionDeadDropKeys, minSeq, reserveMinSeq, now); ok {
 			return payload, source, true
 		}
 	}

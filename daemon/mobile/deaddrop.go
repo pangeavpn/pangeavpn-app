@@ -45,6 +45,8 @@ type deadDropPayload struct {
 	Seq              int64
 	HubIPs           []string
 	FrontedEndpoints []string
+	// Reserve: the reserve key signed it, so Seq belongs to that key's floor.
+	Reserve bool
 }
 
 // deadDropDue rate-limits the fetch so a restart loop never hammers the
@@ -58,7 +60,9 @@ func deadDropDue(lastAttemptMs, nowMs int64) bool {
 
 // verifyDeadDropBlob returns the payload only when every check passes, so a
 // bad fetch is never worse than no fetch. It contributes addresses, nothing else.
-func verifyDeadDropBlob(raw []byte, keys deadDropKeys, minSeq int64, now time.Time) (deadDropPayload, bool) {
+// The reserve key has its own floor, reserveMinSeq, which a stolen active key
+// cannot raise; once it is above zero the active key is no longer believed.
+func verifyDeadDropBlob(raw []byte, keys deadDropKeys, minSeq, reserveMinSeq int64, now time.Time) (deadDropPayload, bool) {
 	if len(raw) == 0 || len(raw) > deadDropMaxBlobBytes {
 		return deadDropPayload{}, false
 	}
@@ -77,10 +81,18 @@ func verifyDeadDropBlob(raw []byte, keys deadDropKeys, minSeq int64, now time.Ti
 	if !ok || len(signature) != ed25519SignatureBytes {
 		return deadDropPayload{}, false
 	}
-	if !verifiesUnder(keys.active, message, signature) && !verifiesUnder(keys.reserve, message, signature) {
-		return deadDropPayload{}, false
+	switch {
+	case verifiesUnder(keys.active, message, signature):
+		if reserveMinSeq > 0 {
+			return deadDropPayload{}, false
+		}
+		return parseDeadDropBody(message, minSeq, now)
+	case verifiesUnder(keys.reserve, message, signature):
+		payload, ok := parseDeadDropBody(message, reserveMinSeq, now)
+		payload.Reserve = ok
+		return payload, ok
 	}
-	return parseDeadDropBody(message, minSeq, now)
+	return deadDropPayload{}, false
 }
 
 func parseDeadDropBody(message []byte, minSeq int64, now time.Time) (deadDropPayload, bool) {

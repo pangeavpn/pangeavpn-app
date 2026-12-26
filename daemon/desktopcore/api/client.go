@@ -82,6 +82,7 @@ type RealityHubProxy = HubProxy[hub.HubRealityCreds]
 // DeadDropState is what onDeadDropStateChanged hears.
 type DeadDropState struct {
 	Seq           float64 `json:"seq"`
+	ReserveSeq    float64 `json:"reserveSeq,omitempty"`
 	LastAttemptMs float64 `json:"lastAttemptMs"`
 }
 
@@ -193,6 +194,7 @@ type Client struct {
 	// has failed. Inbound only — it re-seeds this cache, it never carries a request.
 	deadDropEnabled       bool
 	deadDropSeq           float64
+	deadDropReserveSeq    float64
 	deadDropLastAttemptMs float64
 	onDeadDropState       func(DeadDropState)
 	// The relay currently carrying our traffic; "" when the method is off or
@@ -678,6 +680,16 @@ func (c *Client) SetDeadDropState(seq, lastAttemptMs any) {
 	c.deadDropLastAttemptMs = 0
 	if f, ok := lastAttemptMs.(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 {
 		c.deadDropLastAttemptMs = f
+	}
+}
+
+// SetDeadDropReserveSeq restores the reserve key's replay guard; untrusted.
+func (c *Client) SetDeadDropReserveSeq(seq any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deadDropReserveSeq = 0
+	if f, ok := seq.(float64); ok && clientkit.IsJSInteger(f) && f >= 0 && f <= 1<<53-1 {
+		c.deadDropReserveSeq = f
 	}
 }
 

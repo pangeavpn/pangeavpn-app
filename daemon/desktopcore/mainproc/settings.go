@@ -164,6 +164,9 @@ func (m *Main) persistDeadDropState(state api.DeadDropState) {
 	m.awaitSettings(m.updateSettings(func(settings *clientkit.OrderedJSObject) {
 		settings.Set("deadDropSeq", state.Seq)
 		settings.Set("deadDropLastAttempt", state.LastAttemptMs)
+		if state.ReserveSeq > 0 {
+			settings.Set("deadDropReserveSeq", state.ReserveSeq)
+		}
 	}, "dead drop state"))
 }
 

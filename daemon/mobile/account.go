@@ -23,7 +23,7 @@ const accountDeleteRoute = "/api/client/account/delete"
 var storedKeys = []string{
 	keyLicense, keyIdentity, keyConfig,
 	keyHubIP, keyFronted, keyHubSS, keyHubReality,
-	keyDeadDropSeq, keyDeadDropAttempt,
+	keyDeadDropSeq, keyDeadDropReserveSeq, keyDeadDropAttempt,
 	keySubscription, keyServers, keyPendingDeregister, keyNamesWrap,
 }
 

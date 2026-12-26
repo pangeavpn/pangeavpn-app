@@ -192,6 +192,7 @@ func (m *Main) applyPersistedSettings(settings any) {
 	// reinstall would accept a stale blob it has already moved past.
 	m.api.SetDeadDropEnabled(field("deadDrop") != false)
 	m.api.SetDeadDropState(field("deadDropSeq"), field("deadDropLastAttempt"))
+	m.api.SetDeadDropReserveSeq(field("deadDropReserveSeq"))
 	m.api.SetCachedServers(field("servers"))
 	m.api.SetCachedSubscription(field("subscription"))
 	if s, ok := field("lastServerId").(string); ok {

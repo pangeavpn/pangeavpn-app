@@ -456,11 +456,11 @@ func (c *Client) reseedFromDeadDrop() bool {
 		return false
 	}
 	c.deadDropLastAttemptMs = now
-	c.emitDeadDropState(DeadDropState{Seq: c.deadDropSeq, LastAttemptMs: now})
+	c.emitDeadDropState(c.deadDropState(now))
 
 	var result dhub.Result
 	var ok bool
-	options := dhub.FetchOptions{Keys: dhub.DeadDropKeys, MinSeq: c.deadDropSeq, NowMs: now}
+	options := dhub.FetchOptions{Keys: dhub.DeadDropKeys, MinSeq: c.deadDropSeq, ReserveMinSeq: c.deadDropReserveSeq, NowMs: now}
 	c.await(func() { result, ok = c.deadDrop(context.Background(), options) })
 	if !ok {
 		c.logf("[HubURL] Dead drop had nothing usable")
@@ -468,8 +468,12 @@ func (c *Client) reseedFromDeadDrop() bool {
 	}
 
 	c.logf("[HubURL] Dead drop seq %s from %s", jsNum(result.Payload.Seq), result.URL)
-	c.deadDropSeq = result.Payload.Seq
-	c.emitDeadDropState(DeadDropState{Seq: c.deadDropSeq, LastAttemptMs: now})
+	if result.Payload.Reserve {
+		c.deadDropReserveSeq = result.Payload.Seq
+	} else {
+		c.deadDropSeq = result.Payload.Seq
+	}
+	c.emitDeadDropState(c.deadDropState(now))
 
 	changed := c.rememberFrontedEndpoints(stringsToAny(result.Payload.FrontedEndpoints))
 
@@ -483,6 +487,10 @@ func (c *Client) reseedFromDeadDrop() bool {
 		}
 	}
 	return changed
+}
+
+func (c *Client) deadDropState(lastAttemptMs float64) DeadDropState {
+	return DeadDropState{Seq: c.deadDropSeq, ReserveSeq: c.deadDropReserveSeq, LastAttemptMs: lastAttemptMs}
 }
 
 func (c *Client) emitDeadDropState(state DeadDropState) {

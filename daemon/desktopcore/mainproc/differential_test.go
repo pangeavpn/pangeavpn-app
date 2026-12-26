@@ -1281,9 +1281,12 @@ func (a *diffAPI) SetCachedHubShadowsocks(v any)   { a.w().call("api.setCachedHu
 func (a *diffAPI) SetCachedHubReality(v any)       { a.w().call("api.setCachedHubReality", v) }
 func (a *diffAPI) SetCachedHubRoutes(v any)        { a.w().call("api.setCachedHubRoutes", v) }
 func (a *diffAPI) SetCachedFrontedEndpoints(v any) { a.w().call("api.setCachedFrontedEndpoints", v) }
-func (a *diffAPI) SetDeadDropState(seq, last any)  { a.w().call("api.setDeadDropState", seq, last) }
-func (a *diffAPI) SetCachedServers(v any)          { a.w().call("api.setCachedServers", v) }
-func (a *diffAPI) SetCachedSubscription(v any)     { a.w().call("api.setCachedSubscription", v) }
+
+// The TS client has no reserve floor, so this call is not part of the recording.
+func (a *diffAPI) SetDeadDropReserveSeq(any)      {}
+func (a *diffAPI) SetDeadDropState(seq, last any) { a.w().call("api.setDeadDropState", seq, last) }
+func (a *diffAPI) SetCachedServers(v any)         { a.w().call("api.setCachedServers", v) }
+func (a *diffAPI) SetCachedSubscription(v any)    { a.w().call("api.setCachedSubscription", v) }
 
 func diffHook[T any](a *diffAPI, name string, fn func(T)) {
 	a.apiHooks[name] = func(raw json.RawMessage) { fn(into[T](decodeOrdered(raw))) }

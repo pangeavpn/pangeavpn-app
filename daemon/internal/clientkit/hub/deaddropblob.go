@@ -31,6 +31,8 @@ type DeadDropPayload struct {
 	Seq              float64  `json:"seq"`
 	HubIPs           []string `json:"hubIps"`
 	FrontedEndpoints []string `json:"frontedEndpoints"`
+	// Reserve: the reserve key signed it, so Seq belongs to that key's floor.
+	Reserve bool `json:"-"`
 }
 
 // VerifyDeadDropOptions are the trusted keys and the replay and expiry bounds.
@@ -39,7 +41,11 @@ type VerifyDeadDropOptions struct {
 	// MinSeq is the highest seq already accepted. A blob must beat it, which
 	// is what makes a replayed older file harmless.
 	MinSeq float64
-	NowMs  float64
+	// ReserveMinSeq is the same floor for the reserve key, kept apart so that
+	// a stolen active key cannot raise it. Once it is above zero the reserve
+	// key has been brought in, and the active key is no longer believed.
+	ReserveMinSeq float64
+	NowMs         float64
 }
 
 const (
@@ -158,8 +164,15 @@ func VerifyDeadDropText(text string, options VerifyDeadDropOptions) (DeadDropPay
 	}
 
 	// `key` is a hint about which key signed, never a widening of what we accept.
-	if !verifiesUnder(options.Keys.Active, message, signature) &&
-		!verifiesUnder(options.Keys.Reserve, message, signature) {
+	minSeq, reserve := options.MinSeq, false
+	switch {
+	case verifiesUnder(options.Keys.Active, message, signature):
+		if options.ReserveMinSeq > 0 {
+			return DeadDropPayload{}, false
+		}
+	case verifiesUnder(options.Keys.Reserve, message, signature):
+		minSeq, reserve = options.ReserveMinSeq, true
+	default:
 		return DeadDropPayload{}, false
 	}
 
@@ -171,7 +184,7 @@ func VerifyDeadDropText(text string, options VerifyDeadDropOptions) (DeadDropPay
 		return DeadDropPayload{}, false
 	}
 
-	seq, ok := acceptedSeq(body["seq"], options.MinSeq)
+	seq, ok := acceptedSeq(body["seq"], minSeq)
 	if !ok {
 		return DeadDropPayload{}, false
 	}
@@ -189,5 +202,5 @@ func VerifyDeadDropText(text string, options VerifyDeadDropOptions) (DeadDropPay
 	if len(hubIPs) == 0 && len(frontedEndpoints) == 0 {
 		return DeadDropPayload{}, false
 	}
-	return DeadDropPayload{Seq: seq, HubIPs: hubIPs, FrontedEndpoints: frontedEndpoints}, true
+	return DeadDropPayload{Seq: seq, HubIPs: hubIPs, FrontedEndpoints: frontedEndpoints, Reserve: reserve}, true
 }

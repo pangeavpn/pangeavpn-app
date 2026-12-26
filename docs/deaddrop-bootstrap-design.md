@@ -110,7 +110,9 @@ These are checked in order, before the payload JSON is parsed:
    key.
 2. `v` is 1. Anything else is ignored, so a future format can't confuse an older
    client.
-3. `seq` is strictly greater than the last accepted seq on disk.
+3. `seq` is strictly greater than the last accepted seq on disk for the key
+   that signed it. Once a reserve-signed file has been accepted, files signed by
+   the active key are refused.
 4. `expires` is in the future.
 
 Then each field goes through the existing helpers: every `hubIps` entry through
@@ -121,6 +123,10 @@ whose entries all fail counts as no file.
 `seq` is what makes a replay harmless. A genuine older file can be served back
 at any time, but it's never accepted over a newer one. `expires` limits how long
 a file that stopped being republished stays trusted.
+
+Each key has its own floor, so a stolen active key cannot lock the reserve key
+out by publishing a huge `seq`. Moving to the reserve is one-way for a client:
+never sign a test file with the reserve key and publish it.
 
 ### Enumerated authority
 
@@ -176,7 +182,8 @@ Stored in settings alongside `hubMethods`:
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `deadDrop` | boolean | `true` | The user-facing toggle |
-| `deadDropSeq` | number | `0` | Highest accepted `seq` |
+| `deadDropSeq` | number | `0` | Highest accepted `seq` signed by the active key |
+| `deadDropReserveSeq` | number | absent | The same for the reserve key; present once it has been used |
 | `deadDropLastAttempt` | number | | Epoch milliseconds of the last fetch, for the rate limit |
 
 ## Files

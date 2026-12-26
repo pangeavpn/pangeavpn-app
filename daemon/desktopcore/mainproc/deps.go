@@ -123,6 +123,7 @@ type API interface {
 	SetCachedHubRoutes(stored any)
 	SetCachedFrontedEndpoints(stored any)
 	SetDeadDropState(seq, lastAttemptMs any)
+	SetDeadDropReserveSeq(seq any)
 	SetCachedServers(stored any)
 	SetCachedSubscription(stored any)
 

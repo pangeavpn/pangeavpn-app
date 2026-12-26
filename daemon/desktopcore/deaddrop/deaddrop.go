@@ -171,7 +171,9 @@ type FetchText func(ctx context.Context, url string, timeout time.Duration) ([]b
 type FetchOptions struct {
 	Keys   hub.DeadDropKeys
 	MinSeq float64
-	NowMs  float64
+	// ReserveMinSeq is the reserve key's own floor (see hub.VerifyDeadDropOptions).
+	ReserveMinSeq float64
+	NowMs         float64
 	// URLs to try in order; nil means DeadDropURLs.
 	URLs []string
 	// FetchText fetches one URL; nil means HTTPSGetText.
@@ -220,9 +222,10 @@ func FetchDeadDropPayload(ctx context.Context, options FetchOptions) (Result, bo
 			continue
 		}
 		payload, ok := hub.VerifyDeadDropBlob(text, hub.VerifyDeadDropOptions{
-			Keys:   options.Keys,
-			MinSeq: options.MinSeq,
-			NowMs:  options.NowMs,
+			Keys:          options.Keys,
+			MinSeq:        options.MinSeq,
+			ReserveMinSeq: options.ReserveMinSeq,
+			NowMs:         options.NowMs,
 		})
 		if ok {
 			return Result{Payload: payload, URL: url}, true

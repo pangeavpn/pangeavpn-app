@@ -65,7 +65,7 @@ func signBlob(t *testing.T, key ed25519.PrivateKey, payload map[string]any) stri
 }
 
 func verifyAt(signer deadDropSigner, raw string, minSeq int64) (deadDropPayload, bool) {
-	return verifyDeadDropBlob([]byte(raw), signer.keys, minSeq, deadDropNow)
+	return verifyDeadDropBlob([]byte(raw), signer.keys, minSeq, 0, deadDropNow)
 }
 
 func TestVerifyDeadDropAcceptsASignedBlob(t *testing.T) {
@@ -193,5 +193,22 @@ func TestDeadDropPinsMatchTheDesktopClient(t *testing.T) {
 				t.Errorf("%s does not carry %s %q", url, constant, match[1])
 			}
 		}
+	}
+}
+
+// A stolen active key can raise its own floor as high as it likes without
+// locking the reserve key out, and is not believed once the reserve has spoken.
+func TestVerifyDeadDropKeepsAFloorPerKey(t *testing.T) {
+	signer := newDeadDropSigner(t)
+	reserved := []byte(signBlob(t, signer.reserve, validPayload()))
+	got, ok := verifyDeadDropBlob(reserved, signer.keys, maxSafeInteger, 0, deadDropNow)
+	if !ok || !got.Reserve || got.Seq != 7 {
+		t.Fatalf("reserve blob under a poisoned active floor: %+v %v", got, ok)
+	}
+	if _, ok := verifyDeadDropBlob(reserved, signer.keys, 0, 7, deadDropNow); ok {
+		t.Fatal("a replayed reserve blob was accepted")
+	}
+	if _, ok := verifyDeadDropBlob([]byte(signBlob(t, signer.active, validPayload())), signer.keys, 0, 1, deadDropNow); ok {
+		t.Fatal("the active key was believed after the reserve key")
 	}
 }

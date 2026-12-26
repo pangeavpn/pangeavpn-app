@@ -99,3 +99,22 @@ func TestVerifyDeadDropBlobSeq(t *testing.T) {
 		}
 	}
 }
+
+// A stolen active key can raise its own floor as high as it likes without
+// locking the reserve key out, and is not believed once the reserve has spoken.
+func TestVerifyDeadDropBlobFloorPerKey(t *testing.T) {
+	active, activePriv := deadDropKeyPair(t)
+	reserve, reservePriv := deadDropKeyPair(t)
+	opts := VerifyDeadDropOptions{Keys: DeadDropKeys{Active: active, Reserve: reserve}, NowMs: 1787270400000, MinSeq: 1<<53 - 1}
+	got, ok := VerifyDeadDropText(signedBlob(t, reservePriv, deadDropBody), opts)
+	if !ok || !got.Reserve || got.Seq != 7 {
+		t.Fatalf("reserve blob under a poisoned active floor: %+v %v", got, ok)
+	}
+	opts.MinSeq, opts.ReserveMinSeq = 0, 7
+	if _, ok := VerifyDeadDropText(signedBlob(t, reservePriv, deadDropBody), opts); ok {
+		t.Fatal("a replayed reserve blob was accepted")
+	}
+	if _, ok := VerifyDeadDropText(signedBlob(t, activePriv, deadDropBody), opts); ok {
+		t.Fatal("the active key was believed after the reserve key")
+	}
+}
