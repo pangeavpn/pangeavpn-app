@@ -83,7 +83,7 @@ public sealed class VectorIcon : UserControl
 
     private void FollowPresenterForeground()
     {
-        if (ReadLocalValue(ForegroundProperty) != DependencyProperty.UnsetValue)
+        if (!ReferenceEquals(ReadLocalValue(ForegroundProperty), DependencyProperty.UnsetValue))
         {
             return;
         }
@@ -134,7 +134,7 @@ internal static class SvgShapes
         var svg = XElement.Parse(WrapIfFragment(markup));
         var vb = (viewBox ?? (string?)svg.Attribute("viewBox") ?? "0 0 24 24").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Num).ToArray();
         var canvas = new Canvas { Width = vb[2], Height = vb[3] };
-        if (vb[0] != 0 || vb[1] != 0)
+        if (Math.Abs(vb[0]) > 1e-9 || Math.Abs(vb[1]) > 1e-9)
         {
             canvas.RenderTransform = new TranslateTransform { X = -vb[0], Y = -vb[1] };
         }

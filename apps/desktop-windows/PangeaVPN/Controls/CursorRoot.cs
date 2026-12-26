@@ -164,7 +164,7 @@ public sealed class CursorRoot : Grid
         reached = false;
         if (!path.Contains(el))
         {
-            if (el.Visibility != Visibility.Visible || el.Opacity == 0 || !Holds(el, point))
+            if (el.Visibility != Visibility.Visible || el.Opacity <= 0 || !Holds(el, point))
             {
                 return CssCursor.Auto;
             }

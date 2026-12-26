@@ -58,7 +58,7 @@ public sealed partial class SettingsView
         SplitTunnelPending.Visibility = d["splitTunnelPending"] is { Hidden: false } ? Visibility.Visible : Visibility.Collapsed;
         // .settings-field-input[aria-invalid="true"] { border-color: var(--danger) }: ranges the service turned down.
         var invalid = d["splitTunnelCidrsInput"]?.Attr("aria-invalid") == "true";
-        if (invalid != (SplitTunnelCidrsInput.ReadLocalValue(Control.BorderBrushProperty) != DependencyProperty.UnsetValue))
+        if (invalid != !ReferenceEquals(SplitTunnelCidrsInput.ReadLocalValue(Control.BorderBrushProperty), DependencyProperty.UnsetValue))
         {
             if (invalid)
             {

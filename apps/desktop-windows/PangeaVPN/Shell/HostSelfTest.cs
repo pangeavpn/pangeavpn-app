@@ -34,7 +34,7 @@ internal static class HostSelfTest
             try
             {
             host = new HostService(core, window);
-            var icon = Path.Combine(AppContext.BaseDirectory, "build", "PangeaVPN.ico");
+            var icon = Path.Join(AppContext.BaseDirectory, "build", "PangeaVPN.ico");
             var lnk = FirstStartMenuLink();
             var steps = new (string Method, string Args)[]
             {

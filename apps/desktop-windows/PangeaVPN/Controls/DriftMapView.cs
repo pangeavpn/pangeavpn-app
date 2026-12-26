@@ -105,9 +105,8 @@ public sealed class DriftMapView : UserControl
 
             var dots = new Canvas { Opacity = D(style, "stippleOpacity") };
             var rr = D(style, "stippleRadius");
-            foreach (var p in f.GetProperty("stipple").EnumerateArray())
+            foreach (var c in f.GetProperty("stipple").EnumerateArray().Select(p => new Point(p[0].GetDouble(), p[1].GetDouble())))
             {
-                var c = new Point(p[0].GetDouble(), p[1].GetDouble());
                 dots.Children.Add(new Path { Data = new EllipseGeometry { Center = c, RadiusX = rr, RadiusY = rr }, Fill = ink });
                 bounds = Union(bounds, new Rect(c.X - rr, c.Y - rr, 2 * rr, 2 * rr));
             }

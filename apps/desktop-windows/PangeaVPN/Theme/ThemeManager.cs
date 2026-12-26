@@ -53,12 +53,9 @@ public static class ThemeManager
     public static void SetTheme(bool light)
     {
         IsLight = light;
-        foreach (var weak in Roots)
+        foreach (var root in Roots.Select(weak => weak.TryGetTarget(out var r) ? r : null).OfType<FrameworkElement>())
         {
-            if (weak.TryGetTarget(out var root))
-            {
-                root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
-            }
+            root.RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
         }
         Apply();
     }

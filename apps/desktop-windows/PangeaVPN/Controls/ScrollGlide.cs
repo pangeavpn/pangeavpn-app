@@ -34,7 +34,7 @@ internal sealed class ScrollGlide(ScrollViewer scroller)
             vel = 0;
             if (Math.Abs(top - pos) < Rest)
             {
-                if (top != scroller.VerticalOffset)
+                if (Math.Abs(top - scroller.VerticalOffset) > 0.01)
                 {
                     scroller.ChangeView(null, Math.Round(top), null, disableAnimation: true);
                 }
@@ -82,7 +82,7 @@ internal sealed class ScrollGlide(ScrollViewer scroller)
         }
         // Whole pixels: a fraction would only shimmer.
         var y = Math.Round(pos);
-        if (y != scroller.VerticalOffset)
+        if (Math.Abs(y - scroller.VerticalOffset) > 0.01)
         {
             scroller.ChangeView(null, y, null, disableAnimation: true);
         }

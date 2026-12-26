@@ -25,7 +25,7 @@ public sealed class SplitAppRow : UserControl
 {
     // Decoded icons by data URL: each visit to the picker makes its rows
     // anew, and the same few dozen icons come back every time.
-    private static readonly Dictionary<string, BitmapImage> Decoded = [];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, BitmapImage> Decoded = new();
 
     private readonly UiActions ui;
     private readonly Border box = new();

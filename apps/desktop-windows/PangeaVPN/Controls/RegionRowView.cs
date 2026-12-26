@@ -553,7 +553,7 @@ internal sealed class RegionRowView : AriaButton
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = Strings.IsRtl ? TextAlignment.Right : TextAlignment.Left,
         };
-        if (spec.NameTrack != 0 && !Ui.Cursive)
+        if (Math.Abs(spec.NameTrack) > 1e-6 && !Ui.Cursive)
         {
             name.CharacterSpacing = (int)Math.Round(spec.NameTrack * 1000);
         }
@@ -597,7 +597,7 @@ internal sealed class RegionRowView : AriaButton
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = Strings.IsRtl ? TextAlignment.Right : TextAlignment.Left,
         };
-        if (spec.SubTrack != 0)
+        if (Math.Abs(spec.SubTrack) > 1e-6)
         {
             sub.CharacterSpacing = (int)Math.Round(spec.SubTrack * 1000);
         }

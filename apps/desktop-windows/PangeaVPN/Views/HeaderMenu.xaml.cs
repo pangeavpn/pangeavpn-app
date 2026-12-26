@@ -195,6 +195,12 @@ public sealed partial class HeaderMenu : UserControl
     /// <summary>A separable Gaussian over premultiplied BGRA, mirrored at the edges.</summary>
     private static float[] Blur(float[] src, int w, int h, double sigma)
     {
+        var kernel = Kernel(sigma);
+        return Pass(Pass(src, w, h, kernel, rows: true), w, h, kernel, rows: false);
+    }
+
+    private static float[] Kernel(double sigma)
+    {
         var radius = (int)Math.Ceiling(sigma * 3);
         var kernel = new float[radius * 2 + 1];
         double sum = 0;
@@ -206,60 +212,44 @@ public sealed partial class HeaderMenu : UserControl
         {
             kernel[i] /= (float)sum;
         }
-        static int Mirror(int i, int n)
-        {
-            if (n == 1)
-            {
-                return 0;
-            }
-            var period = 2 * n - 2;
-            i = ((i % period) + period) % period;
-            return i < n ? i : period - i;
-        }
-        var tmp = new float[src.Length];
+        return kernel;
+    }
+
+    /// <summary>One direction of the blur: along the rows or the columns.</summary>
+    private static float[] Pass(float[] src, int w, int h, float[] kernel, bool rows)
+    {
+        var radius = kernel.Length / 2;
         var dst = new float[src.Length];
-        for (var y = 0; y < h; y++)
+        for (var i = 0; i < w * h; i++)
         {
-            for (var x = 0; x < w; x++)
+            var (x, y) = (i % w, i / w);
+            float b = 0, g = 0, r = 0, a = 0;
+            for (var k = -radius; k <= radius; k++)
             {
-                float b = 0, g = 0, r = 0, a = 0;
-                for (var k = -radius; k <= radius; k++)
-                {
-                    var si = (y * w + Mirror(x + k, w)) * 4;
-                    var kw = kernel[k + radius];
-                    b += src[si] * kw;
-                    g += src[si + 1] * kw;
-                    r += src[si + 2] * kw;
-                    a += src[si + 3] * kw;
-                }
-                var di = (y * w + x) * 4;
-                tmp[di] = b;
-                tmp[di + 1] = g;
-                tmp[di + 2] = r;
-                tmp[di + 3] = a;
+                var si = (rows ? y * w + Mirror(x + k, w) : Mirror(y + k, h) * w + x) * 4;
+                var kw = kernel[k + radius];
+                b += src[si] * kw;
+                g += src[si + 1] * kw;
+                r += src[si + 2] * kw;
+                a += src[si + 3] * kw;
             }
-        }
-        for (var y = 0; y < h; y++)
-        {
-            for (var x = 0; x < w; x++)
-            {
-                float b = 0, g = 0, r = 0, a = 0;
-                for (var k = -radius; k <= radius; k++)
-                {
-                    var si = (Mirror(y + k, h) * w + x) * 4;
-                    var kw = kernel[k + radius];
-                    b += tmp[si] * kw;
-                    g += tmp[si + 1] * kw;
-                    r += tmp[si + 2] * kw;
-                    a += tmp[si + 3] * kw;
-                }
-                var di = (y * w + x) * 4;
-                dst[di] = b;
-                dst[di + 1] = g;
-                dst[di + 2] = r;
-                dst[di + 3] = a;
-            }
+            var di = i * 4;
+            dst[di] = b;
+            dst[di + 1] = g;
+            dst[di + 2] = r;
+            dst[di + 3] = a;
         }
         return dst;
+    }
+
+    private static int Mirror(int i, int n)
+    {
+        if (n == 1)
+        {
+            return 0;
+        }
+        var period = 2 * n - 2;
+        i = ((i % period) + period) % period;
+        return i < n ? i : period - i;
     }
 }

@@ -58,12 +58,12 @@ public sealed partial class ExpiredView : UserControl
             ExpiredMessage.Visibility = message.Has("is-shown") ? Visibility.Visible : Visibility.Collapsed;
             ExpiredMessage.Opacity = message.Has("is-refreshing") ? 0.35 : 1;
         }
-        foreach (var id in Buttons)
+        var shown = Buttons
+            .Select(id => (Node: d[id], Button: FindName(char.ToUpperInvariant(id[0]) + id[1..]) as Button))
+            .Where(b => b.Node is not null && b.Button is not null);
+        foreach (var (node, button) in shown)
         {
-            if (d[id] is { } node && FindName(char.ToUpperInvariant(id[0]) + id[1..]) is Button button)
-            {
-                Sync(button, node);
-            }
+            Sync(button!, node!);
         }
     }
 

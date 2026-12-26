@@ -163,12 +163,9 @@ internal static class Ui
                 var spacing = (int)Math.Round(em * 1000);
                 var text = tb.Text;
                 tb.Inlines.Clear();
-                foreach (var part in System.Text.RegularExpressions.Regex.Split(text, "( +)"))
+                foreach (var part in System.Text.RegularExpressions.Regex.Split(text, "( +)").Where(p => p.Length > 0))
                 {
-                    if (part.Length > 0)
-                    {
-                        tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = part, CharacterSpacing = part[0] == ' ' ? spacing : 0 });
-                    }
+                    tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = part, CharacterSpacing = part[0] == ' ' ? spacing : 0 });
                 }
             }
             return tb;

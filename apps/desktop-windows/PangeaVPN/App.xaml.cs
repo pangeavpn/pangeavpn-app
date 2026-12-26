@@ -184,7 +184,7 @@ public partial class App : Application
     }
 
     // requestSingleInstanceLock's lock: held for the life of the process.
-    private static Mutex? instanceLock;
+    private Mutex? instanceLock;
 
     /// <summary>
     /// The app: main.ts, ported into the core, runs from app.ready and
@@ -320,7 +320,7 @@ internal static class UiLog
 {
     private static readonly object Gate = new();
     private const long MaxBytes = 1 << 20;
-    private static readonly string PathName = System.IO.Path.Combine(
+    private static readonly string PathName = System.IO.Path.Join(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pangeavpn-desktop", "logs", "ui.log");
 
     public static void Write(string line)

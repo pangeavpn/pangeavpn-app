@@ -907,9 +907,8 @@ public sealed class HostService : IDisposable
         {
             foreach (var f in filters.EnumerateArray())
             {
-                foreach (var ext in f.GetProperty("extensions").EnumerateArray())
+                foreach (var e in f.GetProperty("extensions").EnumerateArray().Select(ext => ext.GetString() ?? "*"))
                 {
-                    var e = ext.GetString() ?? "*";
                     files.FileTypeFilter.Add(e == "*" ? "*" : "." + e);
                     any = false;
                 }

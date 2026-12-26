@@ -87,7 +87,7 @@ public sealed class PaintLayer : UserControl
 
     private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
-        if (sender.RasterizationScale != paintedScale)
+        if (Math.Abs(sender.RasterizationScale - paintedScale) > 0.001)
         {
             Repaint();
         }
@@ -251,7 +251,7 @@ public sealed class BoxShadow : UserControl
             var dx = Math.Max(Math.Max(bx0 + r - x, x - (bx1 - r)), 0);
             var dy = Math.Max(Math.Max(by0 + r - y, y - (by1 - r)), 0);
             var d = Math.Sqrt(dx * dx + dy * dy) - r;
-            if (dx == 0 && dy == 0)
+            if (dx <= 0 && dy <= 0)
             {
                 d = Math.Max(Math.Max(bx0 - x, x - bx1), Math.Max(by0 - y, y - by1));
             }

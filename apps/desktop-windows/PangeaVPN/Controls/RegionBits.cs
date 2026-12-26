@@ -104,7 +104,7 @@ internal static class RegionBits
         var fill = spec.BarW * load.Pct / 100;
         for (var i = 0; i < 10; i++)
         {
-            var covered = Math.Clamp(fill - i * 5, 0, 4);
+            var covered = Math.Clamp(fill - i * 5.0, 0, 4);
             var cell = new Border { Width = 4, Height = spec.BarH }.ThemeBrush(Border.BackgroundProperty, "Border");
             if (covered > 0)
             {
@@ -132,8 +132,8 @@ internal static class RegionBits
         var cell = new Grid { Width = 7, Height = 7, Tag = "load-bar", VerticalAlignment = VerticalAlignment.Center };
         cell.Children.Add(new Ellipse
         {
-            Width = 7 + 2 * spread,
-            Height = 7 + 2 * spread,
+            Width = 7 + 2.0 * spread,
+            Height = 7 + 2.0 * spread,
             Margin = new Thickness(-spread),
             Fill = new SolidColorBrush(onAccent ? Color.FromArgb(255, 255, 255, 255) : glow),
         });

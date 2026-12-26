@@ -226,7 +226,7 @@ public sealed class AccentSwatch : StateRadio
     protected override void OnStateChanged(bool on, bool hover)
     {
         // .is-active's ring (box-shadow, 120ms).
-        if (ring is not null && (on != ringOn || ring.Opacity != (on ? 1 : 0)))
+        if (ring is not null && (on != ringOn || Math.Abs(ring.Opacity - (on ? 1 : 0)) > 0.001))
         {
             ringOn = on;
             if (IsLoaded)

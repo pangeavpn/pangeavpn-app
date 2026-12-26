@@ -227,14 +227,9 @@ internal static class PickerRow
         };
         void Paint(bool hover)
         {
-            if (current)
-            {
-                wrap.Background = (Brush)Application.Current.Resources["AccentGlow"];
-            }
-            else
-            {
-                wrap.Background = new SolidColorBrush(Theme.ThemeManager.Token("BgSurface"));
-            }
+            wrap.Background = current
+                ? (Brush)Application.Current.Resources["AccentGlow"]
+                : new SolidColorBrush(Theme.ThemeManager.Token("BgSurface"));
             // .region-wrap:hover outranks [data-current], as for the rows.
             wrap.BorderBrush = hover
                 ? new SolidColorBrush(Theme.ThemeManager.Token("TextMutedColor"))

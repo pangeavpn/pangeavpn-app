@@ -44,12 +44,9 @@ public sealed class UiNode
             {
                 yield break;
             }
-            foreach (var nid in ChildNids)
+            foreach (var c in ChildNids.Select(Doc.ByNid).OfType<UiNode>())
             {
-                if (Doc.ByNid(nid) is { } c)
-                {
-                    yield return c;
-                }
+                yield return c;
             }
         }
     }
@@ -157,7 +154,7 @@ public sealed class UiNode
             {
                 sb.Append(' ').Append(k).Append(':').Append(v);
             }
-            sb.Append(n.Hidden ? " H" : "").Append(n.Disabled ? " D" : "").Append(n.Checked switch { true => " C", false => " c", _ => "" });
+            sb.Append(n.Hidden ? " H" : "").Append(n.Disabled ? " D" : "").Append(n.Checked is { } on ? (on ? " C" : " c") : "");
             foreach (var c in n.Children)
             {
                 Write(c, sb);
@@ -282,9 +279,8 @@ public sealed class UiDocument
         var removed = new List<long>();
         if (patch.TryGetProperty("removed", out var rm) && rm.ValueKind == JsonValueKind.Array)
         {
-            foreach (var r in rm.EnumerateArray())
+            foreach (var nid in rm.EnumerateArray().Select(r => r.GetInt64()))
             {
-                var nid = r.GetInt64();
                 if (nodes.Remove(nid, out var old) && old.Id is { } oldId && ids.TryGetValue(oldId, out var cur) && cur == nid)
                 {
                     ids.Remove(oldId);
@@ -296,9 +292,8 @@ public sealed class UiDocument
         var changed = new List<UiNode>();
         if (patch.TryGetProperty("nodes", out var ns) && ns.ValueKind == JsonValueKind.Array)
         {
-            foreach (var j in ns.EnumerateArray())
+            foreach (var n in ns.EnumerateArray().Select(UiNode.Parse))
             {
-                var n = UiNode.Parse(j);
                 n.Doc = this;
                 if (nodes.TryGetValue(n.Nid, out var old) && old.Id is { } oldId && oldId != n.Id && ids.TryGetValue(oldId, out var cur) && cur == n.Nid)
                 {

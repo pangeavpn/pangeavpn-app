@@ -366,12 +366,9 @@ internal sealed partial class PresenterShell : IDisposable
 
         void Away(UiNode? node, string[] layers)
         {
-            foreach (var layer in layers)
+            foreach (var layer in layers.Where(named.ContainsKey))
             {
-                if (named.TryGetValue(layer, out var el))
-                {
-                    AriaView.SetAway(el, Aria.Away(node));
-                }
+                AriaView.SetAway(named[layer], Aria.Away(node));
             }
         }
         Away(d.Body?.Elements.FirstOrDefault(n => n.Has("shell")), ShellLayers);
@@ -501,9 +498,9 @@ internal sealed partial class PresenterShell : IDisposable
                 session.Visible([section.Nid]);
             }
         };
-        if (view.FindName("SplitTunnelPickerBtn") is UIElement picker)
+        if (view.FindName("SplitTunnelPickerBtn") is UIElement pickerButton)
         {
-            picker.PointerEntered += (_, _) =>
+            pickerButton.PointerEntered += (_, _) =>
             {
                 if (session.Document["splitTunnelPickerBtn"] is { } node)
                 {

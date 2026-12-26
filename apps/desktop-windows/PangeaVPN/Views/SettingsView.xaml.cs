@@ -1147,18 +1147,12 @@ public sealed partial class SettingsView : UserControl
         {
             return;
         }
-        double target;
         var paneMax = SettingsPane.ScrollableHeight;
-        if (activeSubpane is null && paneMax > 0)
-        {
-            target = Math.Min(Math.Max(SettingsPane.VerticalOffset / paneMax, 0), 1) * railMax;
-        }
-        else
-        {
-            // A picker over the pane (or a pane that fits): nothing to
-            // follow, so only bring the lit row into view.
-            target = SettingsNav.VerticalOffset;
-        }
+        // A picker over the pane (or a pane that fits): nothing to
+        // follow, so only bring the lit row into view.
+        var target = activeSubpane is null && paneMax > 0
+            ? Math.Min(Math.Max(SettingsPane.VerticalOffset / paneMax, 0), 1) * railMax
+            : SettingsNav.VerticalOffset;
         if (railBounded)
         {
             var (lo, hi) = (Math.Max(railLo, 0), Math.Min(railHi, railMax));

@@ -219,6 +219,7 @@ public sealed class UiSession : IDisposable
         }
         catch (CoreException)
         {
+            // The core has stopped already.
         }
     }
 }
