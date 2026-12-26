@@ -154,8 +154,7 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended,security-and-quality
-          # Uncomment to ignore generated files or vendored deps:
-          # config-file: ./.github/codeql/codeql-config.yml
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Build Go daemon
         if: matrix.language == 'go'

@@ -1,0 +1,12 @@
+name: PangeaVPN
+
+query-filters:
+  - exclude:
+      id:
+        # The Windows shell is a Win32 app: the tray, the window and the icons are P/Invoke.
+        # These two note every such declaration and call, whatever it does.
+        - cs/unmanaged-code
+        - cs/call-to-unmanaged-code
+        # The shell's outermost handlers catch everything on purpose: an exception that leaves a
+        # WinUI callback ends the app. Each of them logs, reports or answers with the error.
+        - cs/catch-of-all-exceptions
