@@ -279,7 +279,7 @@ func TestStartProcessElevatedWindowsQuotesForPowerShell(t *testing.T) {
 	if !strings.HasSuffix(inner, want) {
 		t.Fatalf("inner script:\n%s", inner)
 	}
-	if !strings.Contains(inner, `$stateDir = Join-Path $env:SystemDrive 'ProgramData\PangeaVPN'; if (Test-Path -LiteralPath $stateDir) { takeown.exe /F $stateDir /A | Out-Null; icacls.exe $stateDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null }`) {
+	if !strings.Contains(inner, `$stateDir = Join-Path $env:SystemDrive 'ProgramData\PangeaVPN'; if ((Test-Path -LiteralPath $stateDir) -and -not ((Get-Item -LiteralPath $stateDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { takeown.exe /F $stateDir /A | Out-Null; icacls.exe $stateDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null }`) {
 		t.Fatalf("inner script lost the ACL repair:\n%s", inner)
 	}
 }

@@ -44,7 +44,8 @@ func (m *Manager) startProcessElevatedWindows(ctx context.Context, filePath stri
 		// The daemon refuses a state dir the installing user owns; give it the
 		// Administrators-owned, admin-only ACL the installer applies.
 		`$stateDir = Join-Path $env:SystemDrive 'ProgramData\PangeaVPN'`,
-		"if (Test-Path -LiteralPath $stateDir) { takeown.exe /F $stateDir /A | Out-Null; icacls.exe $stateDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null }",
+		// A junction is left alone: takeown and icacls would rewrite its target.
+		"if ((Test-Path -LiteralPath $stateDir) -and -not ((Get-Item -LiteralPath $stateDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { takeown.exe /F $stateDir /A | Out-Null; icacls.exe $stateDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null }",
 		launchDaemon,
 	}, "; ")
 	encodedInner := psEncodedCommand(innerCommand)

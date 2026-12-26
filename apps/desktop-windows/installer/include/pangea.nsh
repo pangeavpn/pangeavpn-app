@@ -173,11 +173,73 @@ FunctionEnd
   Pop $R4
 !macroend
 
+; Any user may create a directory in ProgramData, so one that SYSTEM or
+; Administrators do not own may have been planted before the first install,
+; with a daemon or DLL in it that nothing can overwrite and the service would
+; run as SYSTEM. Such a directory (or a junction) is moved out of the way, and
+; a missing one is created already locked: owned by Administrators, with no
+; moment at which another user can add to it.
+!macro PangeaSecureStateDir
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $3 "" ; the owner of a directory that was already there
+  System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\PangeaVPN") i .r0'
+  ${If} $0 != -1
+    IntOp $1 $0 & 0x400 ; FILE_ATTRIBUTE_REPARSE_POINT
+    ${If} $1 != 0
+      ; Removes the junction itself, never what it points at.
+      RMDir "$APPDATA\PangeaVPN"
+    ${Else}
+      ; SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION
+      System::Call 'advapi32::GetNamedSecurityInfoW(w "$APPDATA\PangeaVPN", i 1, i 1, *p .r1, p 0, p 0, p 0, *p .r2) i .r0'
+      ${If} $0 == 0
+        System::Call 'advapi32::ConvertSidToStringSidW(p r1, *w .r3) i .r4'
+        System::Call 'kernel32::LocalFree(p r2)'
+      ${EndIf}
+      ${If} $3 != "S-1-5-32-544"
+      ${AndIf} $3 != "S-1-5-18"
+        nsExec::ExecToLog 'takeown.exe /F "$APPDATA\PangeaVPN" /A'
+        nsExec::ExecToLog 'icacls.exe "$APPDATA\PangeaVPN" /reset'
+        GetTempFileName $4 "$APPDATA"
+        Delete $4
+        Rename "$APPDATA\PangeaVPN" "$4.untrusted"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\PangeaVPN") i .r0'
+  ${If} $0 == -1
+    StrCpy $1 0
+    System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", i 1, *p .r1, p 0) i .r0'
+    System::Call '*(i 12, p r1, i 0) p .r2' ; SECURITY_ATTRIBUTES
+    ; Fails if someone made the directory again in the meantime.
+    System::Call 'kernel32::CreateDirectoryW(w "$APPDATA\PangeaVPN", p r2) i .r0'
+    System::Free $2
+    System::Call 'kernel32::LocalFree(p r1)'
+  ${Else}
+    ; Still there: it is ours only if it was trusted above.
+    StrCpy $0 0
+    ${If} $3 == "S-1-5-32-544"
+    ${OrIf} $3 == "S-1-5-18"
+      StrCpy $0 1
+    ${EndIf}
+  ${EndIf}
+  ${If} $0 == 0
+    SetErrorLevel 2
+    Abort "Cannot secure $APPDATA\PangeaVPN. Remove that folder and run the installer again."
+  ${EndIf}
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
 !macro customInstall
   SetShellVarContext all
-  CreateDirectory "$APPDATA\PangeaVPN"
-  CreateDirectory "$APPDATA\PangeaVPN\bin"
-  CreateDirectory "$APPDATA\PangeaVPN\bin\win"
 
   StrCpy $PangeaLegacySettings "$APPDATA\PangeaVPN\settings.json"
 
@@ -190,6 +252,10 @@ FunctionEnd
     CopyFiles /SILENT "$PangeaLegacySettings" "$APPDATA\pangeavpn-desktop\settings.json"
   ${EndIf}
   SetShellVarContext all
+
+  !insertmacro PangeaSecureStateDir
+  CreateDirectory "$APPDATA\PangeaVPN\bin"
+  CreateDirectory "$APPDATA\PangeaVPN\bin\win"
 
   ; NSIS leaves this directory owned by the installing user, and the daemon
   ; refuses a user-owned state dir as planted: hand it to Administrators.
