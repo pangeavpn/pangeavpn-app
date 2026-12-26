@@ -152,9 +152,9 @@
 "kill_switch_summary_strict" = "严格";
 "kill_switch_toast_off" = "严格断网保护已关闭。下次连接时生效。";
 "kill_switch_toast_on" = "严格断网保护已开启。下次连接时生效。";
-"killswitch_body" = "在重新连接或关闭断网保护之前，仅允许 VPN 流量通过。";
+"killswitch_body" = "若要在 VPN 未连接时阻止所有流量，请打开 VPN 设置，为 PangeaVPN 同时开启“始终开启的 VPN”和“屏蔽未使用 VPN 的所有连接”。";
 "killswitch_open_settings" = "打开 VPN 设置";
-"killswitch_title" = "断网保护已启用";
+"killswitch_title" = "断网保护";
 "language_change" = "更改语言";
 "language_change_note" = "iOS 为每个应用单独设置语言。在打开的页面中轻点“语言”并选择一种。如果没有“语言”选项，请先在“通用 › 语言与地区”中添加该语言。";
 "language_current_heading" = "应用语言";
@@ -513,3 +513,4 @@
 "update_build" = "构建版本";
 "update_installed_heading" = "已安装版本";
 "update_version" = "版本";
+"vpn_blocking" = "未连接。在重新连接或您断开之前，互联网流量将被阻止。";

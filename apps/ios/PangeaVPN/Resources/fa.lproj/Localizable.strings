@@ -152,9 +152,9 @@
 "kill_switch_summary_strict" = "سخت‌گیرانه";
 "kill_switch_toast_off" = "کلید قطع اضطراری سخت‌گیرانه خاموش شد. از اتصال بعدی اعمال می‌شود.";
 "kill_switch_toast_on" = "کلید قطع اضطراری سخت‌گیرانه روشن شد. از اتصال بعدی اعمال می‌شود.";
-"killswitch_body" = "تا زمانی که دوباره متصل شوید یا کلید قطع اضطراری را خاموش کنید، فقط ترافیک VPN مجاز است.";
+"killswitch_body" = "برای مسدود کردن همه ترافیک وقتی VPN متصل نیست، تنظیمات VPN را باز کنید و برای PangeaVPN هر دو گزینه «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را روشن کنید.";
 "killswitch_open_settings" = "باز کردن تنظیمات VPN";
-"killswitch_title" = "کلید قطع اضطراری فعال است";
+"killswitch_title" = "کلید قطع اضطراری";
 "language_change" = "تغییر زبان";
 "language_change_note" = "iOS زبان هر برنامه را جداگانه تنظیم می‌کند. در صفحه‌ای که باز می‌شود، روی «Language» بزنید و یک زبان انتخاب کنید. اگر «Language» نبود، ابتدا زبان را در «General › Language & Region» اضافه کنید.";
 "language_current_heading" = "زبان برنامه";
@@ -513,3 +513,4 @@
 "update_build" = "شماره‌ی ساخت";
 "update_installed_heading" = "نسخه‌ی نصب‌شده";
 "update_version" = "نسخه";
+"vpn_blocking" = "متصل نیست. تا برقراری دوباره اتصال یا قطع آن توسط شما، ترافیک اینترنت مسدود است.";

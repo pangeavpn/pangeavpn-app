@@ -152,9 +152,9 @@
 "kill_switch_summary_strict" = "Estricto";
 "kill_switch_toast_off" = "Interruptor de seguridad estricto desactivado. Se aplica en la próxima conexión.";
 "kill_switch_toast_on" = "Interruptor de seguridad estricto activado. Se aplica en la próxima conexión.";
-"killswitch_body" = "Solo se permite el tráfico de la VPN hasta que vuelvas a conectar o desactives el Kill Switch.";
+"killswitch_body" = "Para bloquear todo el tráfico cuando la VPN no esté conectada, abre los ajustes de VPN y activa para PangeaVPN tanto VPN siempre activada como Bloquear conexiones sin VPN.";
 "killswitch_open_settings" = "Abrir ajustes de VPN";
-"killswitch_title" = "Kill Switch activo";
+"killswitch_title" = "Kill Switch";
 "language_change" = "Cambiar idioma";
 "language_change_note" = "iOS define el idioma de cada app. En la página que se abre, toca Idioma y elige uno. Si no aparece Idioma, añade primero el idioma en General › Idioma y región.";
 "language_current_heading" = "Idioma de la app";
@@ -513,3 +513,4 @@
 "update_build" = "Compilación";
 "update_installed_heading" = "Versión instalada";
 "update_version" = "Versión";
+"vpn_blocking" = "Sin conexión. El tráfico de Internet está bloqueado hasta que se vuelva a conectar o te desconectes.";
