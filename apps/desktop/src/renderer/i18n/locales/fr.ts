@@ -30,6 +30,7 @@ export const fr = {
   "login.tokenAriaLabel": "Numéro de compte",
   "login.signIn": "Se connecter",
   "login.cachedTokenAriaLabel": "Se connecter avec le numéro enregistré",
+  "login.forgetAccount": "Oublier ce compte",
   "login.enterToken": "Veuillez saisir votre numéro de compte.",
   "login.signingIn": "Connexion...",
   "login.error.invalidAccountNumber": "Ce numéro de compte n'est pas reconnu. Vérifiez-le et réessayez.",

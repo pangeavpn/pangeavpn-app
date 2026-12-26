@@ -30,6 +30,7 @@ export const fa = {
   "login.tokenAriaLabel": "شماره حساب",
   "login.signIn": "ورود",
   "login.cachedTokenAriaLabel": "ورود با شماره حساب ذخیره‌شده",
+  "login.forgetAccount": "فراموش کردن این حساب",
   "login.enterToken": "لطفاً شماره حساب خود را وارد کنید.",
   "login.signingIn": "در حال ورود...",
   "login.error.invalidAccountNumber": "این شماره حساب شناخته نشد. آن را بررسی کنید و دوباره تلاش کنید.",

@@ -58,6 +58,7 @@ type stateB struct {
 
 	loginTokenInput    *dom.Node
 	cachedTokenBtn     *dom.Node
+	forgetAccountBtn   *dom.Node // made the first time a number is remembered
 	loginDashboardLink *dom.Node
 
 	deviceLimitScreen      *dom.Node
@@ -665,9 +666,35 @@ func (p *Presenter) refreshCachedTokenBtn() {
 		p.cachedTokenBtn.SetTextContent(masked)
 		p.cachedTokenBtn.SetAttribute("aria-label", p.t("login.cachedTokenAriaLabel"))
 		p.cachedTokenBtn.SetHidden(false)
+		p.showForgetAccountBtn()
 	} else {
 		p.cachedTokenBtn.SetHidden(true)
+		if p.forgetAccountBtn != nil {
+			p.forgetAccountBtn.SetHidden(true)
+		}
 	}
+}
+
+// showForgetAccountBtn offers to erase the remembered number, which signing
+// out keeps. Runs in a task.
+func (p *Presenter) showForgetAccountBtn() {
+	if p.forgetAccountBtn == nil {
+		p.forgetAccountBtn = p.create("button")
+		p.forgetAccountBtn.SetAttribute("type", "button")
+		p.forgetAccountBtn.SetAttribute("class", "login-link forget-account-btn")
+		p.forgetAccountBtn.SetAttribute("data-i18n", "login.forgetAccount")
+		p.cachedTokenBtn.Parent().InsertBefore(p.forgetAccountBtn, p.byID("loginScreenBtn"))
+		onClick(p.forgetAccountBtn, func() {
+			p.async(func() {
+				if err := p.await(p.invoke(bridge.ChClearRememberedAccountNumber)); err != nil {
+					p.loginScreenMessage.SetTextContent(p.reportError("forgetAccount", err))
+				}
+				p.refreshCachedTokenBtn()
+			})
+		})
+	}
+	p.forgetAccountBtn.SetTextContent(p.t("login.forgetAccount"))
+	p.forgetAccountBtn.SetHidden(false)
 }
 
 // formatDeviceDate is new Date(iso).toLocaleDateString(localeTag(),

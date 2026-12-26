@@ -30,6 +30,7 @@ export const uk = {
   "login.tokenAriaLabel": "Номер акаунта",
   "login.signIn": "Увійти",
   "login.cachedTokenAriaLabel": "Увійти зі збереженим номером акаунта",
+  "login.forgetAccount": "Забути цей акаунт",
   "login.enterToken": "Введіть номер акаунта.",
   "login.signingIn": "Вхід...",
   "login.error.invalidAccountNumber": "Такий номер акаунта не знайдено. Перевірте його та спробуйте ще раз.",

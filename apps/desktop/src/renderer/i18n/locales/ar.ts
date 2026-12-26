@@ -30,6 +30,7 @@ export const ar = {
   "login.tokenAriaLabel": "رقم الحساب",
   "login.signIn": "تسجيل الدخول",
   "login.cachedTokenAriaLabel": "تسجيل الدخول برقم الحساب المحفوظ",
+  "login.forgetAccount": "نسيان هذا الحساب",
   "login.enterToken": "يرجى إدخال رقم حسابك.",
   "login.signingIn": "جارٍ تسجيل الدخول...",
   "login.error.invalidAccountNumber": "رقم الحساب هذا غير معروف. تحقق منه وحاول مرة أخرى.",

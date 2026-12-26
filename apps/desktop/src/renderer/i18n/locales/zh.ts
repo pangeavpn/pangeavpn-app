@@ -30,6 +30,7 @@ export const zh = {
   "login.tokenAriaLabel": "账号",
   "login.signIn": "登录",
   "login.cachedTokenAriaLabel": "使用已保存的账号登录",
+  "login.forgetAccount": "忘记此账号",
   "login.enterToken": "请输入您的账号。",
   "login.signingIn": "正在登录...",
   "login.error.invalidAccountNumber": "无法识别该账号。请检查后重试。",

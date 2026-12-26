@@ -30,6 +30,7 @@ export const en = {
   "login.tokenAriaLabel": "Account number",
   "login.signIn": "Sign In",
   "login.cachedTokenAriaLabel": "Sign in with saved account number",
+  "login.forgetAccount": "Forget this account",
   "login.enterToken": "Please enter your account number.",
   "login.signingIn": "Signing in...",
   "login.error.invalidAccountNumber": "We don't recognise that account number. Check it and try again.",

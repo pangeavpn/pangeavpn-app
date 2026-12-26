@@ -641,6 +641,19 @@ body[data-theme="light"] .login-screen .login-map .drift-map { filter: none; }
   text-decoration: underline;
 }
 
+.forget-account-btn {
+  margin-top: 6px;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.forget-account-btn[hidden] {
+  display: none;
+}
+
 .login-message {
   margin: 0;
   min-height: 20px;
