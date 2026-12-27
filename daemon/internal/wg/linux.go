@@ -237,6 +237,19 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 	return nil
 }
 
+// keepPolicyRules runs on every health tick. Without the rules apps are routed to the network
+// card, where only the lock stops them, and the tunnel itself still tests as healthy.
+func (m *wireGuardGoManager) keepPolicyRules() error {
+	restored, err := ensureLinuxPolicyRules()
+	if restored {
+		m.logs.Add(state.LogWarn, state.SourceWireGuard, "another program had removed the rules that send apps into the tunnel; put them back")
+	}
+	if err != nil {
+		return fmt.Errorf("keep the policy rules: %w", err)
+	}
+	return nil
+}
+
 func (m *wireGuardGoManager) statusLinux(_ context.Context, profile state.WireGuardProfile) (state.WireGuardStatus, error) {
 	if strings.TrimSpace(profile.TunnelName) == "" {
 		return state.WireGuardStatus{Running: false, Detail: "missing tunnelName"}, nil

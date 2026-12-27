@@ -203,7 +203,7 @@ func addLinuxPolicyRouting(interfaceName string, allowedIPs []string) error {
 	linuxPolicyMu.Lock()
 	defer linuxPolicyMu.Unlock()
 	if linuxPolicyRefCount == 0 {
-		if err := installLinuxPolicyRules(); err != nil {
+		if _, err := installLinuxPolicyRules(); err != nil {
 			return err
 		}
 	}
@@ -338,83 +338,76 @@ func decrementLinuxPolicyRouteRef(prefix string) bool {
 	return false
 }
 
-// installLinuxPolicyRules adds the shared ip rules, plus an IPv6 blackhole
-// since AllowedIPs is v4-only and v6 must not silently bypass the tunnel.
-func installLinuxPolicyRules() error {
-	fwmask := uint32(policyRoutingFwmark)
-
-	notRule := netlink.NewRule()
-	notRule.Invert = true
-	notRule.Mark = policyRoutingFwmark
-	notRule.Mask = &fwmask
-	notRule.Table = policyRoutingTable
-	notRule.Priority = policyRulePriority
-	notRule.Family = unix.AF_INET
-	if err := netlink.RuleAdd(notRule); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add fwmark ip rule: %w", err)
+// linuxPolicyRules are the ip rules every session shares, in install order.
+func linuxPolicyRules() []*netlink.Rule {
+	mark := func(family, priority int, mark, mask uint32, invert bool) *netlink.Rule {
+		rule := netlink.NewRule()
+		rule.Family = family
+		rule.Priority = priority
+		rule.Mark = mark
+		rule.Mask = &mask
+		rule.Invert = invert
+		rule.Table = policyRoutingTable
+		return rule
 	}
+	suppress := netlink.NewRule()
+	suppress.Family = unix.AF_INET
+	suppress.Priority = suppressRulePriority
+	suppress.Table = unix.RT_TABLE_MAIN
+	suppress.SuppressPrefixlen = 0
 
-	suppressRule := netlink.NewRule()
-	suppressRule.Table = unix.RT_TABLE_MAIN
-	suppressRule.SuppressPrefixlen = 0
-	suppressRule.Priority = suppressRulePriority
-	suppressRule.Family = unix.AF_INET
-	if err := netlink.RuleAdd(suppressRule); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add suppress ip rule: %w", err)
+	return []*netlink.Rule{
+		mark(unix.AF_INET, policyRulePriority, policyRoutingFwmark, policyRoutingFwmark, true),
+		suppress,
+		mark(unix.AF_INET6, policyRulePriority, policyRoutingFwmark, policyRoutingFwmark, true),
 	}
+}
 
-	blackhole6 := &netlink.Route{
+// ipv6Blackhole keeps IPv6 from silently going round the tunnel: AllowedIPs is v4-only.
+func ipv6Blackhole() *netlink.Route {
+	return &netlink.Route{
 		Table: policyRoutingTable,
 		Dst:   &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)},
 		Type:  unix.RTN_UNREACHABLE,
 	}
-	if err := netlink.RouteAdd(blackhole6); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add ipv6 blackhole route: %w", err)
-	}
+}
 
-	notRule6 := netlink.NewRule()
-	notRule6.Invert = true
-	notRule6.Mark = policyRoutingFwmark
-	notRule6.Mask = &fwmask
-	notRule6.Table = policyRoutingTable
-	notRule6.Priority = policyRulePriority
-	notRule6.Family = unix.AF_INET6
-	if err := netlink.RuleAdd(notRule6); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add ipv6 fwmark ip rule: %w", err)
+// installLinuxPolicyRules adds what is missing of the shared ip rules and the IPv6 blackhole, and
+// reports whether anything was.
+func installLinuxPolicyRules() (bool, error) {
+	added := false
+	if err := netlink.RouteAdd(ipv6Blackhole()); err == nil {
+		added = true
+	} else if !errors.Is(err, os.ErrExist) {
+		return added, fmt.Errorf("add ipv6 blackhole route: %w", err)
 	}
+	for _, rule := range linuxPolicyRules() {
+		if err := netlink.RuleAdd(rule); err == nil {
+			added = true
+		} else if !errors.Is(err, os.ErrExist) {
+			return added, fmt.Errorf("add ip rule %d: %w", rule.Priority, err)
+		}
+	}
+	return added, nil
+}
 
-	return nil
+// ensureLinuxPolicyRules puts back the shared rules another program removed, while a session needs
+// them: systemd-networkd drops every rule it did not make each time it sets a network card up.
+func ensureLinuxPolicyRules() (bool, error) {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	if linuxPolicyRefCount == 0 {
+		return false, nil
+	}
+	return installLinuxPolicyRules()
 }
 
 // removeLinuxPolicyRules removes the shared ip rules. Must only be called
 // once no session still relies on them.
 func removeLinuxPolicyRules() {
-	fwmask := uint32(policyRoutingFwmark)
-
-	notRule := netlink.NewRule()
-	notRule.Invert = true
-	notRule.Mark = policyRoutingFwmark
-	notRule.Mask = &fwmask
-	notRule.Table = policyRoutingTable
-	notRule.Priority = policyRulePriority
-	notRule.Family = unix.AF_INET
-	_ = netlink.RuleDel(notRule)
-
-	suppressRule := netlink.NewRule()
-	suppressRule.Table = unix.RT_TABLE_MAIN
-	suppressRule.SuppressPrefixlen = 0
-	suppressRule.Priority = suppressRulePriority
-	suppressRule.Family = unix.AF_INET
-	_ = netlink.RuleDel(suppressRule)
-
-	notRule6 := netlink.NewRule()
-	notRule6.Invert = true
-	notRule6.Mark = policyRoutingFwmark
-	notRule6.Mask = &fwmask
-	notRule6.Table = policyRoutingTable
-	notRule6.Priority = policyRulePriority
-	notRule6.Family = unix.AF_INET6
-	_ = netlink.RuleDel(notRule6)
+	for _, rule := range linuxPolicyRules() {
+		_ = netlink.RuleDel(rule)
+	}
 }
 
 // flushPolicyRoutingTable deletes every route in table 51820, v4 and v6,

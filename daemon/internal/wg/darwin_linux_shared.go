@@ -488,7 +488,9 @@ func (m *wireGuardGoManager) EnsureEndpointRoutes(ctx context.Context, profile s
 		return false, nil
 	}
 
-	return ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
+	rulesErr := m.keepPolicyRules()
+	repaired, err := ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
+	return repaired, errors.Join(rulesErr, err)
 }
 
 // Config parsing.
