@@ -237,6 +237,57 @@ var runIPTablesCommand = func(ctx context.Context, binary string, args ...string
 	return nil
 }
 
+var readIPTables = func(ctx context.Context, binary string, args ...string) (string, error) {
+	out, err := exec.CommandContext(ctx, binary, args...).Output()
+	return string(out), err
+}
+
+// iptablesLockLive: a lock is in force, if perhaps not a whole one.
+func iptablesLockLive(ctx context.Context) bool {
+	chain, ok := liveIPTablesChain(ctx, "iptables", "OUTPUT", iptChainName, iptChainNameAlt)
+	return ok && chain != ""
+}
+
+// iptablesLockIntact: both families and both hooks, each with our chain ahead of every other rule.
+// Docker, libvirt and Tailscale put theirs first when they start, and what those accept never
+// reaches ours.
+func iptablesLockIntact(ctx context.Context) bool {
+	for _, half := range []struct{ binary, hook, chain, alternate string }{
+		{"iptables", "OUTPUT", iptChainName, iptChainNameAlt},
+		{"iptables", "FORWARD", iptFwdChainName, iptFwdChainNameAlt},
+		{"ip6tables", "OUTPUT", ipt6ChainName, ipt6ChainNameAlt},
+		{"ip6tables", "FORWARD", ipt6FwdChainName, ipt6FwdChainNameAlt},
+	} {
+		hook, err := readIPTables(ctx, half.binary, withWait([]string{"-S", half.hook})...)
+		if err != nil {
+			return false
+		}
+		chain := iptablesFirstJump(hook, half.hook)
+		if chain != half.chain && chain != half.alternate {
+			return false
+		}
+		rules, err := readIPTables(ctx, half.binary, withWait([]string{"-S", chain})...)
+		if err != nil || !strings.HasSuffix(strings.TrimSpace(rules), "-A "+chain+" -j DROP") {
+			return false
+		}
+	}
+	return true
+}
+
+// iptablesFirstJump names the chain that the first rule of hook sends every packet to, or "".
+func iptablesFirstJump(rules, hook string) string {
+	for line := range strings.Lines(rules) {
+		if rule, ok := strings.CutPrefix(strings.TrimSpace(line), "-A "+hook+" "); ok {
+			chain, unconditional := strings.CutPrefix(rule, "-j ")
+			if !unconditional || strings.Contains(chain, " ") {
+				return ""
+			}
+			return chain
+		}
+	}
+	return ""
+}
+
 // Refuses rather than guesses when the live chain is unknown: guessing "nothing
 // installed" while a chain is live would stage into it and tear it down.
 func applyIPTablesRules(ctx context.Context, r ksRules) error {

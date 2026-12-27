@@ -159,3 +159,44 @@ func TestLiveForwardLockKeepsGuestsInAnExcludedRangeLocked(t *testing.T) {
 		})
 	}
 }
+
+// The usual setup of a machine with VMs: its network card is a port of br0, which has the address
+// and the default route. What it routes for a guest then leaves by a bridge.
+func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
+	requireScratchNetns(t)
+	for _, tool := range []string{"ip", "ping"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	if !hasNFT(context.Background()) {
+		t.Skip("no nft")
+	}
+	isolateStateDir(t)
+	guest, routed := forwardTopology(t, true)
+	// The uplink moves into a bridge.
+	mustRun(t, "ip", "link", "add", "ksfbr0", "type", "bridge")
+	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "ksfbr0").Run() })
+	mustRun(t, "ip", "addr", "flush", "dev", "ksfe0")
+	mustRun(t, "ip", "link", "set", "ksfe0", "master", "ksfbr0")
+	mustRun(t, "ip", "addr", "add", "198.18.0.1/24", "dev", "ksfbr0")
+	mustRun(t, "ip", "link", "set", "ksfbr0", "up")
+	mustRun(t, "ip", "route", "replace", "default", "via", "198.18.0.2")
+	mustRun(t, "nft", "add rule ip ksf_nat post oifname ksfbr0 masquerade")
+	reach := func(ns, dst string) bool { return pingOnce(ns, dst) || pingOnce(ns, dst) }
+	for deadline := time.Now().Add(8 * time.Second); !reach(guest, "8.8.8.8"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the guest can't reach 8.8.8.8 without the lock; the topology is broken")
+		}
+	}
+
+	ks := &linuxKillSwitch{}
+	ctx := context.Background()
+	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+	if err := ks.Enable(ctx, []string{"203.0.113.10"}, false, false); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	if pingOnce(guest, "8.8.8.8") || pingOnce(routed, "8.8.8.8") {
+		t.Error("a guest's traffic left by the bridge its host uses for the internet")
+	}
+}

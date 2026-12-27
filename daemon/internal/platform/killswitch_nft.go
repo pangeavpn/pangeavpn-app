@@ -2,6 +2,7 @@ package platform
 
 import (
 	"fmt"
+	"net"
 	"strings"
 )
 
@@ -13,7 +14,15 @@ const (
 // Untagged so the ruleset text is testable off-Linux; applying it lives in
 // killswitch_linux.go.
 
-// buildNFTRuleset generates a complete nftables ruleset for the kill switch.
+// nftScript puts the lock in force in one transaction, over whatever lock there is. That one's rules
+// are swapped, but its chains stay: the kernel hooks up a new chain with its policy still at accept,
+// and unhooks the old one, so that replacing the table lets a stray packet out now and then.
+func nftScript(r ksRules) string {
+	return fmt.Sprintf("add table %[1]s %[2]s\nflush table %[1]s %[2]s\n", nftFamily, nftTableName) + buildNFTRuleset(r)
+}
+
+// buildNFTRuleset generates a complete nftables ruleset for the kill switch. Each chain ends in a
+// drop of its own, for the moment in which its policy does not apply yet.
 func buildNFTRuleset(r ksRules) string {
 	var b strings.Builder
 	cidrs := renderableSplitCIDRs(r.Split.CIDRs)
@@ -67,8 +76,8 @@ func buildNFTRuleset(r ksRules) string {
 		fmt.Fprintf(&b, "    ip daddr %s accept\n", cidr)
 	}
 
-	fmt.Fprintf(&b, "  }\n")
-	writeNFTForwardChain(&b, r.Tunnel, r.AllowLAN, cidrs)
+	fmt.Fprintf(&b, "    drop\n  }\n")
+	writeNFTForwardChain(&b, r, cidrs)
 	fmt.Fprintf(&b, "}\n")
 
 	return b.String()
@@ -81,16 +90,18 @@ func writeNFTResolverDrops(b *strings.Builder) {
 	fmt.Fprintf(b, "    tcp dport { 53, 853 } drop\n")
 }
 
+// outerBridge is a bridge with a way off this host: a network card is one of its ports, or the
+// default route goes out of it. MAC is the host's own address on it.
+type outerBridge struct{ Name, MAC string }
+
 // writeNFTForwardChain covers what the output hook never sees: packets the
 // host routes for containers and VMs. Same policy as the host's own traffic.
-func writeNFTForwardChain(b *strings.Builder, tunnelInterface string, allowLAN bool, cidrs []string) {
+func writeNFTForwardChain(b *strings.Builder, r ksRules, cidrs []string) {
+	tunnelInterface, allowLAN := r.Tunnel, r.AllowLAN
 	fmt.Fprintf(b, "  chain forward {\n")
 	fmt.Fprintf(b, "    type filter hook forward priority 0; policy drop;\n")
 	fmt.Fprintf(b, "\n")
-
-	// br_netfilter runs bridged frames through this hook too; a packet leaving
-	// via a bridge device never leaves the host.
-	fmt.Fprintf(b, "    meta oifkind \"bridge\" accept\n")
+	writeNFTBridgeRules(b, r.OuterBridges)
 
 	if tunnelInterface != "" {
 		fmt.Fprintf(b, "    meta nfproto ipv4 oifname \"%s\" accept\n", tunnelInterface)
@@ -112,5 +123,29 @@ func writeNFTForwardChain(b *strings.Builder, tunnelInterface string, allowLAN b
 		fmt.Fprintf(b, "    ip saddr %s ct direction reply accept\n", cidr)
 	}
 
-	fmt.Fprintf(b, "  }\n")
+	fmt.Fprintf(b, "    drop\n  }\n")
+}
+
+// writeNFTBridgeRules lets guests on this host reach each other: br_netfilter runs bridged frames
+// through the forward hook too, and a packet routed to an inner bridge stays on the host. Over an
+// outer bridge only bridged frames pass. A routed packet can be told from those, as it was addressed
+// to the host.
+func writeNFTBridgeRules(b *strings.Builder, outer []outerBridge) {
+	if len(outer) == 0 {
+		fmt.Fprintf(b, "    meta oifkind \"bridge\" accept\n")
+		return
+	}
+	names := make([]string, 0, len(outer))
+	for _, bridge := range outer {
+		if strings.ContainsAny(bridge.Name, "\"\\\n") {
+			return // can't be excluded by name, so no bridge is let through
+		}
+		names = append(names, `"`+bridge.Name+`"`)
+	}
+	fmt.Fprintf(b, "    meta oifkind \"bridge\" oifname != { %s } accept\n", strings.Join(names, ", "))
+	for _, bridge := range outer {
+		if mac, err := net.ParseMAC(bridge.MAC); err == nil && len(mac) == 6 {
+			fmt.Fprintf(b, "    iifname \"%s\" oifname \"%s\" ether daddr != %s accept\n", bridge.Name, bridge.Name, mac)
+		}
+	}
 }

@@ -152,6 +152,8 @@ type ksRules struct {
 	Tunnel      string
 	AllowLAN    bool
 	Split       splitPermits
+	// OuterBridges is for nft only, which can't tell a bridged frame from a routed packet by itself.
+	OuterBridges []outerBridge
 }
 
 func parseSplitCIDR(cidr string) (netip.Prefix, error) {
