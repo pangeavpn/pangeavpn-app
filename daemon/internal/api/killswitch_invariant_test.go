@@ -388,3 +388,59 @@ func TestPermitHosts_AcceptsTheStoredHubIPWhileASessionRuns(t *testing.T) {
 		t.Errorf("Enable() endpoints = %v, want the hub IP permitted", ks.enableEndpoints)
 	}
 }
+
+// Wherever the lock outlives the device, the permit has to be gone before it: the system can give
+// the dead tunnel's name or index to whatever creates an interface next.
+func TestTunnelPermitNeverOutlivesTheDevice(t *testing.T) {
+	ctx := context.Background()
+	for name, scenario := range map[string]func(*testing.T, *Service, *gatedProbe, *fakeInPlaceWGManager){
+		"a first connect that fails": func(t *testing.T, svc *Service, probe *gatedProbe, _ *fakeInPlaceWGManager) {
+			probe.reset(map[string]bool{})
+			if err := svc.Connect(ctx, "p1", ConnectOptions{}); err == nil {
+				t.Fatal("connected with every transport blocked")
+			}
+		},
+		"a rebuild that finds no transport": func(t *testing.T, svc *Service, probe *gatedProbe, wgMgr *fakeInPlaceWGManager) {
+			connectOverReality(t, svc, probe, wgMgr)
+			probe.reset(map[string]bool{})
+			runProbedHealthChecks(svc, dnsProbeFailuresBeforeRebuild)
+		},
+		"a switch that finds no transport": func(t *testing.T, svc *Service, probe *gatedProbe, wgMgr *fakeInPlaceWGManager) {
+			addProfile(t, svc, secondCascadeProfile())
+			connectOverReality(t, svc, probe, wgMgr)
+			probe.reset(map[string]bool{})
+			if err := svc.Switch(ctx, "p2", ConnectOptions{}); err == nil {
+				t.Fatal("switched with every transport blocked")
+			}
+		},
+		"the daemon stopping": func(t *testing.T, svc *Service, probe *gatedProbe, wgMgr *fakeInPlaceWGManager) {
+			connectOverReality(t, svc, probe, wgMgr)
+			if err := svc.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, probe, wgMgr, _ := inPlaceCascadeService(t)
+			ks := svc.killSwitch.(*fakeKillSwitch)
+			var permitted []platform.TunnelRef
+			wgMgr.onStop = func() {
+				ks.mu.Lock()
+				defer ks.mu.Unlock()
+				permitted = append(permitted, ks.updateTunnel)
+			}
+			scenario(t, svc, probe, wgMgr)
+			if _, _, running := deviceCounts(wgMgr); running || len(permitted) == 0 {
+				t.Fatalf("device running %v after %d stops; the test would prove nothing", running, len(permitted))
+			}
+			for _, tunnel := range permitted {
+				if tunnel != (platform.TunnelRef{}) {
+					t.Errorf("the device went with its permit %+v still in the lock", tunnel)
+				}
+			}
+			if ks.updateCount == 0 || !ks.Active() {
+				t.Errorf("tunnel permitted %d times, lock active %v; the test would prove nothing", ks.updateCount, ks.Active())
+			}
+		})
+	}
+}

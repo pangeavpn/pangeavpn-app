@@ -485,6 +485,9 @@ type fakeWGManager struct {
 	tunnelLUID uint64
 	luidErr    error
 
+	// onStop runs as the device is about to go.
+	onStop func()
+
 	// rebindCount records post-resume socket rebinds (wgSocketRebinder).
 	rebindCount int
 
@@ -582,6 +585,9 @@ func (f *fakeWGManager) Stop(_ context.Context, _ state.WireGuardProfile) error 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopCount++
+	if f.onStop != nil {
+		f.onStop()
+	}
 	if f.stopErr != nil {
 		return f.stopErr
 	}
