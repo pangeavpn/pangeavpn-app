@@ -346,7 +346,10 @@ export const StatusResponseSchema = z.object({
       unavailableReason: z.string().default(""),
       cidrsDropped: z.boolean().optional()
     })
-    .optional()
+    .optional(),
+  // Set while the user's own Tailscale network overrides DNS servers, so that website lookups go to
+  // the server it chose. Absent otherwise, and where the daemon can't tell.
+  tailscaleDns: z.boolean().optional()
 });
 
 export const ConnectRequestSchema = z.object({

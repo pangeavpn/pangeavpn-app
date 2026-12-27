@@ -909,6 +909,7 @@ func newTestServiceFull(
 	svc.handshakeTimeout = 200 * time.Millisecond
 	// Never let a unit test spawn the real netsh/powershell repair chain.
 	svc.networkRepair = func(context.Context, []string) ([]string, error) { return nil, nil }
+	svc.tailscaleDNS = nil
 	// Pin the fingerprint so no test depends on the host machine's network.
 	svc.networkKey = func() string { return "eth0:192.0.2.10" }
 	// Default the OS connectivity oracle to "unknown" so networkLooksUsable
