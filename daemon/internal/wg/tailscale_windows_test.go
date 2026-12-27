@@ -206,6 +206,44 @@ func TestStartWindows_LiveAnchorsTailscaleInTheTunnel(t *testing.T) {
 	follow()
 	check("that route is gone", tunnel, append([]string{"203.0.113.0/24"}, lan...), map[string]uint64{"203.0.113.9": nic})
 
+	// Another VPN whose only route is a default one, as Windows' own makes, serves those ranges now.
+	other, err := tun.CreateTUN("pangealive1", 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	otherLUID, err := windowsInterfaceLUID(other, "pangealive1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherVPN := winipcfg.LUID(otherLUID)
+	if err := otherVPN.SetIPAddresses([]netip.Prefix{netip.MustParsePrefix("10.88.0.2/32")}); err != nil {
+		t.Fatal(err)
+	}
+	ipif, err := otherVPN.IPInterface(windowsFamilyV4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ipif.UseAutomaticMetric, ipif.Metric = false, 1
+	if err := ipif.Set(); err != nil {
+		t.Fatal(err)
+	}
+	if err := otherVPN.AddRoute(anchorPrefix, netip.IPv4Unspecified(), 0); err != nil {
+		t.Fatal(err)
+	}
+	follow()
+	check("another VPN has the default route", otherLUID, nil, map[string]uint64{"10.233.0.9": otherLUID, "203.0.113.9": otherLUID, "9.9.9.9": tunnel})
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if _, err := otherVPN.Interface(); err != nil {
+			break
+		}
+	}
+	follow()
+	check("the other VPN is gone", tunnel, append([]string{"203.0.113.0/24"}, lan...), map[string]uint64{"10.233.0.9": nic, "203.0.113.9": nic})
+
 	if err := m.Start(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +282,7 @@ func TestStartWindows_LiveAnchorsTailscaleInTheTunnel(t *testing.T) {
 	RestoreOrphanedState()
 	check("the next one started", nic, nil, nil)
 	for _, entry := range m.logs.Since(0) {
-		if strings.Contains(entry.Msg, "Tailscale may not work") {
+		if strings.Contains(entry.Msg, "Tailscale may not work") && !strings.Contains(entry.Msg, errOtherVPN.Error()) {
 			t.Errorf("logged a problem: %s", entry.Msg)
 		}
 	}

@@ -110,7 +110,7 @@ func planSideRoutes(allowedIPs []string, tunnels map[uint64]struct{}) (bool, []w
 	if err != nil || !ok {
 		return false, nil, err
 	}
-	served, err := servedPrefixes(tunnels)
+	served, err := servedPrefixes(gateway, tunnels)
 	if err != nil {
 		return false, nil, err
 	}
@@ -122,26 +122,39 @@ func planSideRoutes(allowedIPs []string, tunnels map[uint64]struct{}) (bool, []w
 	return true, side, nil
 }
 
-// servedPrefixes lists what the host's other routes serve, default routes and ours left out.
-func servedPrefixes(tunnels map[uint64]struct{}) ([]netip.Prefix, error) {
+// errOtherVPN is why there is no anchor: it and the side routes would take the carved-out ranges
+// off a VPN that serves them by its default route.
+var errOtherVPN = errors.New("another VPN has the default route")
+
+// servedPrefixes lists what the host's other routes serve, default routes and ours left out. A
+// default route that beats the gateway's and has none itself is another VPN's: errOtherVPN.
+func servedPrefixes(gateway windowsDefaultRoute, tunnels map[uint64]struct{}) ([]netip.Prefix, error) {
 	table, err := winipcfg.GetIPForwardTable2(windowsFamilyV4)
 	if err != nil {
 		return nil, fmt.Errorf("read routing table: %w", err)
 	}
 	up := map[winipcfg.LUID]bool{}
+	tailscale := winipcfg.LUID(tailscaleAdapter())
 	var out []netip.Prefix
 	for i := range table {
 		row := &table[i]
 		prefix := row.DestinationPrefix.Prefix()
-		if _, ours := tunnels[uint64(row.InterfaceLUID)]; ours || isSideRoute(row) || !prefix.IsValid() || prefix.Bits() == 0 {
+		if _, ours := tunnels[uint64(row.InterfaceLUID)]; ours || isSideRoute(row) || !prefix.IsValid() {
+			continue
+		}
+		if prefix.Bits() == 0 && (row.InterfaceLUID == tailscale || row.Loopback || !row.NextHop.Addr().IsUnspecified()) {
 			continue
 		}
 		if _, known := up[row.InterfaceLUID]; !known {
 			iface, err := row.InterfaceLUID.Interface()
 			up[row.InterfaceLUID] = err != nil || iface.OperStatus == winipcfg.IfOperStatusUp
 		}
-		if up[row.InterfaceLUID] {
+		switch {
+		case !up[row.InterfaceLUID]:
+		case prefix.Bits() > 0:
 			out = append(out, prefix)
+		case windowsRouteMetric(row) <= gateway.metric:
+			return nil, errOtherVPN
 		}
 	}
 	return out, nil

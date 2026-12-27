@@ -708,10 +708,11 @@ On Windows the tunnel already has that route when nothing is carved out of
 Tailscale runs the daemon adds one, the anchor. A carved-out range that only the
 default route served until then first gets a side route to the gateway. One that
 another route serves (the LAN's own, a Tailscale subnet route, another VPN) is left
-to it. Side routes carry route metric 51820, which loses to any other route for
-the same range and lets a restarted daemon find and remove them. They go in before
-the anchor and come out after it, and if one can't be added there is no anchor:
-Tailscale then stays blocked, and the VPN is unaffected.
+to it. If another VPN holds the default route itself, it serves all of them: there
+is no anchor then, and Tailscale stays blocked until that VPN is off. Side routes
+carry route metric 51820, which loses to any other route for the same range and
+lets a restarted daemon find and remove them. They go in before the anchor and
+come out after it, and if one can't be added there is no anchor either.
 
 On macOS no route can bring Tailscale's sockets into the tunnel, so the lock does.
 While a Tailscale process runs, a `route-to` rule in the anchor's last child
