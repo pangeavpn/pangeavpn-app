@@ -662,6 +662,8 @@ Limits of this version:
   for those.
 - Bypassed traffic is proxied: the app sees the tunnel address as its own, gets
   no unsolicited inbound traffic, and loses TOS/ECN marks.
+- Tailscale can't be excluded, nor does a folder rule cover it. It works through
+  the tunnel, and it may answer the lookups of every app.
 - On Linux every server switch recreates the device, which resets excluded
   connections, and strict reverse-path filtering (`rp_filter=1`) drops bypass
   replies; the daemon reports it as `strictReversePath` and changes nothing.
@@ -690,15 +692,35 @@ interface, where the lock drops them too.
   (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the private ranges its subnet
   routers offer. The MagicDNS resolver is one of those addresses, so port 53 is
   open there.
-- **Out of Tailscale** everything goes through our tunnel, never around it.
-  Tailscale's servers and peers see the VPN's address, and no permit is opened on
-  the physical interface.
+- **Out of Tailscale** everything goes through our tunnel, except to what you
+  opened yourself: with Allow LAN or an excluded range, a peer there is reached
+  directly. No permit is opened on the physical interface for Tailscale.
+
+Tailscale's servers and peers see its packets come from the VPN's address. It also
+tells them the addresses the machine has, though, and that includes a global IPv6
+address of the network card. If the router gave Tailscale a port mapping before the
+VPN came up, they keep hearing the home's public IPv4 address: on Linux for two
+hours at most.
 
 | Platform | Finding the interface | Carrying Tailscale's own packets |
 | --- | --- | --- |
-| Linux | By name, `tailscale0` | An ip rule at 1290, ahead of Tailscale's, sends its mark (`0x80000/0xff0000`) to table `51820` |
+| Linux | By name, `tailscale0`, for the host and its guests | An ip rule at 1290, ahead of Tailscale's, sends its mark (`0x80000/0xff0000`) to table `51820` |
 | Windows | By its fixed adapter GUID, looked up on each health tick because the LUID changes when Tailscale restarts | Tailscale binds to whichever interface has the cheapest `0.0.0.0/0`, so the tunnel gets that route |
 | macOS | By its `fd7a:115c:a1e0::/48` address, as interface numbers change | Tailscale ties its sockets to the physical interface and refuses tunnels, so pf steers what they send into the tunnel |
+
+On Linux three more things keep Tailscale from opening a way round:
+
+- Its subnet routes come before our table. One that covers the address of a VPN
+  resolver would take every lookup to that network, so each resolver at a private
+  address has an ip rule at 1291 into table `51820`.
+- Without systemd-resolved it writes `/etc/resolv.conf` itself. It sets the file it
+  finds aside and forwards public names to the resolvers in there. It does so with
+  ours too, and takes the VPN's resolvers from it. A disconnect puts back the file
+  that was there before either of us, and the health tick writes ours again when
+  another program, such as NetworkManager, has written a new one.
+- Where the LAN is open, the lock drops what Tailscale would ask the router for a
+  port mapping with: UDP 1900 and 5351, and all its own TCP to LAN addresses. A
+  Tailscale control server at such an address is therefore out of reach.
 
 On Windows the tunnel already has that route when nothing is carved out of
 `AllowedIPs`. With Allow LAN (the default) or excluded ranges it doesn't, so while
@@ -726,8 +748,16 @@ Limits:
   Tailscale's interface, so choosing one can block the internet until it is turned
   off, but never takes the VPN's place.
 - Under Lockdown with no tunnel up, the tailnet is unreachable.
-- Guests (WSL2, Docker) can't reach the tailnet while the lock is on, and the
-  machine can't serve as a subnet router or exit node itself.
+- With "Override DNS servers" on, the tailnet's own resolver gets public names too,
+  and looks them up over its own connection.
+- With Allow LAN on and Tailscale off, what apps send to a tailnet address goes to
+  the router in the clear.
+- On Windows and macOS, guests (WSL2, Docker) can't reach the tailnet while the lock
+  is on, and the machine can't serve as a subnet router or exit node itself. On
+  Linux both work. A subnet router needs Allow LAN, as guests do under iptables, and
+  what an exit node's users send leaves through the VPN.
+- On Linux, uploads to the tailnet crawl with a tunnel MTU below 1340, which is what
+  Shadowsocks gives: Tailscale sends in batches that don't fit then.
 - On macOS, steering applies to any program that ties a socket to the physical
   interface, not only Tailscale: while Tailscale runs, such traffic goes through
   the tunnel instead of being dropped.
