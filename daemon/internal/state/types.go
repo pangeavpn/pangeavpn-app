@@ -112,6 +112,9 @@ type StatusResponse struct {
 	Offline bool `json:"offline"`
 	// SplitTunnel summarises split tunnelling; absent where the daemon has none wired in.
 	SplitTunnel *SplitTunnelStatus `json:"splitTunnel,omitempty"`
+	// TailscaleDNS marks a session beside a Tailscale network that overrides DNS servers: website
+	// lookups go to the server it chose. Clients show a notice. Absent when not so, or not known.
+	TailscaleDNS bool `json:"tailscaleDns,omitempty"`
 	// StartedAt is when this process began, in unix milliseconds.
 	StartedAt int64 `json:"startedAt"`
 	// Build names the binary that answered: the app's own version says nothing

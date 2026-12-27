@@ -41,11 +41,21 @@ func darwinCmdRun(name string, args ...string) error {
 	return err
 }
 
+// darwinScutil runs one scutil command, which it takes on its standard input only.
+func darwinScutil(command string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), darwinExecTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, scutilPath)
+	cmd.Stdin = strings.NewReader(command + "\nquit\n")
+	return cmd.Output()
+}
+
 // Every command here runs as root; PATH-based lookup is avoidable and not worth the risk.
 const (
 	ifconfigPath     = "/sbin/ifconfig"
 	routePath        = "/sbin/route"
 	networksetupPath = "/usr/sbin/networksetup"
+	scutilPath       = "/usr/sbin/scutil"
 )
 
 // darwinDNSUnknownMarker flags a service whose original DNS state could not

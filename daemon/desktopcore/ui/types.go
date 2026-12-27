@@ -44,6 +44,7 @@ type StatusResponse struct {
 	KillSwitchActive    *bool            `json:"killSwitchActive"`
 	Reconnecting        *bool            `json:"reconnecting"`
 	Offline             *bool            `json:"offline"`
+	TailscaleDNS        *bool            `json:"tailscaleDns"`
 	ServerID            string           `json:"serverId"`
 	Raw                 any              `json:"-"`
 }

@@ -7,6 +7,8 @@
   const live = state === "CONNECTED";
   // ?inspect=1: a wss session carried through a TLS-inspecting filter the device trusts.
   const inspected = live && q.get("inspect") === "1";
+  // ?tsdns=1: a session beside a Tailscale network that overrides DNS servers.
+  const tailscaleDns = live && q.get("tsdns") === "1";
   let sub = q.get("sub") || "active";
   let authenticated = q.get("auth") !== "0";
   const loginScenario = q.get("login");
@@ -82,6 +84,7 @@
     reconnecting: false,
     transportsExhausted: false,
     offline: false,
+    tailscaleDns: tailscaleDns || undefined,
     serverId: live ? "us-east-1" : undefined
   });
 

@@ -320,6 +320,12 @@ type Service struct {
 	// healthBusy is set while the health loop is at work rather than waiting (watchLock).
 	healthBusy atomic.Bool
 
+	// tailscaleDNS asks the system whether Tailscale answers public names; tests stub it, and nil
+	// disables the check. The health loop alone asks, last at tailscaleDNSAt (see tailscale_dns.go).
+	tailscaleDNS   func() bool
+	tailscaleDNSAt time.Time
+	tailscaleDNSOn atomic.Bool
+
 	// repairCancel aborts the in-flight background repair; a new connect must
 	// not race adapter renews under its fresh tunnel. Guarded by repairMu.
 	repairMu     sync.Mutex
@@ -489,6 +495,7 @@ func NewService(
 		networkRepair:  platform.RepairNetworkAfterTunnelDisconnect,
 		systemEvents:   platform.WatchSystemEvents,
 		healthKick:     make(chan struct{}, 1),
+		tailscaleDNS:   wg.TailscaleAnswersDNS,
 		splitTunnel:    newSplitTunnelState(),
 	}
 	// Start replaces an adapter it cannot switch in place, without coming through stopTunnel.
@@ -2701,6 +2708,7 @@ func (s *Service) Status(ctx context.Context) state.StatusResponse {
 		TransportsExhausted: s.transportsAreExhausted(),
 		Offline:             offlineForState(stateValue, s.offlineNow()),
 		SplitTunnel:         s.splitTunnelStatus(),
+		TailscaleDNS:        stateValue == state.StateConnected && s.tailscaleDNSOn.Load(),
 		StartedAt:           state.ProcessStartedAt,
 		Build:               state.Build(),
 	}
@@ -2821,6 +2829,7 @@ func (s *Service) healthLoop(ctx context.Context) {
 		s.runHealthCheck(ctx)
 		// After the check, so a retried range apply never races recovery for opMu.
 		s.splitTick()
+		s.tailscaleDNSTick(time.Now())
 		s.healthBusy.Store(false)
 		gaps = gaps.checkDone(time.Now())
 	}

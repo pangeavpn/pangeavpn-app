@@ -264,6 +264,13 @@ window.pangea.rtl .hero-card {
   border-color: alpha(@warning, 0.38);
 }
 
+/* The user's own Tailscale answers DNS, as they set it up: the split chip in grey. */
+.hero-dns {
+  color: @text_secondary;
+  background-color: alpha(@text_secondary, 0.14);
+  border-color: alpha(@text_secondary, 0.38);
+}
+
 .hero-split-label {
   font-size: 9.92px;
   font-weight: 700;

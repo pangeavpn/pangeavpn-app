@@ -138,7 +138,7 @@ client for the HTTP API registered in
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `GET` | `/ping` | Unauthenticated liveness check |
-| `GET` | `/status` | State, active transport, WireGuard counters, kill switch status, and the daemon's build revision and start time |
+| `GET` | `/status` | State, active transport, WireGuard counters, kill switch status, whether Tailscale answers DNS, and the daemon's build revision and start time |
 | `POST` | `/connect` | Connect with a selected profile and transport preference |
 | `POST` | `/disconnect` | Stop the tunnel, optionally keeping Lockdown |
 | `POST` | `/switch` | Replace the active profile without dropping the kill switch first |
@@ -653,7 +653,8 @@ paths or ranges.
 Limits of this version:
 
 - Lookups through the system resolver, and all traffic to ports 53 and 853, stay
-  in the tunnel. Geo-DNS may therefore pick servers near the VPN exit, and a
+  in the tunnel, except where a Tailscale network overrides DNS servers (see
+  Beside Tailscale). Geo-DNS may therefore pick servers near the VPN exit, and a
   captive-portal login through an excluded browser fails while the tunnel is
   down.
 - Excluded apps get no IPv6 and no relayed ICMP errors, and they only bypass
@@ -775,7 +776,10 @@ Limits:
   resolver for every name, not only the tailnet's. While the tunnel is up, the
   tailnet's nameservers then see the public names too, and look them up over their
   own connection: on Windows instead of the VPN's resolver, on Linux with
-  systemd-resolved beside it.
+  systemd-resolved beside it. The apps show a notice while that is so
+  (`tailscaleDns` in `/status`). They can't with Tailscale's own Mac app, nor on
+  Linux without systemd-resolved where the local network sets no search domain:
+  there the system looks the same with and without the override.
 - With Allow LAN on and Tailscale off, what apps send to a tailnet address goes to
   the router in the clear.
 - Guests (WSL2, Docker) and serving as a subnet router or exit node:

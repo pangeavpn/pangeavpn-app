@@ -478,6 +478,7 @@ type status struct {
 	Reconnecting        bool           `json:"reconnecting"`
 	TransportsExhausted bool           `json:"transportsExhausted"`
 	Offline             bool           `json:"offline"`
+	TailscaleDNS        bool           `json:"tailscaleDns,omitempty"`
 	ServerID            string         `json:"serverId,omitempty"`
 }
 
@@ -511,6 +512,8 @@ func (p *Preview) status() status {
 			PostQuantum:       true,
 		},
 		KillSwitchActive: live || p.Query.Get("ks") == "1",
+		// ?tsdns=1: a session beside a Tailscale network that overrides DNS servers.
+		TailscaleDNS: live && p.Query.Get("tsdns") == "1",
 	}
 	if state == "CONNECTING" {
 		s.ConnectingTransport = "reality"

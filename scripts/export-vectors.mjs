@@ -31,6 +31,7 @@ const HTML_ICONS = [
   "postQuantum",
   "split",
   "inspect",
+  "tailscaleDns",
   "regionMore",
   "multihop",
   "serverRotate",

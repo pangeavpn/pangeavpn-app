@@ -30,6 +30,9 @@ public sealed record MainViewState
     /// <summary>#heroInspect's label and title (syncInspectedNotice).</summary>
     public string InspectLabel { get; init; } = "";
     public string InspectTitle { get; init; } = "";
+    /// <summary>#heroTailscaleDns's label and title.</summary>
+    public string TailscaleDnsLabel { get; init; } = "";
+    public string TailscaleDnsTitle { get; init; } = "";
     public string ServerLabel { get; init; } = "";
     public string PickerLabel { get; init; } = "";
     public string MultihopLabel { get; init; } = "";
@@ -43,6 +46,7 @@ public sealed record MainViewState
     public bool PostQuantum { get; init; }
     public bool Split { get; init; }
     public bool Inspected { get; init; }
+    public bool TailscaleDns { get; init; }
     public string Detail { get; init; } = "";
     public string Session { get; init; } = "—";
     public string Down { get; init; } = "—";
@@ -131,7 +135,7 @@ public sealed partial class MainWindow : Window
             HeroDot.Margin = new Thickness(0, 0, 8, 0);
             HeroDotGlow.Margin = new Thickness(-4, 0, 4, 0);
         }
-        Controls.Ui.Untrack(StateText, HeroPqLabel, HeroSplitLabel, HeroInspectLabel, HeroHeadline, HeroServerLabel);
+        Controls.Ui.Untrack(StateText, HeroPqLabel, HeroSplitLabel, HeroInspectLabel, HeroTailscaleDnsLabel, HeroHeadline, HeroServerLabel);
     }
 
     // .fact: padding-right 7px and a hairline after each but the last;
@@ -249,6 +253,15 @@ public sealed partial class MainWindow : Window
         HeroInspectLabel.Foreground = new SolidColorBrush(warning);
         HeroInspectLabel.Text = s.InspectLabel;
 
+        // .hero-dns: --text-secondary, mixed the same way.
+        HeroTailscaleDns.Visibility = s.TailscaleDns ? Visibility.Visible : Visibility.Collapsed;
+        var grey = ThemeManager.Token("TextSecondary");
+        HeroTailscaleDns.Background = new SolidColorBrush(ThemeManager.WithAlpha(grey, 0.14));
+        HeroTailscaleDns.BorderBrush = new SolidColorBrush(ThemeManager.WithAlpha(grey, 0.38));
+        HeroTailscaleDnsIcon.Foreground = new SolidColorBrush(grey);
+        HeroTailscaleDnsLabel.Foreground = new SolidColorBrush(grey);
+        HeroTailscaleDnsLabel.Text = s.TailscaleDnsLabel;
+
         if (!s.Headline.SequenceEqual(renderedHeadline))
         {
             renderedHeadline = s.Headline;
@@ -312,6 +325,7 @@ public sealed partial class MainWindow : Window
         TitleTip(HeroPq, s.PqTitle);
         TitleTip(HeroSplit, s.SplitTitle);
         TitleTip(HeroInspect, s.InspectTitle);
+        TitleTip(HeroTailscaleDns, s.TailscaleDnsTitle);
     }
 
     // The title attribute: a tooltip, set only when it changes.

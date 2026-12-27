@@ -83,6 +83,7 @@ type state0 struct {
 	heroPq                      *dom.Node
 	heroSplit                   *dom.Node
 	heroInspect                 *dom.Node
+	heroTailscaleDns            *dom.Node
 	heroServerLabel             *dom.Node
 	multihopBtn                 *dom.Node
 	multihopEntryPop            *dom.Node
@@ -232,6 +233,7 @@ func (p *Presenter) module0() {
 	p.heroPq = p.byID("heroPq")
 	p.heroSplit = p.byID("heroSplit")
 	p.heroInspect = p.byID("heroInspect")
+	p.heroTailscaleDns = p.byID("heroTailscaleDns")
 	p.heroServerLabel = p.byID("heroServerLabel")
 	p.multihopBtn = p.byID("multihopBtn")
 	p.multihopEntryPop = p.byID("multihopEntryPop")
