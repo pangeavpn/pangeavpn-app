@@ -101,6 +101,8 @@ func clearKillSwitchCommand() int {
 		log.Printf("clear kill switch: %v", err)
 		return 1
 	}
+	// Nor did a killed daemon undo its routing rules, which would leave the host without IPv6.
+	restoreNetwork()
 	if err := forgetSession(); err != nil {
 		log.Printf("forget session: %v", err)
 		return 1
@@ -117,6 +119,7 @@ var (
 	clearKillSwitch   = func(ctx context.Context) error { return platform.NewKillSwitch().Clear(ctx) }
 	forgetSession     = api.ForgetSession
 	forgetSplitTunnel = api.ForgetSplitTunnel
+	restoreNetwork    = wg.RestoreOrphanedState
 )
 
 // logKillSwitchWarnings sends degraded-clear warnings, such as a Windows setting
