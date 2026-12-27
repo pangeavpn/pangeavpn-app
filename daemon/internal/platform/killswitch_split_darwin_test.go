@@ -32,7 +32,6 @@ type darwinSplitHarness struct {
 	stateFlushes int
 	lanKills     []string
 	hooks        int
-	addresses    map[string][]string
 }
 
 func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
@@ -86,42 +85,7 @@ func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
 		return nil
 	}
 	splitEgressGID = func() (int, error) { return h.gid, h.gidErr }
-	prevAddresses := tunnelAddresses
-	t.Cleanup(func() { tunnelAddresses = prevAddresses })
-	tunnelAddresses = func(name string) []string { return h.addresses[name] }
 	return h
-}
-
-// Every later render must hold the tunnel to the address it had when it was let through: by then its
-// number can be another program's.
-func TestDarwinTunnelPermitKeepsToItsAddress(t *testing.T) {
-	h := newDarwinSplitHarness(t)
-	ctx := t.Context()
-	h.addresses = map[string][]string{"utun9": {"10.10.0.2"}}
-	must := func(what string, err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatalf("%s: %v", what, err)
-		}
-	}
-	must("enable", h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false))
-	must("update", h.ks.Update(ctx, TunnelRef{Name: "utun9"}))
-	h.addresses["utun9"] = []string{"10.99.0.2"}
-	must("enable with another server", h.ks.Enable(ctx, []string{"203.0.113.6"}, false, false))
-	must("split", h.ks.SetSplitCIDRs(ctx, []string{"198.51.100.0/24"}))
-	for _, r := range h.renders[1:] {
-		if !slices.Equal(r.rules.TunnelAddrs, []string{"10.10.0.2"}) {
-			t.Errorf("rendered with %q", r.rules.TunnelAddrs)
-		}
-	}
-	must("drop", h.ks.DropTunnelPermit(ctx))
-	if st, err := loadKillSwitchState(); err != nil || st.TunnelInterface != "" || st.TunnelAddresses != nil {
-		t.Errorf("state after the drop: %+v, %v", st, err)
-	}
-	must("update again", h.ks.Update(ctx, TunnelRef{Name: "utun9"}))
-	if got := h.renders[len(h.renders)-1].rules.TunnelAddrs; !slices.Equal(got, []string{"10.99.0.2"}) {
-		t.Errorf("a new tunnel was let through with %q", got)
-	}
 }
 
 // A split-anchor failure on a first arm (a daemon restart under a live lock) must keep the

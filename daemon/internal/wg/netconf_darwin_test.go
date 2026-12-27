@@ -4,9 +4,13 @@ package wg
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
+	"syscall"
 	"testing"
 	"time"
+
+	"golang.zx2c4.com/wireguard/tun"
 )
 
 const (
@@ -281,5 +285,28 @@ func TestDarwinCmdCombined_KillsHungCommands(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("hung command survived its deadline (%s)", elapsed)
+	}
+}
+
+func TestTunnelTakesANumberNobodyElseIsGiven(t *testing.T) {
+	prev := newTUN
+	t.Cleanup(func() { newTUN = prev })
+	busy := map[string]bool{"utun200": true, "utun201": true}
+	var got string
+	newTUN = func(name string, _ int) (tun.Device, error) {
+		if busy[name] {
+			return nil, syscall.EBUSY
+		}
+		got = name
+		return nil, nil
+	}
+	if _, err := createNumberedTunnel("utun", 1380); err != nil || got != "utun202" {
+		t.Errorf("took %q, %v; want the next free one, utun202", got, err)
+	}
+	for n := range 10 {
+		busy[fmt.Sprintf("utun%d", firstTunnelNumber+n)] = true
+	}
+	if _, err := createNumberedTunnel("utun", 1380); err != nil || got != "utun" {
+		t.Errorf("took %q, %v; want whatever macOS gives", got, err)
 	}
 }

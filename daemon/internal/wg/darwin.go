@@ -74,6 +74,24 @@ func (m *wireGuardGoManager) Status(ctx context.Context, profile state.WireGuard
 	return m.statusDarwin(ctx, profile)
 }
 
+// firstTunnelNumber is far above what macOS deals out, which is the lowest free number. A daemon that
+// crashes takes its tunnel with it, while the lock goes on letting traffic into the one of that name:
+// no other program's may get it.
+const firstTunnelNumber = 200
+
+// createNumberedTunnel makes a utun of ours. The next numbers are for when a previous tunnel is still
+// on its way out, and any number at all is better than no VPN.
+func createNumberedTunnel(_ string, mtu int) (tun.Device, error) {
+	for n := firstTunnelNumber; n < firstTunnelNumber+10; n++ {
+		if dev, err := newTUN(fmt.Sprintf("utun%d", n), mtu); err == nil {
+			return dev, nil
+		}
+	}
+	return newTUN("utun", mtu)
+}
+
+var newTUN = tun.CreateTUN // for tests
+
 func (m *wireGuardGoManager) startDarwin(ctx context.Context, profile state.WireGuardProfile) error {
 	if strings.TrimSpace(profile.TunnelName) == "" {
 		return errors.New("wireguard tunnelName is required")
@@ -110,7 +128,7 @@ func (m *wireGuardGoManager) startDarwin(ctx context.Context, profile state.Wire
 	}
 
 	// Create in-process TUN device (utun) and WireGuard device.
-	dev, tunDev, err := m.createInProcessDeviceWithFactory("utun", parsed.mtu, parsed.wgConfig, tun.CreateTUN, tunnelInfoFor("utun", parsed))
+	dev, tunDev, err := m.createInProcessDeviceWithFactory("utun", parsed.mtu, parsed.wgConfig, createNumberedTunnel, tunnelInfoFor("utun", parsed))
 	if err != nil {
 		m.removeSession(tunnelKey)
 		return err

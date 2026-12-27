@@ -67,32 +67,6 @@ func TestBuildPFRules_TunnelRuleCoversBothFamilies(t *testing.T) {
 	}
 }
 
-// macOS gives a crashed daemon's tunnel number to the next tunnel, whose traffic has another address.
-func TestBuildPFRules_OnlyTheTunnelsAddressGoesIn(t *testing.T) {
-	r := lockRules(nil, "utun9", false)
-	r.TunnelAddrs = []string{"10.10.0.2", "fd00::2", "10.10.0.3"}
-	rules, err := buildPFRules(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"pass out quick on utun9 inet from { 10.10.0.2 10.10.0.3 } keep state (if-bound)\n",
-		"pass out quick on utun9 inet6 from { fd00::2 } keep state (if-bound)\n",
-	} {
-		if !strings.Contains(rules, want) {
-			t.Errorf("missing %q in:\n%s", want, rules)
-		}
-	}
-	if strings.Contains(rules, "on utun9 all") {
-		t.Errorf("any address may go in:\n%s", rules)
-	}
-	for _, addrs := range [][]string{nil, {"nonsense"}} {
-		if got := pfFromTunnel(addrs); !slices.Equal(got, []string{"all"}) {
-			t.Errorf("pfFromTunnel(%q) = %q; the VPN has to work without a known address", addrs, got)
-		}
-	}
-}
-
 // The shipped outage: stateful lo0 filtering made macOS pf drop loopback TCP
 // the moment the lock armed, so the app could no longer reach its own daemon.
 func TestBuildPFRules_LoopbackIsStatelessBothDirections(t *testing.T) {
