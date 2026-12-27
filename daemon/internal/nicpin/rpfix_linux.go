@@ -33,9 +33,17 @@ var rpRuleset = fmt.Sprintf(`table inet %[1]s {
 `, rpTable, pinMark)
 
 // rpIPTables are the mangle rules as chain then match; iptablesArgs puts the table first.
-var rpIPTables = [][]string{
-	{"OUTPUT", "-m", "mark", "--mark", fmt.Sprintf("0x%x", pinMark), "-m", "comment", "--comment", rpTable, "-j", "CONNMARK", "--save-mark"},
-	{"PREROUTING", "-m", "connmark", "--mark", fmt.Sprintf("0x%x", pinMark), "-m", "comment", "--comment", rpTable, "-j", "CONNMARK", "--restore-mark"},
+var rpIPTables = rpIPTablesFor(pinMark)
+
+// oldPinMark is what older versions marked with; a crash of one can have left its rules here.
+const oldPinMark = 0x1ca6c
+
+func rpIPTablesFor(mark int) [][]string {
+	m := fmt.Sprintf("0x%x", mark)
+	return [][]string{
+		{"OUTPUT", "-m", "mark", "--mark", m, "-m", "comment", "--comment", rpTable, "-j", "CONNMARK", "--save-mark"},
+		{"PREROUTING", "-m", "connmark", "--mark", m, "-m", "comment", "--comment", rpTable, "-j", "CONNMARK", "--restore-mark"},
+	}
 }
 
 func iptablesArgs(op string, rule []string) []string {
@@ -133,7 +141,7 @@ func RemoveOrphans() {
 		return
 	}
 	_ = rp.run("", "nft", "delete", "table", "inet", rpTable)
-	for _, rule := range rpIPTables {
+	for _, rule := range append(rpIPTablesFor(oldPinMark), rpIPTables...) {
 		_ = rp.run("", "iptables", iptablesArgs("-D", rule)...)
 	}
 }

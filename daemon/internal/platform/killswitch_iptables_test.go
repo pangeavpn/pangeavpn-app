@@ -825,7 +825,7 @@ func TestIPTablesApplyPlan_SplitOutputOrder(t *testing.T) {
 				want = append(want, "-o "+tc.tunnel+" -j ACCEPT")
 			}
 			want = append(want, iptResolverDrops...)
-			want = append(want, "-m mark --mark 0x1ca6c -j ACCEPT")
+			want = append(want, "-m mark --mark 0x100ca6c -j ACCEPT")
 			if tc.allowLAN {
 				for _, cidr := range LANAllowPrefixes {
 					want = append(want, "-d "+cidr+" -j ACCEPT")
@@ -890,7 +890,7 @@ func TestIPTablesPlans_EgressOnly(t *testing.T) {
 	model := splitIPTablesModel(splitRules([]string{"203.0.113.5"}, "wg-test", false, splitPermits{Egress: true}))
 	output := strings.Join(model.liveChain("PANGEAVPN_KS"), "\n")
 	drop := strings.Index(output, "-p tcp --dport 853 -j DROP")
-	mark := strings.Index(output, "-m mark --mark 0x1ca6c -j ACCEPT")
+	mark := strings.Index(output, "-m mark --mark 0x100ca6c -j ACCEPT")
 	if drop < 0 || mark < 0 || mark < drop {
 		t.Fatalf("OUTPUT chain must drop resolvers before accepting the mark:\n%s", output)
 	}

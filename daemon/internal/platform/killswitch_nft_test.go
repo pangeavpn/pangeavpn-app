@@ -253,7 +253,7 @@ func TestBuildNFTRuleset_SplitPermitsKeepResolversBehindTheTunnel(t *testing.T) 
 			}
 		}
 
-		mark := nftLineIndex(output, "meta nfproto ipv4 meta mark 0x1ca6c accept")
+		mark := nftLineIndex(output, "meta nfproto ipv4 meta mark 0x100ca6c accept")
 		if mark < 0 || mark < nftLineIndex(output, "tcp dport { 53, 853 } drop") {
 			t.Fatalf("tunnel %q: output chain must accept the IPv4-scoped egress mark after the drops:\n%s", tunnel, output)
 		}
@@ -301,7 +301,7 @@ func TestBuildNFTRuleset_EgressOnlyTouchesTheOutputChain(t *testing.T) {
 	ruleset := buildNFTRuleset(splitRules([]string{"203.0.113.10"}, "wg-test", false, splitPermits{Egress: true}))
 	output := nftChainBody(t, ruleset, "output")
 	forward := nftChainBody(t, ruleset, "forward")
-	if nftLineIndex(output, "udp dport { 53, 853 } drop") < 0 || nftLineIndex(output, "meta nfproto ipv4 meta mark 0x1ca6c accept") < 0 {
+	if nftLineIndex(output, "udp dport { 53, 853 } drop") < 0 || nftLineIndex(output, "meta nfproto ipv4 meta mark 0x100ca6c accept") < 0 {
 		t.Fatalf("output chain lacks the drops or the mark accept:\n%s", output)
 	}
 	if strings.Contains(forward, "dport { 53, 853 }") || strings.Contains(forward, "mark") {
@@ -323,7 +323,7 @@ func TestBuildNFTRuleset_OutputOrderWithEverything(t *testing.T) {
 		`meta nfproto ipv4 oifname "wg-test" accept`,
 		"udp dport { 53, 853 } drop",
 		"tcp dport { 53, 853 } drop",
-		"meta nfproto ipv4 meta mark 0x1ca6c accept",
+		"meta nfproto ipv4 meta mark 0x100ca6c accept",
 		"ip daddr 10.0.0.0/8 accept",
 		"ip daddr 100.64.0.0/10 accept",
 		"ip daddr 198.51.100.0/24 accept",

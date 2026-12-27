@@ -588,9 +588,9 @@ func TestSplitTunnelRealKernelE2E(t *testing.T) {
 	mustIP(t, "route", "add", "128.0.0.0/1", "dev", e2eTunName, "table", "51820")
 	mustIP(t, "rule", "add", "pref", "32764", "not", "fwmark", "0xca6c/0xca6c", "table", "51820")
 	mustIP(t, "rule", "add", "pref", "32765", "table", "main", "suppress_prefixlength", "0")
-	t.Logf("client ns:\n%s\n%s\n%s\n%s\nroute get (unmarked): %s\nroute get (mark 0x1ca6c): %s",
+	t.Logf("client ns:\n%s\n%s\n%s\n%s\nroute get (unmarked): %s\nroute get (mark 0x100ca6c): %s",
 		ipShow("-4", "addr"), ipShow("rule"), ipShow("route", "show", "table", "51820"), ipShow("route"),
-		ipShow("route", "get", "10.99.0.1"), ipShow("route", "get", "10.99.0.1", "mark", "0x1ca6c"))
+		ipShow("route", "get", "10.99.0.1"), ipShow("route", "get", "10.99.0.1", "mark", "0x100ca6c"))
 
 	logs := &e2eLogs{}
 	ctrl := splittunnel.NewController(splittunnel.ControllerOptions{

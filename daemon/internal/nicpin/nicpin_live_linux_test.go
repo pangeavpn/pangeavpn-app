@@ -67,6 +67,19 @@ func listenIn(t *testing.T, ns, addr string) net.Listener {
 	return r.ln
 }
 
+// tailscaleMarkRules are what Tailscale loads in nftables mode (its AddConnmarkSaveRule).
+const tailscaleMarkRules = `table ip pgtailscale {
+  chain prerouting {
+    type filter hook prerouting priority mangle; policy accept;
+    ct state established,related ct mark & 0x00ff0000 != 0 meta mark set ct mark & 0x00ff0000
+  }
+  chain output {
+    type route hook output priority mangle; policy accept;
+    ct state new meta mark & 0x00ff0000 != 0 ct mark set meta mark & 0x00ff0000
+  }
+}
+`
+
 func dialMarked(mark uint32) error {
 	d := net.Dialer{Timeout: 2 * time.Second}
 	if mark != 0 {
@@ -133,6 +146,30 @@ func TestLiveStrictReversePathAdmitsOnlyPinnedReplies(t *testing.T) {
 	}
 	if err := dialMarked(pinMark); err != nil {
 		t.Errorf("the pinned socket's replies were still dropped: %v", err)
+	}
+
+	// Tailscale keeps its own bits of the mark across a connection, at the same hooks, and may
+	// have loaded its rules before the pin or after it.
+	if _, err := exec.LookPath("nft"); err == nil {
+		tailscale := func(action string) {
+			cmd := exec.Command("nft", "-f", "-")
+			cmd.Stdin = strings.NewReader(action)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("load Tailscale's rules: %v (%s)", err, out)
+			}
+		}
+		tailscale(tailscaleMarkRules)
+		if err := dialMarked(pinMark); err != nil {
+			t.Errorf("Tailscale's rules loaded after the pin's: %v", err)
+		}
+		pin.Release()
+		if pin, err = Acquire(context.Background(), liveEdge); err != nil {
+			t.Fatal(err)
+		}
+		if err := dialMarked(pinMark); err != nil {
+			t.Errorf("Tailscale's rules loaded before the pin's: %v", err)
+		}
+		tailscale("delete table ip pgtailscale")
 	}
 	if err := dialMarked(0); err == nil {
 		t.Error("the fix let an unmarked socket reach the edge")

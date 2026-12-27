@@ -609,7 +609,7 @@ and the desktop app never bypass.
 | --- | --- | --- |
 | Windows | `IP_UNICAST_IF` on the physical interface | The daemon image (`ALE_APP_ID`), on any interface but the tunnel |
 | macOS | Opened by a root broker (`--split-egress-broker`) running under the `_pangeasplit` group, with `IP_BOUND_IF` | Traffic of that group, which has no members |
-| Linux | `SO_MARK 0x1ca6c`, which skips the tunnel's policy-routing rule | Packets carrying that mark |
+| Linux | `SO_MARK 0x100ca6c`, which skips the tunnel's policy-routing rule | Packets carrying that mark |
 
 On macOS, a socket pinned with `IP_BOUND_IF` has no route once the tunnel's
 `0.0.0.0/1` is installed: XNU's last-resort lookup of the unscoped default
