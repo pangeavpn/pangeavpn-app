@@ -32,7 +32,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 block out quick all
 block in quick all
 
@@ -71,7 +71,7 @@ pass in quick on lo0 all no state
 pass out quick inet proto { tcp udp } to 203.0.113.10
 pass out quick inet6 proto { tcp udp } to 2001:db8::10
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 block out quick all
 block in quick all
 
@@ -115,7 +115,7 @@ pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto { tcp udp } to 203.0.113.10
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick all
 block in quick all
@@ -200,7 +200,7 @@ pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto { tcp udp } to 203.0.113.10
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick inet proto { tcp udp } to 10.0.0.0/8 port { 53 853 }
 block out quick inet proto { tcp udp } to 172.16.0.0/12 port { 53 853 }
@@ -303,7 +303,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 block out quick inet proto { tcp udp } to 10.0.0.0/8 port { 53 853 }
 block out quick inet proto { tcp udp } to 172.16.0.0/12 port { 53 853 }
 block out quick inet proto { tcp udp } to 192.168.0.0/16 port { 53 853 }
@@ -389,7 +389,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick inet proto { tcp udp } to 198.51.100.0/24 port { 53 853 }
 pass out quick inet to 198.51.100.0/24
@@ -441,7 +441,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick proto { tcp udp } to any port { 53 853 } group 4242
 pass out quick inet proto { tcp udp } from any to any group 4242
@@ -493,7 +493,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick inet proto { tcp udp } to 198.51.100.80 port { 53 853 }
 pass out quick inet proto tcp to 198.51.100.80 group 4242
@@ -538,7 +538,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick all
 block in quick all
@@ -634,7 +634,7 @@ pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 pass out quick inet proto { tcp udp } to 203.0.113.10
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
-pass in quick inet proto udp from any port 67 to any port 68
+pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 block out quick inet proto { tcp udp } to 10.0.0.0/8 port { 53 853 }
 block out quick inet proto { tcp udp } to 172.16.0.0/12 port { 53 853 }
