@@ -545,6 +545,16 @@ func (e *wfpEngine) deleteFilter(filterId uint64) error {
 	return nil
 }
 
+// takeBack deletes what a change had added before the rest of it failed. A change that is applied
+// piece by piece has no transaction to do so, and by then nobody else knows these ids.
+func (e *wfpEngine) takeBack(ids []uint64) {
+	for _, id := range ids {
+		if err := e.deleteFilter(id); err != nil {
+			KillSwitchWarn("kill switch: permit %d of a failed change stays until the lock is rebuilt or cleared: %v", id, err)
+		}
+	}
+}
+
 // sublayerFilterIds lists every filter in one of our sublayers, including
 // engine-keyed ones a dead process left behind that only enumeration can name.
 func (e *wfpEngine) sublayerFilterIds(subLayer windows.GUID, keep func(*wtFwpmFilter0) bool) ([]uint64, error) {

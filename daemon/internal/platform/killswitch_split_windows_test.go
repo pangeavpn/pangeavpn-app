@@ -53,6 +53,9 @@ type fakeBFE struct {
 	inTxn      bool
 	saved      map[uint64]*fakeFilter
 	savedLayer bool
+	added      int
+	// commitLimit, when set, is how many added filters a commit may hold, as in a BFE short on memory.
+	commitLimit int
 
 	ops        []string
 	failAdd    func(name string) bool
@@ -74,7 +77,7 @@ func (b *fakeBFE) transactionBegin(windows.Handle) uintptr {
 	for id, f := range b.installed {
 		b.saved[id] = f
 	}
-	b.savedLayer = b.sublayer
+	b.savedLayer, b.added = b.sublayer, 0
 	b.ops = append(b.ops, "begin")
 	return 0
 }
@@ -82,6 +85,9 @@ func (b *fakeBFE) transactionBegin(windows.Handle) uintptr {
 func (b *fakeBFE) transactionCommit(windows.Handle) uintptr {
 	if !b.inTxn {
 		return uintptr(fwpENoTxnInProgress)
+	}
+	if b.commitLimit > 0 && b.added > b.commitLimit {
+		return uintptr(fwpEInUse) // the transaction stays open until it is aborted
 	}
 	b.inTxn, b.saved = false, nil
 	b.ops = append(b.ops, "commit")
@@ -140,6 +146,7 @@ func (b *fakeBFE) filterAdd(_ windows.Handle, filter *wtFwpmFilter0, id *uint64)
 		conditions: decodeFakeConditions(filter),
 	}
 	*id = b.nextID
+	b.added++
 	b.ops = append(b.ops, "add "+name)
 	return 0
 }
@@ -831,6 +838,42 @@ func TestWindowsFreshArmLocksEvenWhenSplitPermitsFail(t *testing.T) {
 	h.bfe.failAdd = nil
 	h.arm([]string{"203.0.113.5"}, false)
 	h.assertSplitInstalled(false, 0, "198.51.100.0/24")
+}
+
+// A BFE that takes changes only piece by piece undoes nothing when one piece is refused, so what
+// the change had added by then has to go again: nothing would track it, and each retry adds more.
+func TestWindowsRefusedPieceLeavesNoPermitBehind(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	h.arm([]string{"203.0.113.5"}, false)
+	before := len(h.bfe.installed)
+	h.bfe.commitLimit = 1
+
+	// Refused only once the change is applied piece by piece, or the abort would undo it all.
+	refused := splitRangeName + "198.51.100.0/24 Inbound"
+	h.bfe.failAdd = func(name string) bool { return !h.bfe.inTxn && name == refused }
+	for range 3 {
+		if err := h.setCIDRs("10.20.0.0/16", "198.51.100.0/24"); err == nil {
+			t.Fatal("SetSplitCIDRs reported success with a permit refused")
+		}
+	}
+	h.assertSplitInstalled(false, 0)
+
+	refused = endpointName + "Inbound 203.0.113.9"
+	if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+		t.Fatal("arm reported success with its endpoint permit refused")
+	}
+	if n := h.endpointPermits("203.0.113.9"); n != 0 {
+		t.Fatalf("%d permits for the refused server stay open to every app", n)
+	}
+	if len(h.bfe.installed) != before {
+		t.Fatalf("%d filters installed, want the %d from before", len(h.bfe.installed), before)
+	}
+
+	refused = ""
+	if err := h.setCIDRs("10.20.0.0/16", "198.51.100.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	h.assertSplitInstalled(false, 0, "10.20.0.0/16", "198.51.100.0/24")
 }
 
 func TestWindowsSplitEgressWithoutAnAppID(t *testing.T) {

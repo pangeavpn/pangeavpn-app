@@ -139,8 +139,13 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 
 		var endpointIds, lanIds []uint64
 		var staleDeletes []string
-		err = ks.engine.transact(func(func(func() error) error) error {
-			endpointIds = make([]uint64, 0, 2*len(ips))
+		err = ks.engine.transact(func(func(func() error) error) (err error) {
+			endpointIds, lanIds = make([]uint64, 0, 2*len(ips)), make([]uint64, 0, len(LANAllowPrefixes))
+			defer func() {
+				if err != nil {
+					ks.engine.takeBack(slices.Concat(endpointIds, lanIds))
+				}
+			}()
 			for _, ip := range ips {
 				ids, err := ks.engine.addPermitEndpointIP(ip)
 				endpointIds = append(endpointIds, ids...)
@@ -148,7 +153,6 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 					return fmt.Errorf("permit %s: %w", ip, err)
 				}
 			}
-			lanIds = make([]uint64, 0, len(LANAllowPrefixes))
 			if allowLAN {
 				for _, cidr := range LANAllowPrefixes {
 					id, err := ks.engine.addPermitIPv4Subnet(cidr)
@@ -1005,16 +1009,18 @@ func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) {
 }
 
 // swapFilters adds the new filters and retires old in one transaction, new in
-// before old out; any failure aborts it, leaving old exactly as it was.
+// before old out; after any failure none of the new ones is left.
 func (ks *windowsKillSwitch) swapFilters(old []uint64, add func() ([]uint64, error)) ([]uint64, error) {
 	var ids []uint64
 	err := ks.engine.transact(func(func(func() error) error) error {
 		var err error
 		if ids, err = add(); err != nil {
+			ks.engine.takeBack(ids)
 			return err
 		}
 		for _, id := range old {
 			if err := ks.engine.deleteFilter(id); err != nil {
+				ks.engine.takeBack(ids)
 				return fmt.Errorf("retire permit %d: %w", id, err)
 			}
 		}
