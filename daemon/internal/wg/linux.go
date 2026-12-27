@@ -18,8 +18,10 @@ import (
 // linuxSessionExtra holds per-session linux state that tunnelSession (a type
 // shared across platforms) has no field for.
 type linuxSessionExtra struct {
+	interfaceName          string
 	dnsSymlinkBackup       linuxResolvSymlinkBackup
 	endpointRouteOwnership map[string]routeOwnership
+	resolvers              []string // with an ip rule each
 }
 
 var (
@@ -37,6 +39,18 @@ func peekLinuxExtra(tunnelKey string) *linuxSessionExtra {
 	linuxExtraMu.Lock()
 	defer linuxExtraMu.Unlock()
 	return linuxExtra[tunnelKey]
+}
+
+// linuxExtraOf finds a live session's by its interface.
+func linuxExtraOf(interfaceName string) (tunnelKey string, extra *linuxSessionExtra) {
+	linuxExtraMu.Lock()
+	defer linuxExtraMu.Unlock()
+	for key, extra := range linuxExtra {
+		if extra.interfaceName == interfaceName {
+			return key, extra
+		}
+	}
+	return "", nil
 }
 
 func takeLinuxExtra(tunnelKey string) *linuxSessionExtra {
@@ -142,13 +156,27 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		return fmt.Errorf("add policy routing: %w", err)
 	}
 
-	// Configure DNS via D-Bus (systemd-resolved) or resolv.conf fallback.
+	if err := holdLinuxResolverRules(parsed.dnsServers); err != nil {
+		m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("a Tailscale subnet route could take name lookups: %v", err))
+	}
+
+	persist := func(dns *linuxDNSOverride, backup linuxResolvSymlinkBackup) {
+		persisted := newLinuxPersistedSession(interfaceName, allowedIPs, endpointRoutes, routeOwnership, dns, backup)
+		if perr := persistLinuxSessionState(tunnelKey, persisted); perr != nil {
+			m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("persist network pre-state failed: %v", perr))
+		}
+	}
+
+	// Configure DNS via D-Bus (systemd-resolved) or resolv.conf fallback. What resolv.conf held is on
+	// disk before it changes: a daemon that dies in between would leave the machine without a resolver.
 	var linuxDNS *linuxDNSOverride
 	var symlinkBackup linuxResolvSymlinkBackup
 	if len(parsed.dnsServers) > 0 {
-		override, backup, dnsErr := applyLinuxDNSServers(interfaceName, parsed.dnsServers)
+		override, backup, dnsErr := applyLinuxDNSServers(interfaceName, parsed.dnsServers, persist)
 		if dnsErr != nil {
-			removeLinuxPolicyRouting(interfaceName, allowedIPs)
+			clearLinuxSessionState(tunnelKey)
+			releaseLinuxResolverRules(parsed.dnsServers)
+			removeLinuxPolicyRouting(interfaceName, allowedIPs, endpointRoutes)
 			removeLinuxEndpointRoutes(endpointRoutes, routeOwnership)
 			closeDevice(dev)
 			m.removeSession(tunnelKey)
@@ -168,14 +196,13 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		linuxAllowedIPs:  allowedIPs,
 	})
 	storeLinuxExtra(tunnelKey, &linuxSessionExtra{
+		interfaceName:          interfaceName,
 		dnsSymlinkBackup:       symlinkBackup,
 		endpointRouteOwnership: routeOwnership,
+		resolvers:              parsed.dnsServers,
 	})
 
-	persisted := newLinuxPersistedSession(interfaceName, allowedIPs, endpointRoutes, routeOwnership, linuxDNS, symlinkBackup)
-	if perr := persistLinuxSessionState(tunnelKey, persisted); perr != nil {
-		m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("persist network pre-state failed: %v", perr))
-	}
+	persist(linuxDNS, symlinkBackup)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard started for %s on %s (in-process)", profile.TunnelName, interfaceName))
 	return nil
@@ -214,9 +241,13 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 		}
 	}
 
+	if extra != nil {
+		releaseLinuxResolverRules(extra.resolvers)
+	}
+
 	// Remove policy routing (ip rules + custom table routes), scoped so a
 	// still-running second session keeps its own share.
-	removeLinuxPolicyRouting(interfaceName, session.linuxAllowedIPs)
+	removeLinuxPolicyRouting(interfaceName, session.linuxAllowedIPs, session.endpointRoutes)
 
 	// Remove endpoint routes we own.
 	var ownership map[string]routeOwnership
@@ -234,6 +265,19 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 	clearLinuxSessionState(tunnelKey)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard stopped for %s (%s)", profile.TunnelName, interfaceName))
+	return nil
+}
+
+// keepPolicyRules runs on every health tick. Without the rules apps are routed to the network
+// card, where only the lock stops them, and the tunnel itself still tests as healthy.
+func (m *wireGuardGoManager) keepPolicyRules() error {
+	restored, err := ensureLinuxPolicyRules()
+	if restored {
+		m.logs.Add(state.LogWarn, state.SourceWireGuard, "another program had removed the rules that send apps into the tunnel; put them back")
+	}
+	if err != nil {
+		return fmt.Errorf("keep the policy rules: %w", err)
+	}
 	return nil
 }
 

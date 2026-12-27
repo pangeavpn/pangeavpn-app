@@ -71,6 +71,7 @@ func newRuleEnv(goos string, s envSettings) *ruleEnv {
 			{RuleBundle, "/System/Library/CoreServices/Finder.app/"},
 			{RuleBundle, "/System/Library/CoreServices/Dock.app/"},
 			{RuleBundle, "/System/Library/CoreServices/loginwindow.app/"},
+			{RuleBundle, "/Applications/Tailscale.app/"},
 		}
 	default:
 		e.broad = []string{"/", "/usr/", "/usr/local/", "/usr/bin/", "/usr/sbin/", "/usr/share/",
@@ -120,6 +121,7 @@ func (e *ruleEnv) initWindows(s envSettings) {
 		if strings.HasSuffix(p, `\program files`) {
 			e.broad = append(e.broad, p+`\windowsapps\`)
 		}
+		e.protected = append(e.protected, compiledRule{RuleFile, p + `\tailscale\tailscaled.exe`})
 	}
 	for _, u := range e.usersRoots {
 		e.broad = append(e.broad, withSep(u, `\`))
@@ -228,7 +230,24 @@ func sharedUserDir(name string) bool {
 	return false
 }
 
+// tailscaleProcess knows the images that hold the sockets of the user's own Tailscale. It works
+// through the tunnel and may answer the lookups of every app: excluded, it sends those beside the VPN.
+func (e *ruleEnv) tailscaleProcess(image string) bool {
+	switch e.goos {
+	case "windows":
+		return winBase(image) == "tailscaled.exe"
+	case "darwin":
+		base := strings.ToLower(path.Base(image))
+		return base == "tailscaled" || base == "ipnextension" || strings.HasPrefix(base, "io.tailscale.ipn")
+	default:
+		return path.Base(image) == "tailscaled"
+	}
+}
+
 func (e *ruleEnv) systemProcess(r compiledRule) bool {
+	if r.kind == RuleFile && e.tailscaleProcess(r.raw) {
+		return true
+	}
 	cmp := r
 	if e.goos == "darwin" {
 		cmp.raw = strings.ToLower(r.raw)
@@ -259,20 +278,26 @@ func (e *ruleEnv) systemProcess(r compiledRule) bool {
 		}
 		if name, ok := strings.CutPrefix(r.raw, "/snap/"); ok && strings.Count(name, "/") == 1 {
 			name, _, _ = strings.Cut(strings.TrimSuffix(name, "/"), ".")
-			return linuxInterpreter(name)
+			return linuxInterpreter(name) || name == "tailscale"
 		}
 	}
 	return false
 }
 
-// isStop reports whether the ancestor walk must stop at this image (session roots, system hosts).
+// isStop reports whether the ancestor walk must stop at this image (session roots, system hosts,
+// Tailscale). An image it stops at matches no rule itself.
 func (e *ruleEnv) isStop(p string) bool {
 	if p == "" {
 		return false
 	}
+	if e.goos == "windows" {
+		p = normalizeWinImage(p)
+	}
+	if e.tailscaleProcess(p) {
+		return true
+	}
 	switch e.goos {
 	case "windows":
-		p = normalizeWinImage(p)
 		for _, root := range e.systemRoots {
 			if strings.HasPrefix(p, root+`\`) && winProtectedNames[winBase(p)] {
 				return true

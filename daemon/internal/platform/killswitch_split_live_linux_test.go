@@ -48,7 +48,7 @@ func TestLiveNFTAcceptsTheSplitRuleset(t *testing.T) {
 			t.Fatalf("%s: list table: %v (%s)", name, err, out)
 		}
 		listed := string(out)
-		if r.Split.Egress != strings.Contains(listed, "meta mark 0x0001ca6c accept") {
+		if r.Split.Egress != strings.Contains(listed, "meta mark 0x0100ca6c accept") {
 			t.Fatalf("%s: egress mark accept present=%v, want %v:\n%s", name, !r.Split.Egress, r.Split.Egress, listed)
 		}
 		for _, cidr := range r.Split.CIDRs {
@@ -75,7 +75,7 @@ func TestLiveIPTablesAcceptsTheSplitPlan(t *testing.T) {
 			t.Fatalf("%s: iptables -S: %v (%s)", name, err, out)
 		}
 		listed := string(out)
-		if r.Split.Egress != strings.Contains(listed, "-m mark --mark 0x1ca6c -j ACCEPT") {
+		if r.Split.Egress != strings.Contains(listed, "-m mark --mark 0x100ca6c -j ACCEPT") {
 			t.Fatalf("%s: egress mark accept present=%v, want %v:\n%s", name, !r.Split.Egress, r.Split.Egress, listed)
 		}
 		for _, cidr := range r.Split.CIDRs {

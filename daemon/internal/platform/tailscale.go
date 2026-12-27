@@ -2,6 +2,7 @@ package platform
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -25,6 +26,24 @@ var tailscaleDestinations = []netip.Prefix{
 // tailscaleDestinationV6 is the range every tailnet's IPv6 addresses come from. Names resolve
 // to both families, so with it blocked each connection would first wait out IPv6.
 var tailscaleDestinationV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+// tailscaled on Linux marks the sockets it opens itself. Package wg sends those into the tunnel, but
+// where the lock opens the LAN they still get there directly, which is good for peers in the house.
+const (
+	tailscaleMark     = "0x80000"
+	tailscaleMarkMask = "0xff0000"
+)
+
+// portMappingPorts are where it asks the home router for a port mapping: UPnP discovery, and NAT-PMP
+// or PCP. The answer holds the user's real public address, which it then tells its servers and peers.
+// UPnP itself runs over TCP, on a port each router picks and with no new discovery to renew a
+// mapping, so the lock drops these ports and all of tailscaled's own TCP to the LAN.
+var portMappingPorts = []string{"1900", "5351"}
+
+// TailscaleMayCarry reports whether the lock lets an IPv4 address into Tailscale's interface.
+func TailscaleMayCarry(dst netip.Addr) bool {
+	return slices.ContainsFunc(tailscaleDestinations, func(p netip.Prefix) bool { return p.Contains(dst) })
+}
 
 func tailscaleDestinationList(sep string) string {
 	out := make([]string, 0, len(tailscaleDestinations))

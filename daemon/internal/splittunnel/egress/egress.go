@@ -44,5 +44,6 @@ var (
 )
 
 // SplitMark is the Linux SO_MARK on bypass sockets: it carries every bit of the
-// tunnel fwmark 0xca6c so policy routing skips the tunnel table.
-const SplitMark = 0x1ca6c
+// tunnel fwmark 0xca6c so policy routing skips the tunnel table, and none of
+// 0xff0000, which Tailscale rewrites on every connection it sees.
+const SplitMark = 0x100ca6c

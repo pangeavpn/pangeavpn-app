@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -518,11 +519,71 @@ func TestIPTablesApplyPlan_LANPermitsAreIPv4Only(t *testing.T) {
 	}
 }
 
+// unlistable has the look at a whole family fail, so that a clean-up has to try every chain.
+func unlistable(t *testing.T) {
+	t.Helper()
+	original := readIPTables
+	t.Cleanup(func() { readIPTables = original })
+	readIPTables = func(context.Context, string, ...string) (string, error) {
+		return "", errors.New("table is incompatible")
+	}
+}
+
+// Disconnect has seconds for this. A host with none of our chains costs one look per family, and one
+// with some costs only what is there: names that start alike are other chains.
+func TestRemoveIPTablesRules_TouchesOnlyWhatIsThere(t *testing.T) {
+	origRun, origRead := runIPTablesCommand, readIPTables
+	defer func() { runIPTablesCommand, readIPTables = origRun, origRead }()
+	const docker = "-P OUTPUT ACCEPT\n-N DOCKER\n-A FORWARD -j DOCKER\n"
+	for name, tc := range map[string]struct {
+		v4, v6 string
+		want   []string
+	}{
+		"nothing of ours": {docker, docker, nil},
+		"a lock left from before a change of backend": {
+			docker + "-N PANGEAVPN_KS_B\n-A OUTPUT -j PANGEAVPN_KS_B\n-A PANGEAVPN_KS_B -j DROP\n", docker,
+			[]string{"iptables -D OUTPUT -j PANGEAVPN_KS_B", "iptables -F PANGEAVPN_KS_B", "iptables -X PANGEAVPN_KS_B"},
+		},
+		"half a lock": {
+			docker, "-N PANGEAVPN_KS6\n-A PANGEAVPN_KS6 -j DROP\n",
+			[]string{"ip6tables -D OUTPUT -j PANGEAVPN_KS6", "ip6tables -F PANGEAVPN_KS6", "ip6tables -X PANGEAVPN_KS6"},
+		},
+	} {
+		var ran []string
+		readIPTables = func(_ context.Context, binary string, args ...string) (string, error) {
+			if got := strings.Join(stripWait(args), " "); got != "-S" {
+				t.Fatalf("%s: read %q", name, got)
+			}
+			return map[string]string{"iptables": tc.v4, "ip6tables": tc.v6}[binary], nil
+		}
+		runIPTablesCommand = func(_ context.Context, binary string, args ...string) error {
+			ran = append(ran, binary+" "+strings.Join(stripWait(args), " "))
+			return nil
+		}
+		if err := removeIPTablesRules(context.Background()); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.Equal(ran, tc.want) {
+			t.Errorf("%s: ran %q, want %q", name, ran, tc.want)
+		}
+	}
+
+	// Out of time, nothing is known to be gone.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	readIPTables = func(ctx context.Context, _ string, _ ...string) (string, error) { return "", ctx.Err() }
+	runIPTablesCommand = func(ctx context.Context, _ string, _ ...string) error { return ctx.Err() }
+	if err := removeIPTablesRules(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("a clean-up that never ran reported %v", err)
+	}
+}
+
 // On an nft-only host the iptables chains were never created, and a sweep that
 // counted that backend's failures stranded Clear — leaving the switch "active".
 func TestRemoveIPTablesRules_SkipsAnUnusableBackend(t *testing.T) {
 	original := runIPTablesCommand
 	defer func() { runIPTablesCommand = original }()
+	unlistable(t)
 
 	var attempted []string
 	runIPTablesCommand = func(_ context.Context, binary string, args ...string) error {
@@ -554,6 +615,7 @@ func TestRemoveIPTablesRules_SkipsAnUnusableBackend(t *testing.T) {
 func TestRemoveIPTablesRules_StillReportsUsableBackendFailures(t *testing.T) {
 	original := runIPTablesCommand
 	defer func() { runIPTablesCommand = original }()
+	unlistable(t)
 
 	locked := exitCodeError(t, 4)
 	runIPTablesCommand = func(_ context.Context, _ string, args ...string) error {
@@ -574,6 +636,7 @@ func TestRemoveIPTablesRules_StillReportsUsableBackendFailures(t *testing.T) {
 func TestRemoveIPTablesRules_TreatsAMissingChainAsAlreadyGone(t *testing.T) {
 	original := runIPTablesCommand
 	defer func() { runIPTablesCommand = original }()
+	unlistable(t)
 
 	noChainJump := exitCodeError(t, 2)
 	noChain := exitCodeError(t, 1)
@@ -666,7 +729,7 @@ func TestIPTablesForwardPlan_PermitsTunnelBothWaysAndNothingElse(t *testing.T) {
 			t.Errorf("forward chain lacks %q:\n%s", want, rules)
 		}
 	}
-	if strings.Contains(rules, "-d ") {
+	if strings.Contains(strings.Replace(rules, iptTailnetRules[0], "", 1), "-d ") {
 		t.Errorf("forward chain permits a destination with allowLAN off:\n%s", rules)
 	}
 	if !strings.HasSuffix(rules, "-j DROP") {
@@ -703,7 +766,7 @@ func TestIPTablesForwardPlan_WithoutTunnelHasNoInterfaceAccept(t *testing.T) {
 	model := newIPTablesModel()
 	model.runHook(iptablesForwardPlan(iptFwdChainName, ipt6FwdChainName, lockRules(nil, "", false)), "FORWARD", false)
 	for _, rule := range model.liveHookChain("FORWARD", "iptables") {
-		if strings.HasPrefix(rule, "-o ") || strings.HasPrefix(rule, "-i ") {
+		if (strings.HasPrefix(rule, "-o ") || strings.HasPrefix(rule, "-i ")) && !slices.Contains(iptTailnetRules, rule) {
 			t.Fatalf("forward chain names an interface with no tunnel up: %q", rule)
 		}
 	}
@@ -795,6 +858,12 @@ var iptResolverDrops = []string{
 	"-p tcp --dport 853 -j DROP",
 }
 
+var iptPortMappingDrops = []string{
+	"-d " + strings.Join(LANAllowPrefixes, ",") + " -m mark --mark 0x80000/0xff0000 -p udp --dport 1900 -j DROP",
+	"-d " + strings.Join(LANAllowPrefixes, ",") + " -m mark --mark 0x80000/0xff0000 -p udp --dport 5351 -j DROP",
+	"-d " + strings.Join(LANAllowPrefixes, ",") + " -m mark --mark 0x80000/0xff0000 -p tcp -j DROP",
+}
+
 func splitIPTablesModel(r ksRules) *iptablesModel {
 	model := newIPTablesModel()
 	model.run(iptablesApplyPlan(iptChainName, ipt6ChainName, r), false)
@@ -827,7 +896,8 @@ func TestIPTablesApplyPlan_SplitOutputOrder(t *testing.T) {
 				want = append(want, "-o "+tc.tunnel+" -j ACCEPT")
 			}
 			want = append(want, iptResolverDrops...)
-			want = append(want, "-m mark --mark 0x1ca6c -j ACCEPT")
+			want = append(want, iptPortMappingDrops...)
+			want = append(want, "-m mark --mark 0x100ca6c -j ACCEPT")
 			if tc.allowLAN {
 				for _, cidr := range LANAllowPrefixes {
 					want = append(want, "-d "+cidr+" -j ACCEPT")
@@ -856,7 +926,7 @@ func TestIPTablesForwardPlan_SplitOrderAndReplies(t *testing.T) {
 	for _, tunnel := range []string{"wg-test", ""} {
 		r := splitRules([]string{"203.0.113.5"}, tunnel, false, splitBoth)
 		model := splitIPTablesModel(r)
-		want := []string{"-m physdev --physdev-is-bridged -j ACCEPT"}
+		want := append([]string{"-m physdev --physdev-is-bridged -j ACCEPT"}, iptTailnetRules...)
 		if tunnel != "" {
 			want = append(want, "-o "+tunnel+" -j ACCEPT", "-i "+tunnel+" -j ACCEPT")
 		}
@@ -892,7 +962,7 @@ func TestIPTablesPlans_EgressOnly(t *testing.T) {
 	model := splitIPTablesModel(splitRules([]string{"203.0.113.5"}, "wg-test", false, splitPermits{Egress: true}))
 	output := strings.Join(model.liveChain("PANGEAVPN_KS"), "\n")
 	drop := strings.Index(output, "-p tcp --dport 853 -j DROP")
-	mark := strings.Index(output, "-m mark --mark 0x1ca6c -j ACCEPT")
+	mark := strings.Index(output, "-m mark --mark 0x100ca6c -j ACCEPT")
 	if drop < 0 || mark < 0 || mark < drop {
 		t.Fatalf("OUTPUT chain must drop resolvers before accepting the mark:\n%s", output)
 	}
@@ -902,7 +972,7 @@ func TestIPTablesPlans_EgressOnly(t *testing.T) {
 	}
 
 	ranges := splitIPTablesModel(splitRules([]string{"203.0.113.5"}, "wg-test", false, splitPermits{CIDRs: []string{"198.51.100.0/24"}}))
-	if strings.Contains(strings.Join(ranges.liveChain("PANGEAVPN_KS"), "\n"), "mark") {
+	if strings.Contains(strings.Join(ranges.liveChain("PANGEAVPN_KS"), "\n"), splitEgressMark) {
 		t.Fatal("mark accepted without the egress permit")
 	}
 }

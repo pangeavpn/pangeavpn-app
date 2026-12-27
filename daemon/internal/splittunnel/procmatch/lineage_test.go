@@ -280,3 +280,26 @@ func TestVerdictFor(t *testing.T) {
 		t.Error("empty rules bypassed")
 	}
 }
+
+// Tailscale answers the lookups of every app, so no rule may take it beside the VPN: not a folder
+// that holds it, nor one saved before it was refused.
+func TestNoRuleExcludesTailscale(t *testing.T) {
+	for _, tc := range []struct {
+		env                   *ruleEnv
+		image, dir, unrelated string
+	}{
+		{linuxEnv(), "/opt/ts/tailscaled", "/opt/ts/", "/opt/ts/other"},
+		{winEnv(), `d:\ts\tailscaled.exe`, `d:\ts\`, `d:\ts\other.exe`},
+		{darwinEnv(), "/Users/bob/Apps/Tailscale.app/Contents/PlugIns/IPNExtension.appex/Contents/MacOS/IPNExtension", "/Users/bob/Apps/", "/Users/bob/Apps/Other.app/Contents/MacOS/Other"},
+	} {
+		rules := newRules(tc.env.goos, []compiledRule{{RuleDir, tc.dir}, {RuleFile, tc.image}})
+		l := newLineage()
+		refresh(l, proc(50, 1, 2, tc.image), proc(60, 1, 2, tc.unrelated))
+		if v, _ := verdictFor(rules, nil, procKey{}, l.view(procKey{50, 2}, tc.env.isStop)); v != VerdictTunnel {
+			t.Errorf("%s: %s is excluded", tc.env.goos, tc.image)
+		}
+		if v, _ := verdictFor(rules, nil, procKey{}, l.view(procKey{60, 2}, tc.env.isStop)); v != VerdictBypass {
+			t.Errorf("%s: %s is not excluded: the rules match nothing", tc.env.goos, tc.unrelated)
+		}
+	}
+}

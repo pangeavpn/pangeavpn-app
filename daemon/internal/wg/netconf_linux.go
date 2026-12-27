@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -37,6 +39,9 @@ const (
 	tailscaleRulePriority        = 1290
 	tailscaleFwmark       uint32 = 0x80000
 	tailscaleFwmask       uint32 = 0xff0000
+	// A subnet route of the tailnet may cover the address of one of the VPN's resolvers, and
+	// Tailscale looks those up (5270) ahead of our table: names would go to that network.
+	resolverRulePriority = 1291
 )
 
 // Interface configuration via netlink.
@@ -171,6 +176,7 @@ func removeLinuxEndpointRoutes(routes []routeSpec, ownership map[string]routeOwn
 var (
 	linuxPolicyMu       sync.Mutex
 	linuxPolicyRefCount int
+	linuxResolverRefs   = map[netip.Addr]int{} // sessions per resolver with a rule of its own
 
 	linuxPolicyRouteMu   sync.Mutex
 	linuxPolicyRouteRefs = map[string]int{}
@@ -208,7 +214,7 @@ func addLinuxPolicyRouting(interfaceName string, allowedIPs []string) error {
 	linuxPolicyMu.Lock()
 	defer linuxPolicyMu.Unlock()
 	if linuxPolicyRefCount == 0 {
-		if err := installLinuxPolicyRules(); err != nil {
+		if _, err := installLinuxPolicyRules(); err != nil {
 			return err
 		}
 	}
@@ -218,8 +224,9 @@ func addLinuxPolicyRouting(interfaceName string, allowedIPs []string) error {
 
 // removeLinuxPolicyRouting releases this session's share of the shared table
 // and rules, tearing them down only once no session still needs them.
-func removeLinuxPolicyRouting(_ string, allowedIPs []string) {
-	removeLinuxSessionPolicyRoutes(allowedIPs)
+func removeLinuxPolicyRouting(interfaceName string, allowedIPs []string, endpoints []routeSpec) {
+	tunnelIndex := linuxLinkIndex(interfaceName)
+	removeLinuxSessionPolicyRoutes(tunnelIndex, allowedIPs)
 
 	linuxPolicyMu.Lock()
 	defer linuxPolicyMu.Unlock()
@@ -230,12 +237,21 @@ func removeLinuxPolicyRouting(_ string, allowedIPs []string) {
 		return
 	}
 	removeLinuxPolicyRules()
-	flushPolicyRoutingTable()
+	clearPolicyRoutingTable(tunnelIndex, endpoints)
+}
+
+// linuxLinkIndex is 0 for an interface that is gone, and the kernel took its routes along then.
+func linuxLinkIndex(interfaceName string) int {
+	link, err := netlink.LinkByName(interfaceName)
+	if err != nil {
+		return 0
+	}
+	return link.Attrs().Index
 }
 
 // removeLinuxSessionPolicyRoutes deletes a prefix only once this is the last
 // session still holding a reference to it.
-func removeLinuxSessionPolicyRoutes(allowedIPs []string) {
+func removeLinuxSessionPolicyRoutes(tunnelIndex int, allowedIPs []string) {
 	for _, prefix := range allowedIPs {
 		routePrefixes, _, err := normalizedRoutesForPrefix(prefix)
 		if err != nil {
@@ -246,10 +262,10 @@ func removeLinuxSessionPolicyRoutes(allowedIPs []string) {
 				continue
 			}
 			_, dst, parseErr := net.ParseCIDR(rp)
-			if parseErr != nil {
+			if parseErr != nil || tunnelIndex == 0 {
 				continue
 			}
-			_ = netlink.RouteDel(&netlink.Route{Dst: dst, Table: policyRoutingTable})
+			_ = netlink.RouteDel(&netlink.Route{LinkIndex: tunnelIndex, Dst: dst, Table: policyRoutingTable})
 		}
 	}
 }
@@ -371,36 +387,118 @@ func linuxPolicyRules() []*netlink.Rule {
 	}
 }
 
-// installLinuxPolicyRules adds the shared ip rules, plus an IPv6 blackhole
-// since AllowedIPs is v4-only and v6 must not silently bypass the tunnel.
-func installLinuxPolicyRules() error {
-	blackhole6 := &netlink.Route{
+// ipv6Blackhole keeps IPv6 from silently going round the tunnel: AllowedIPs is v4-only.
+func ipv6Blackhole() *netlink.Route {
+	return &netlink.Route{
 		Table: policyRoutingTable,
 		Dst:   &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)},
 		Type:  unix.RTN_UNREACHABLE,
 	}
-	if err := netlink.RouteAdd(blackhole6); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add ipv6 blackhole route: %w", err)
-	}
-	for _, rule := range linuxPolicyRules() {
-		if err := netlink.RuleAdd(rule); err != nil && !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("add ip rule %d: %w", rule.Priority, err)
-		}
-	}
-	return nil
 }
 
-// removeLinuxPolicyRules removes the shared ip rules. Must only be called
-// once no session still relies on them.
+// installLinuxPolicyRules adds what is missing of the shared ip rules and the IPv6 blackhole, and
+// reports whether anything was.
+func installLinuxPolicyRules() (bool, error) {
+	added := false
+	if err := netlink.RouteAdd(ipv6Blackhole()); err == nil {
+		added = true
+	} else if !errors.Is(err, os.ErrExist) {
+		return added, fmt.Errorf("add ipv6 blackhole route: %w", err)
+	}
+	rules := linuxPolicyRules()
+	for server := range linuxResolverRefs {
+		rules = append(rules, linuxResolverRule(server))
+	}
+	for _, rule := range rules {
+		if err := netlink.RuleAdd(rule); err == nil {
+			added = true
+		} else if !errors.Is(err, os.ErrExist) {
+			return added, fmt.Errorf("add ip rule %d: %w", rule.Priority, err)
+		}
+	}
+	return added, nil
+}
+
+// ensureLinuxPolicyRules puts back the shared rules another program removed, while a session needs
+// them: systemd-networkd drops every rule it did not make each time it sets a network card up.
+func ensureLinuxPolicyRules() (bool, error) {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	if linuxPolicyRefCount == 0 {
+		return false, nil
+	}
+	return installLinuxPolicyRules()
+}
+
+// removeLinuxPolicyRules removes the shared ip rules, and any resolver's that a killed daemon left.
+// Must only be called once no session still relies on them.
 func removeLinuxPolicyRules() {
 	for _, rule := range linuxPolicyRules() {
 		_ = netlink.RuleDel(rule)
 	}
+	left, err := netlink.RuleListFiltered(netlink.FAMILY_V4,
+		&netlink.Rule{Priority: resolverRulePriority, Table: policyRoutingTable},
+		netlink.RT_FILTER_PRIORITY|netlink.RT_FILTER_TABLE)
+	if err != nil {
+		return
+	}
+	for i := range left {
+		_ = netlink.RuleDel(&left[i])
+	}
 }
 
-// flushPolicyRoutingTable deletes every route in table 51820, v4 and v6,
-// once the last session releases it.
-func flushPolicyRoutingTable() {
+// linuxResolverRule sends lookups to one of the VPN's resolvers into the tunnel.
+func linuxResolverRule(server netip.Addr) *netlink.Rule {
+	rule := netlink.NewRule()
+	rule.Family = unix.AF_INET
+	rule.Priority = resolverRulePriority
+	rule.Dst = &net.IPNet{IP: server.AsSlice(), Mask: net.CIDRMask(32, 32)}
+	rule.Table = policyRoutingTable
+	return rule
+}
+
+// ruledResolvers are the servers that need a rule. The lock keeps a public one out of Tailscale's
+// interface as it is, and the daemon may have to reach that beside a tunnel that is down.
+func ruledResolvers(servers []string) []netip.Addr {
+	var out []netip.Addr
+	for _, server := range servers {
+		if addr, err := netip.ParseAddr(server); err == nil && platform.TailscaleMayCarry(addr) {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// holdLinuxResolverRules adds the rules of a session's resolvers; ensureLinuxPolicyRules keeps them.
+func holdLinuxResolverRules(servers []string) error {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	var errs []error
+	for _, server := range ruledResolvers(servers) {
+		linuxResolverRefs[server]++
+		if err := netlink.RuleAdd(linuxResolverRule(server)); err != nil && !errors.Is(err, os.ErrExist) {
+			errs = append(errs, fmt.Errorf("add ip rule for resolver %s: %w", server, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// releaseLinuxResolverRules removes the rules no other session holds.
+func releaseLinuxResolverRules(servers []string) {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	for _, server := range ruledResolvers(servers) {
+		if linuxResolverRefs[server]--; linuxResolverRefs[server] > 0 {
+			continue
+		}
+		delete(linuxResolverRefs, server)
+		_ = netlink.RuleDel(linuxResolverRule(server))
+	}
+}
+
+// clearPolicyRoutingTable takes our routes out of table 51820 once the last session releases it.
+// wg-quick uses that table too, and without its route another VPN's traffic leaves in the clear.
+func clearPolicyRoutingTable(tunnelIndex int, endpoints []routeSpec) {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
 		filter := &netlink.Route{Table: policyRoutingTable}
 		routes, err := netlink.RouteListFiltered(family, filter, netlink.RT_FILTER_TABLE)
@@ -408,12 +506,29 @@ func flushPolicyRoutingTable() {
 			continue
 		}
 		for i := range routes {
-			_ = netlink.RouteDel(&routes[i])
+			if ownPolicyRoute(routes[i], tunnelIndex, endpoints) {
+				_ = netlink.RouteDel(&routes[i])
+			}
 		}
 	}
 	linuxPolicyRouteMu.Lock()
 	linuxPolicyRouteRefs = map[string]int{}
 	linuxPolicyRouteMu.Unlock()
+}
+
+// ownPolicyRoute reports whether a route in table 51820 is ours: into our tunnel, to one of our
+// endpoints, or the IPv6 blackhole.
+func ownPolicyRoute(route netlink.Route, tunnelIndex int, endpoints []routeSpec) bool {
+	if tunnelIndex > 0 && route.LinkIndex == tunnelIndex {
+		return true
+	}
+	if isDefaultDst(route.Dst) {
+		return route.Type == unix.RTN_UNREACHABLE
+	}
+	ones, bits := route.Dst.Mask.Size()
+	return ones == bits && slices.ContainsFunc(endpoints, func(e routeSpec) bool {
+		return route.Dst.IP.Equal(net.ParseIP(e.destination))
+	})
 }
 
 type linuxGatewayInfo struct {
@@ -477,8 +592,8 @@ type linuxResolvSymlinkBackup struct {
 }
 
 // applyLinuxDNSServers tries systemd-resolved via D-Bus first, falling back
-// to editing /etc/resolv.conf.
-func applyLinuxDNSServers(interfaceName string, dnsServers []string) (*linuxDNSOverride, linuxResolvSymlinkBackup, error) {
+// to editing /etc/resolv.conf. keep is told what was there before that file changes.
+func applyLinuxDNSServers(interfaceName string, dnsServers []string, keep func(*linuxDNSOverride, linuxResolvSymlinkBackup)) (*linuxDNSOverride, linuxResolvSymlinkBackup, error) {
 	if strings.TrimSpace(interfaceName) == "" {
 		return nil, linuxResolvSymlinkBackup{}, errors.New("interface name required for DNS")
 	}
@@ -493,7 +608,7 @@ func applyLinuxDNSServers(interfaceName string, dnsServers []string) (*linuxDNSO
 		return override, linuxResolvSymlinkBackup{}, nil
 	}
 
-	override, backup, fallbackErr := applyLinuxDNSResolvConf(normalized)
+	override, backup, fallbackErr := applyLinuxDNSResolvConf(normalized, keep)
 	if fallbackErr == nil {
 		return override, backup, nil
 	}
@@ -568,11 +683,70 @@ func applyLinuxDNSResolved(interfaceName string, dnsServers []string) (*linuxDNS
 	}, nil
 }
 
+// Tailscale writes resolv.conf itself where systemd-resolved doesn't run. It moves the file it finds
+// to the backup, forwards to the resolvers named there, and moves it back when it is turned off. To a
+// change it answers by doing the same again. Vars for tests only.
+var (
+	resolvConfPath            = "/etc/resolv.conf"
+	tailscaleResolvConfBackup = "/etc/resolv.pre-tailscale-backup.conf"
+)
+
+const (
+	resolvConfHeader = "# Managed by PangeaVPN"
+	// tailscaleResolvConfMark is what Tailscale knows its own file by.
+	tailscaleResolvConfMark = "generated by tailscale"
+)
+
+type resolvConfOwner int
+
+const (
+	resolvConfForeign resolvConfOwner = iota
+	resolvConfMissing
+	resolvConfOurs
+	resolvConfTailscale
+)
+
+// resolvConfOwnerOf never takes a symlink for ours or Tailscale's: both write the file itself.
+func resolvConfOwnerOf(path string) resolvConfOwner {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return resolvConfMissing
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return resolvConfForeign
+	}
+	data, err := os.ReadFile(path)
+	switch {
+	case err != nil:
+		return resolvConfForeign
+	case strings.Contains(string(data), resolvConfHeader): // first: older versions kept Tailscale's mark below it
+		return resolvConfOurs
+	case strings.Contains(string(data), tailscaleResolvConfMark):
+		return resolvConfTailscale
+	}
+	return resolvConfForeign
+}
+
 // applyLinuxDNSResolvConf replaces /etc/resolv.conf via rename rather than
 // following a generator's symlink (systemd-resolved, resolvconf) through to its target.
-func applyLinuxDNSResolvConf(dnsServers []string) (*linuxDNSOverride, linuxResolvSymlinkBackup, error) {
-	const resolvConfPath = "/etc/resolv.conf"
+func applyLinuxDNSResolvConf(dnsServers []string, keep func(*linuxDNSOverride, linuxResolvSymlinkBackup)) (*linuxDNSOverride, linuxResolvSymlinkBackup, error) {
+	override, backup, err := snapshotResolvConf()
+	if err != nil {
+		return nil, backup, err
+	}
+	if keep != nil {
+		keep(override, backup)
+	}
+	rendered := renderResolvConf(override.resolvConfData, dnsServers)
+	if err := atomicReplaceFile(resolvConfPath, rendered, override.resolvConfMode); err != nil {
+		return nil, backup, fmt.Errorf("write %s: %w", resolvConfPath, err)
+	}
+	return override, backup, nil
+}
 
+// snapshotResolvConf reads what a disconnect has to put back. That is never Tailscale's file, which
+// is dead once Tailscale is off, but the one Tailscale has set aside for it.
+func snapshotResolvConf() (*linuxDNSOverride, linuxResolvSymlinkBackup, error) {
 	override := &linuxDNSOverride{
 		mode:           linuxDNSModeResolvConf,
 		resolvConfPath: resolvConfPath,
@@ -580,40 +754,38 @@ func applyLinuxDNSResolvConf(dnsServers []string) (*linuxDNSOverride, linuxResol
 	}
 	var backup linuxResolvSymlinkBackup
 
-	lst, lstatErr := os.Lstat(resolvConfPath)
+	path := resolvConfPath
+	if owner := resolvConfOwnerOf(path); owner == resolvConfTailscale || owner == resolvConfMissing {
+		path = tailscaleResolvConfBackup
+	}
+	lst, lstatErr := os.Lstat(path)
 	switch {
 	case lstatErr == nil && lst.Mode()&os.ModeSymlink != 0:
-		target, readErr := os.Readlink(resolvConfPath)
+		target, readErr := os.Readlink(path)
 		if readErr != nil {
-			return nil, backup, fmt.Errorf("readlink %s: %w", resolvConfPath, readErr)
+			return nil, backup, fmt.Errorf("readlink %s: %w", path, readErr)
 		}
 		override.resolvConfHad = true
 		backup.wasSymlink = true
 		backup.target = target
-		if existing, readErr := os.ReadFile(resolvConfPath); readErr == nil {
+		if existing, readErr := os.ReadFile(path); readErr == nil {
 			override.resolvConfData = existing
 		} else if !errors.Is(readErr, os.ErrNotExist) {
-			return nil, backup, fmt.Errorf("read %s: %w", resolvConfPath, readErr)
+			return nil, backup, fmt.Errorf("read %s: %w", path, readErr)
 		}
 	case lstatErr == nil:
 		override.resolvConfHad = true
 		override.resolvConfMode = lst.Mode().Perm()
-		existing, readErr := os.ReadFile(resolvConfPath)
+		existing, readErr := os.ReadFile(path)
 		if readErr != nil {
-			return nil, backup, fmt.Errorf("read %s: %w", resolvConfPath, readErr)
+			return nil, backup, fmt.Errorf("read %s: %w", path, readErr)
 		}
 		override.resolvConfData = existing
 	case errors.Is(lstatErr, os.ErrNotExist):
 		override.resolvConfHad = false
 	default:
-		return nil, backup, fmt.Errorf("lstat %s: %w", resolvConfPath, lstatErr)
+		return nil, backup, fmt.Errorf("lstat %s: %w", path, lstatErr)
 	}
-
-	rendered := renderResolvConf(override.resolvConfData, dnsServers)
-	if err := atomicReplaceFile(resolvConfPath, rendered, override.resolvConfMode); err != nil {
-		return nil, backup, fmt.Errorf("write %s: %w", resolvConfPath, err)
-	}
-
 	return override, backup, nil
 }
 
@@ -650,6 +822,9 @@ func atomicReplaceFile(path string, data []byte, mode os.FileMode) error {
 	return nil
 }
 
+// renderResolvConf keeps the search domains and options of the file it replaces, but no comments: they
+// say who wrote that one, and Tailscale takes ours for its own by them and goes on using the old
+// resolvers.
 func renderResolvConf(previous []byte, dnsServers []string) []byte {
 	normalizedPrevious := strings.ReplaceAll(string(previous), "\r\n", "\n")
 	lines := strings.Split(normalizedPrevious, "\n")
@@ -660,14 +835,14 @@ func renderResolvConf(previous []byte, dnsServers []string) []byte {
 		if strings.HasPrefix(strings.ToLower(trimmed), "nameserver ") {
 			continue
 		}
-		if trimmed == "" {
+		if trimmed == "" || trimmed[0] == '#' || trimmed[0] == ';' {
 			continue
 		}
 		preserved = append(preserved, line)
 	}
 
 	out := make([]string, 0, len(preserved)+len(dnsServers)+1)
-	out = append(out, "# Managed by PangeaVPN")
+	out = append(out, resolvConfHeader)
 	for _, server := range dnsServers {
 		trimmed := strings.TrimSpace(server)
 		if trimmed != "" {
@@ -708,58 +883,90 @@ func restoreLinuxDNSServers(override *linuxDNSOverride, backup linuxResolvSymlin
 		return nil
 
 	case linuxDNSModeResolvConf:
-		path := strings.TrimSpace(override.resolvConfPath)
-		if path == "" {
-			path = "/etc/resolv.conf"
-		}
-
-		if backup.wasSymlink {
-			// Put the generator's symlink back rather than writing stale
-			// captured content over whatever it has since regenerated.
-			_ = os.Remove(path)
-			if backup.target == "" {
-				return nil
-			}
-			if err := os.Symlink(backup.target, path); err != nil {
-				return fmt.Errorf("restore resolv.conf symlink: %w", err)
-			}
-			return nil
-		}
-
-		if override.resolvConfHad {
-			mode := override.resolvConfMode
-			if mode == 0 {
-				mode = 0o644
-			}
-			return atomicReplaceFile(path, override.resolvConfData, mode)
-		}
-
-		// Nothing existed before. Lstat first: if a generator has since put
-		// its own symlink back, it is not ours to remove.
-		info, statErr := os.Lstat(path)
-		if statErr != nil {
-			if errors.Is(statErr, os.ErrNotExist) {
-				return nil
-			}
-			return fmt.Errorf("lstat %s: %w", path, statErr)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove %s: %w", path, err)
-		}
-		return nil
+		return restoreResolvConf(override, backup)
 
 	default:
 		return fmt.Errorf("unsupported DNS mode: %s", override.mode)
 	}
 }
 
-// ensureSessionDNS is Windows-only: Linux DNS state (resolved link, or a
-// file we own) holds until something else rewrites it, so nothing to re-assert.
-func ensureSessionDNS(_ *tunnelSession, _ []string) (bool, error) {
-	return false, nil
+// resolvConfInUse reports whether lookups still go by the file we wrote: it is in place, or Tailscale
+// has it as its backup. Otherwise another program has written a newer one since.
+func resolvConfInUse(path string) bool {
+	switch resolvConfOwnerOf(path) {
+	case resolvConfOurs, resolvConfMissing:
+		return true
+	case resolvConfTailscale:
+		owner := resolvConfOwnerOf(tailscaleResolvConfBackup)
+		return owner == resolvConfOurs || owner == resolvConfMissing
+	}
+	return false
+}
+
+// restoreResolvConf puts back what was there before the VPN. A running Tailscale takes that up as it
+// did ours, but only if the file is never missing on the way.
+func restoreResolvConf(override *linuxDNSOverride, backup linuxResolvSymlinkBackup) error {
+	path := strings.TrimSpace(override.resolvConfPath)
+	if path == "" {
+		path = resolvConfPath
+	}
+	if !resolvConfInUse(path) {
+		return nil
+	}
+	if backup.wasSymlink {
+		// The generator's symlink, not stale captured content over whatever it has since regenerated.
+		if err := atomicReplaceSymlink(path, backup.target); err != nil {
+			return fmt.Errorf("restore resolv.conf symlink: %w", err)
+		}
+		return nil
+	}
+	if override.resolvConfHad {
+		return atomicReplaceFile(path, override.resolvConfData, override.resolvConfMode)
+	}
+	if resolvConfOwnerOf(path) == resolvConfTailscale {
+		return atomicReplaceFile(path, nil, 0o644) // for Tailscale to let go of ours
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	return nil
+}
+
+// atomicReplaceSymlink is atomicReplaceFile for a symlink.
+func atomicReplaceSymlink(path, target string) error {
+	tmpPath := filepath.Join(filepath.Dir(path), fmt.Sprintf(".resolv.conf.pangea-%d", os.Getpid()))
+	_ = os.Remove(tmpPath)
+	if err := os.Symlink(target, tmpPath); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+// ensureSessionDNS writes resolv.conf again once another program has, as NetworkManager does on a new
+// network. What that wrote is then what a disconnect puts back. A resolved link keeps its servers.
+func ensureSessionDNS(session *tunnelSession, want []string) (bool, error) {
+	dns := session.linuxDNSOverride
+	if dns == nil || dns.mode != linuxDNSModeResolvConf || resolvConfInUse(dns.resolvConfPath) {
+		return false, nil
+	}
+	tunnelKey, extra := linuxExtraOf(session.interfaceName)
+	if extra == nil {
+		return false, nil
+	}
+	var kept error
+	override, backup, err := applyLinuxDNSResolvConf(want, func(override *linuxDNSOverride, backup linuxResolvSymlinkBackup) {
+		kept = persistLinuxSessionState(tunnelKey, newLinuxPersistedSession(session.interfaceName,
+			session.linuxAllowedIPs, session.endpointRoutes, extra.endpointRouteOwnership, override, backup))
+	})
+	if err != nil {
+		return false, errors.Join(err, kept)
+	}
+	session.linuxDNSOverride, extra.dnsSymlinkBackup = override, backup
+	return true, kept
 }
 
 // linuxBypassGateway picks a non-tunnel default gateway, accepting a
@@ -769,8 +976,15 @@ func linuxBypassGateway(tunnelIndex int) (linuxGatewayInfo, bool, error) {
 	if err != nil {
 		return linuxGatewayInfo{}, false, fmt.Errorf("list routes: %w", err)
 	}
+	gateway, found := pickBypassGateway(routes, tunnelIndex)
+	return gateway, found, nil
+}
 
+// pickBypassGateway takes the default route the host itself uses: the lowest metric, and the
+// kernel's own order between equals. A host with cable and Wi-Fi has two.
+func pickBypassGateway(routes []netlink.Route, tunnelIndex int) (linuxGatewayInfo, bool) {
 	var best linuxGatewayInfo
+	metric := 0
 	found := false
 	for _, route := range routes {
 		if !isDefaultDst(route.Dst) || route.LinkIndex == tunnelIndex || route.LinkIndex <= 0 {
@@ -779,17 +993,14 @@ func linuxBypassGateway(tunnelIndex int) (linuxGatewayInfo, bool, error) {
 		if route.Gw != nil && route.Gw.IsUnspecified() {
 			continue
 		}
-
-		candidate := linuxGatewayInfo{linkIndex: route.LinkIndex}
-		if route.Gw != nil {
-			candidate.gw = route.Gw
+		if found && route.Priority >= metric {
+			continue
 		}
-		if !found || candidate.linkIndex < best.linkIndex {
-			best = candidate
-			found = true
-		}
+		best = linuxGatewayInfo{linkIndex: route.LinkIndex, gw: route.Gw}
+		metric = route.Priority
+		found = true
 	}
-	return best, found, nil
+	return best, found
 }
 
 // gatewaysEqual compares two possibly-nil gateway addresses; nil means a
@@ -998,6 +1209,7 @@ func restoreOrphanedLinuxNetworkState() {
 	}
 
 	recovered := false
+	var endpoints []routeSpec
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
@@ -1027,14 +1239,15 @@ func restoreOrphanedLinuxNetworkState() {
 			ownership[routeOwnershipKey(route)] = routeOwnership{ownsMain: r.OwnsMain, ownsPolicy: r.OwnsPolicy}
 		}
 		removeLinuxEndpointRoutes(routes, ownership)
+		endpoints = append(endpoints, routes...)
 
 		_ = os.Remove(path)
 	}
 
-	// A fresh process owns no live sessions, so a full teardown of the
-	// shared rules/table is always correct here, independent of ref counts.
+	// A fresh process owns no live sessions, so the shared rules and our routes always go here,
+	// independent of ref counts. The dead tunnel took its own routes along.
 	if recovered {
 		removeLinuxPolicyRules()
-		flushPolicyRoutingTable()
+		clearPolicyRoutingTable(0, endpoints)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type linuxRender struct {
@@ -26,6 +27,7 @@ type linuxSplitHarness struct {
 	removeErr error
 	// What the kernel is said to hold, and which backends were swept.
 	nftHeld, iptHeld bool
+	nftListed        string
 	bridges          []outerBridge
 	removed          []string
 }
@@ -36,10 +38,10 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	h := &linuxSplitHarness{t: t, ks: &linuxKillSwitch{}, nft: nft}
 
 	prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove := nftAvailable, nftApply, nftRemove, iptApply, iptRemove
-	prevNFTLive, prevIPTLive, prevIntact, prevBridges := nftLive, iptLive, iptIntact, outerBridges
+	prevNFTLive, prevNFTRules, prevIPTLive, prevIntact, prevBridges := nftLive, nftRules, iptLive, iptIntact, outerBridges
 	t.Cleanup(func() {
 		nftAvailable, nftApply, nftRemove, iptApply, iptRemove = prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove
-		nftLive, iptLive, iptIntact, outerBridges = prevNFTLive, prevIPTLive, prevIntact, prevBridges
+		nftLive, nftRules, iptLive, iptIntact, outerBridges = prevNFTLive, prevNFTRules, prevIPTLive, prevIntact, prevBridges
 	})
 	record := func(backend string, r ksRules, fail *int) error {
 		r.EndpointIPs = slices.Clone(r.EndpointIPs)
@@ -57,6 +59,8 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	nftRemove = func(context.Context) error { h.removed = append(h.removed, "nft"); return h.removeErr }
 	iptRemove = func(context.Context) error { h.removed = append(h.removed, "iptables"); return nil }
 	nftLive = func(context.Context) bool { return h.nftHeld }
+	h.nftListed = "as loaded"
+	nftRules = func(ctx context.Context) (string, bool) { return h.nftListed, nftLive(ctx) }
 	iptLive = func(context.Context) bool { return h.iptHeld }
 	iptIntact = iptLive
 	outerBridges = func() []outerBridge { return h.bridges }
@@ -285,6 +289,74 @@ func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Rules that differ from what was loaded are replaced. When nft could not list them right after the
+// load there is nothing to compare with: they are loaded once more, but nobody is blamed for it.
+func TestLinuxReassertComparesWithWhatWasLoaded(t *testing.T) {
+	h := newLinuxSplitHarness(t, true)
+	h.nftHeld = true
+	ctx := t.Context()
+	h.nftListed = ""
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.nftListed = "as loaded"
+	for i, step := range []struct {
+		listed   string
+		renders  int
+		restored bool
+	}{{"as loaded", 1, false}, {"as loaded", 0, false}, {"emptied", 1, true}} {
+		h.nftListed = step.listed
+		before := len(h.renders)
+		restored, err := h.ks.Reassert(ctx)
+		if err != nil || restored != step.restored || len(h.renders)-before != step.renders {
+			t.Fatalf("step %d (%s): restored=%v err=%v renders=%d", i, step.listed, restored, err, len(h.renders)-before)
+		}
+	}
+}
+
+// Cancelling a connect kills nft or iptables, perhaps after the kernel took the rules. What they
+// leave has to go by a context of its own; the caller's is dead by then.
+func TestLinuxEnableCleansUpAfterACancel(t *testing.T) {
+	for _, backend := range []string{"nft", "iptables"} {
+		t.Run(backend, func(t *testing.T) {
+			h := newLinuxSplitHarness(t, backend == "nft")
+			ctx, cancel := context.WithCancel(t.Context())
+			held := false
+			h.ks.liveAt, h.ks.live = time.Now(), false // a poll just before found no lock
+			load := func(context.Context, ksRules) error { held = true; cancel(); return errors.New("signal: killed") }
+			remove := func(ctx context.Context) error {
+				if ctx.Err() == nil {
+					held = false
+				}
+				return ctx.Err()
+			}
+			nftApply, iptApply, nftRemove, iptRemove = load, load, remove, remove
+			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err == nil {
+				t.Fatal("Enable succeeded")
+			}
+			if held {
+				t.Error("the rules of a cancelled attempt stayed")
+			}
+			if !h.ks.liveAt.IsZero() {
+				t.Error("Active still answers from before the attempt")
+			}
+		})
+	}
+	t.Run("cancelled before it looked", func(t *testing.T) {
+		h := newLinuxSplitHarness(t, true)
+		h.nftHeld = true // which a dead context can't find out
+		nftLive = func(ctx context.Context) bool { return ctx.Err() == nil }
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := h.ks.Enable(ctx, nil, false, false); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Enable: %v", err)
+		}
+		if len(h.renders)+len(h.removed) > 0 {
+			t.Fatalf("touched the lock that was there: %v %v", h.renders, h.removed)
+		}
+	})
 }
 
 // A load the kernel refuses must cost a restarted daemon nothing: what it found there still holds.

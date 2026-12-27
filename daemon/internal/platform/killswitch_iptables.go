@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -111,7 +112,7 @@ func iptablesApplyPlan(staging, staging6 string, r ksRules) []iptablesCommand {
 		ipt6Optional("-X", staging6),
 		ipt6Create("create IPv6 chain", "-N", staging6),
 		ipt6("allow IPv6 loopback", "-A", staging6, "-o", "lo", "-j", "ACCEPT"),
-		ipt6("allow IPv6 tailnet", "-A", staging6, "-o", TailscaleInterface, "-d", tailscaleDestinationV6.String(), "-j", "ACCEPT"),
+		iptables6Tailnet(staging6),
 		ipt6("add IPv6 drop rule", "-A", staging6, "-j", "DROP"),
 		ipt6("insert IPv6 jump", "-I", "OUTPUT", "1", "-j", staging6),
 	)
@@ -138,10 +139,7 @@ func iptablesApplyPlan(staging, staging6 string, r ksRules) []iptablesCommand {
 	)
 
 	// Ahead of the endpoint and resolver rules, as in writeNFTTailscale.
-	plan = append(plan,
-		ipt4("allow tailnet", "-A", staging, "-o", TailscaleInterface, "-d", tailscaleDestinationList(","), "-j", "ACCEPT"),
-		ipt4("block the rest of Tailscale's interface", "-A", staging, "-o", TailscaleInterface, "-j", "DROP"),
-	)
+	plan = append(plan, iptablesTailnet(staging)...)
 
 	for _, ip := range r.EndpointIPs {
 		if strings.Contains(ip, ":") {
@@ -157,6 +155,9 @@ func iptablesApplyPlan(staging, staging6 string, r ksRules) []iptablesCommand {
 	daemonIPs := renderableDaemonIPs(r.Split.DaemonIPs, true)
 	if r.AllowLAN || len(cidrs) > 0 || r.Split.Egress || len(daemonIPs) > 0 {
 		plan = append(plan, iptablesResolverDrops(staging)...)
+	}
+	if r.AllowLAN || len(cidrs) > 0 {
+		plan = append(plan, iptablesPortMappingDrops(staging)...)
 	}
 	if r.Split.Egress {
 		plan = append(plan, ipt4("allow split egress", "-A", staging, "-m", "mark", "--mark", splitEgressMark, "-j", "ACCEPT"))
@@ -387,18 +388,32 @@ func iptablesBackendUsable(ctx context.Context, binary string) bool {
 	return runIPTablesCommand(ctx, binary, withWait([]string{"-S", "OUTPUT"})...) == nil
 }
 
-// Both backends are swept unconditionally (which is live cannot be trusted
+// iptablesHolds asks which of our chains a family has, in one look, as a disconnect has only seconds.
+// A family that can't be listed whole may have any of them, unless it does not work at all.
+func iptablesHolds(ctx context.Context, binary string) func(chain string) bool {
+	rules, err := readIPTables(ctx, binary, withWait([]string{"-S"})...)
+	if err != nil {
+		usable := iptablesBackendUsable(ctx, binary)
+		return func(string) bool { return usable }
+	}
+	words := strings.Fields(rules)
+	return func(chain string) bool { return slices.Contains(words, chain) }
+}
+
+// Both families are swept whichever backend is in use (which is live cannot be trusted
 // after a restart); an unusable one is skipped rather than counted as a failure.
 func removeIPTablesRules(ctx context.Context) error {
 	var failures []string
-	usable := make(map[string]bool, 2)
+	holds := map[string]func(chain string) bool{}
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		holds[binary] = iptablesHolds(ctx, binary)
+	}
+	// With no time left every look fails like that of a family that does not work.
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("iptables teardown incomplete: %w", err)
+	}
 	for _, cmd := range iptablesRemovePlan() {
-		ok, probed := usable[cmd.Binary]
-		if !probed {
-			ok = iptablesBackendUsable(ctx, cmd.Binary)
-			usable[cmd.Binary] = ok
-		}
-		if !ok {
+		if !holds[cmd.Binary](cmd.Args[len(cmd.Args)-1]) { // each names its chain last
 			continue
 		}
 		err := runIPTablesCommand(ctx, cmd.Binary, cmd.Args...)
@@ -455,6 +470,7 @@ func iptablesForwardPlan(staging, staging6 string, r ksRules) []iptablesCommand 
 		ipt6Optional("-X", staging6),
 		ipt6Create("create IPv6 forward chain", "-N", staging6),
 		ipt6Optional("-A", staging6, "-m", "physdev", "--physdev-is-bridged", "-j", "ACCEPT"),
+		iptables6Tailnet(staging6),
 		ipt6("add IPv6 forward drop rule", "-A", staging6, "-j", "DROP"),
 		ipt6("insert IPv6 forward jump", "-I", "FORWARD", "1", "-j", staging6),
 	)
@@ -476,6 +492,7 @@ func iptablesForwardPlan(staging, staging6 string, r ksRules) []iptablesCommand 
 		ipt4Create("create forward chain", "-N", staging),
 		ipt4Optional("-A", staging, "-m", "physdev", "--physdev-is-bridged", "-j", "ACCEPT"),
 	)
+	plan = append(plan, iptablesTailnet(staging)...)
 	// The tunnel carries IPv4 only, so only the v4 chain ever names it.
 	if r.Tunnel != "" {
 		plan = append(plan,
@@ -516,6 +533,18 @@ func iptablesForwardPlan(staging, staging6 string, r ksRules) []iptablesCommand 
 	return plan
 }
 
+// iptablesTailnet and iptables6Tailnet are writeNFTTailscale for one chain of either family.
+func iptablesTailnet(chain string) []iptablesCommand {
+	return []iptablesCommand{
+		ipt4("allow tailnet", "-A", chain, "-o", TailscaleInterface, "-d", tailscaleDestinationList(","), "-j", "ACCEPT"),
+		ipt4("block the rest of Tailscale's interface", "-A", chain, "-o", TailscaleInterface, "-j", "DROP"),
+	}
+}
+
+func iptables6Tailnet(chain string) iptablesCommand {
+	return ipt6("allow IPv6 tailnet", "-A", chain, "-o", TailscaleInterface, "-d", tailscaleDestinationV6.String(), "-j", "ACCEPT")
+}
+
 // iptablesResolverDrops keeps lookups behind the tunnel once anything else may
 // leave. Placed after the tunnel accept, only an off-tunnel resolver is caught.
 func iptablesResolverDrops(chain string) []iptablesCommand {
@@ -526,4 +555,17 @@ func iptablesResolverDrops(chain string) []iptablesCommand {
 		}
 	}
 	return drops
+}
+
+// iptablesPortMappingDrops is writeNFTPortMappingDrops. A kernel without xt_mark must still arm.
+func iptablesPortMappingDrops(chain string) []iptablesCommand {
+	drop := func(match ...string) iptablesCommand {
+		args := []string{"-A", chain, "-d", strings.Join(LANAllowPrefixes, ","), "-m", "mark", "--mark", tailscaleMark + "/" + tailscaleMarkMask}
+		return ipt4Optional(append(append(args, match...), "-j", "DROP")...)
+	}
+	drops := make([]iptablesCommand, 0, len(portMappingPorts)+1)
+	for _, port := range portMappingPorts {
+		drops = append(drops, drop("-p", "udp", "--dport", port))
+	}
+	return append(drops, drop("-p", "tcp"))
 }
