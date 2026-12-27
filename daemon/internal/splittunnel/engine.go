@@ -212,6 +212,8 @@ type engine struct {
 	stack  *stack.Stack
 	kick   chan struct{}
 	ipID   atomic.Uint32
+	// ownTTL is what the host's own packets carry, 0 where a guest's can't be told by theirs.
+	ownTTL atomic.Uint32
 
 	mu          sync.Mutex
 	closed      bool
@@ -266,6 +268,7 @@ func newEngine(d *Device, bufLen, offset int) (*engine, error) {
 	for i := range e.batch {
 		e.batch[i] = make([]byte, bufLen)
 	}
+	e.readOwnTTL()
 	e.tunnelTCP.init(lim.cacheEntries)
 	e.endedTCP.init(lim.cacheEntries)
 	e.rechecked.init(lim.cacheEntries)
@@ -283,6 +286,10 @@ func newEngine(d *Device, bufLen, offset int) (*engine, error) {
 	e.stack = s
 	return e, nil
 }
+
+// readOwnTTL follows the system's setting, which may have changed: with a stale one every excluded
+// app's UDP would look forwarded.
+func (e *engine) readOwnTTL() { e.ownTTL.Store(uint32(e.c.hostTTL())) }
 
 func (e *engine) start() {
 	go e.pump()
@@ -347,6 +354,11 @@ func (e *engine) decide(pkt []byte, now time.Time, sp *spill) action {
 	}
 	info, ok := parseIPv4(pkt)
 	if !ok {
+		return actTunnel
+	}
+	// UDP is decided by its source port alone, and that says nothing about a packet the host forwards
+	// for a guest behind its NAT. TCP is looked up by both ends, which a guest's flow can't share.
+	if own := e.ownTTL.Load(); info.proto == protoUDP && own != 0 && uint32(info.ttl) != own {
 		return actTunnel
 	}
 	if info.frag {
@@ -618,6 +630,7 @@ func (e *engine) abortLocked(f *flow, now time.Time) abortTarget {
 // rulesChanged resets bypassed connections and closes UDP sessions whose owner no longer
 // matches; flows still pending pick up the new rules when they resolve.
 func (e *engine) rulesChanged(rs *ruleSet) {
+	e.readOwnTTL()
 	now := time.Now()
 	var targets []abortTarget
 	var closing []*udpSession

@@ -80,6 +80,7 @@ type pktInfo struct {
 	srcPort uint16
 	dstPort uint16
 	flags   uint8
+	ttl     uint8
 	seq     uint32
 	ack     uint32
 }
@@ -99,7 +100,7 @@ func parseIPv4(b []byte) (info pktInfo, ok bool) {
 		return info, false
 	}
 	b = b[:total]
-	info.proto = b[9]
+	info.ttl, info.proto = b[8], b[9]
 	info.src = netip.AddrFrom4([4]byte(b[12:16]))
 	info.dst = netip.AddrFrom4([4]byte(b[16:20]))
 	info.id = binary.BigEndian.Uint16(b[4:6])

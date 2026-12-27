@@ -122,6 +122,7 @@ type Controller struct {
 	netGen   atomic.Uint64
 	lastHint atomic.Int64
 	upAddrs  func() (map[netip.Addr]struct{}, error)
+	hostTTL  func() uint8
 }
 
 func NewController(opts ControllerOptions) *Controller {
@@ -136,6 +137,7 @@ func NewController(opts ControllerOptions) *Controller {
 		devices:    make(map[*Device]struct{}),
 		permitKick: make(chan struct{}, 1),
 		upAddrs:    interfaceAddrs,
+		hostTTL:    hostTTL,
 	}
 }
 

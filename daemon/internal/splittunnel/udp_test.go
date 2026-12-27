@@ -328,6 +328,60 @@ func TestUDPOwnerChangeTearsSessionDown(t *testing.T) {
 	}
 }
 
+func withTTL(p []byte, ttl uint8) []byte {
+	ip := header.IPv4(p)
+	ip.SetTTL(ttl)
+	ip.SetChecksum(0)
+	ip.SetChecksum(^ip.CalculateChecksum())
+	return p
+}
+
+// A container's or VM's datagram keeps its source port behind the host's NAT, so the port may well be
+// one an excluded app has open. Only its TTL, counted down on the way, tells the two apart.
+func TestForwardedUDPGoesToTunnel(t *testing.T) {
+	h := newHarness(t, harnessOpts{kind: kindLinux})
+	ttl := uint8(64)
+	h.c.hostTTL = func() uint8 { return ttl }
+	a, b := dst(remoteA, 9450), dst(remoteB, 9451)
+	h.udpServer(a)
+	h.cls.set(43065, true, appGame)
+	h.cls.set(43066, true, appGame)
+	h.setRules(appGame)
+	c := h.udpApp(43065)
+	udpExchange(t, c, a, []byte("the app"), []byte("the app"))
+
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43065), b, []byte("a guest")), 63))
+	h.waitTunnelUDP(43065, 9451)
+	frags := fragment(udpPacket(dst(tunAddr, 43065), b, pattern(3000)), 77, testMTU)
+	for _, f := range frags {
+		h.tun.fromOS(withTTL(f, 63))
+	}
+	waitFor(t, 3*time.Second, "the guest's fragments in the tunnel", func() bool {
+		n := 0
+		for _, p := range h.tunnelPackets() {
+			if info, ok := parseIPv4(p); ok && info.frag {
+				n++
+			}
+		}
+		return n == len(frags)
+	})
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43066), a, []byte("a guest first")), 127))
+	h.waitTunnelUDP(43066, 9450)
+	if len(h.eg.writesTo(b)) != 0 || h.cls.classifiedPort(43066) {
+		t.Fatal("a guest's datagram was taken for the excluded app's")
+	}
+	udpExchange(t, c, a, []byte("the app again"), []byte("the app again"))
+
+	// The system's TTL may change under a running engine: the next rule change reads it again.
+	ttl = 65
+	h.cls.set(43067, true, appGame)
+	h.setRules(appGame, appChat)
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43067), b, []byte("new TTL")), 65))
+	waitFor(t, 3*time.Second, "the app leaving with the new TTL", func() bool { return len(h.eg.writesTo(b)) == 1 })
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43067), dst(remoteB, 9452), []byte("a guest")), 64))
+	h.waitTunnelUDP(43067, 9452)
+}
+
 func TestUDPSharedPortGoesToTunnel(t *testing.T) {
 	h := newHarness(t, harnessOpts{kind: kindDarwin})
 	a := dst(remoteA, 9500)
