@@ -592,6 +592,41 @@ func (e *wfpEngine) deleteFiltersInSublayer(subLayer windows.GUID, keep func(*wt
 	return deleted, nil
 }
 
+// pinned copies v to the heap and returns its address, good until pins.Unpin. Go does not update
+// a uintptr when it moves a stack, so a condition that points at a local variable can make BFE
+// read whatever took its place: a permit for one address then becomes one for 0.0.0.0/0.
+func pinned[T any](pins *runtime.Pinner, v T) uintptr {
+	p := &v
+	pins.Pin(p)
+	return uintptr(unsafe.Pointer(p))
+}
+
+// v4Condition, v6Condition and luidCondition build the conditions whose value BFE reads from
+// memory. Keep pins until the last filter that uses the condition has been added.
+func v4Condition(pins *runtime.Pinner, field windows.GUID, addr wtFwpV4AddrAndMask) wtFwpmFilterCondition0 {
+	return wtFwpmFilterCondition0{
+		fieldKey:       field,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_V4_ADDR_MASK, value: pinned(pins, addr)},
+	}
+}
+
+func v6Condition(pins *runtime.Pinner, field windows.GUID, addr wtFwpV6AddrAndMask) wtFwpmFilterCondition0 {
+	return wtFwpmFilterCondition0{
+		fieldKey:       field,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_V6_ADDR_MASK, value: pinned(pins, addr)},
+	}
+}
+
+func luidCondition(pins *runtime.Pinner, match wtFwpMatchType, luid uint64) wtFwpmFilterCondition0 {
+	return wtFwpmFilterCondition0{
+		fieldKey:       cFWPM_CONDITION_IP_LOCAL_INTERFACE,
+		matchType:      match,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: pinned(pins, luid)},
+	}
+}
+
 // addBlockAllOutbound and its inbound/IPv6 counterparts are persistent: they
 // are the fail-closed lock itself and must outlive this process.
 func (e *wfpEngine) addBlockAllOutbound() (uint64, error) {
@@ -633,19 +668,10 @@ func (e *wfpEngine) addPermitLoopbackSubnetAt(layer, filterKey windows.GUID, fil
 		addr: uint32(127) << 24,
 		mask: 0xFF000000, // /8
 	}
-	conditions := []wtFwpmFilterCondition0{
-		{
-			fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-			matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_V4_ADDR_MASK,
-				value: uintptr(unsafe.Pointer(&addrMask)),
-			},
-		},
-	}
-	id, err := e.addFilterKeyed(layer, filterKey, filterName, weightTrustedPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
-	runtime.KeepAlive(&addrMask)
-	return id, err
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := []wtFwpmFilterCondition0{v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)}
+	return e.addFilterKeyed(layer, filterKey, filterName, weightTrustedPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
 }
 
 func (e *wfpEngine) addPermitLoopbackSubnet() (uint64, error) {
@@ -668,17 +694,9 @@ func (e *wfpEngine) addPermitEndpointIP(ipStr string) ([]uint64, error) {
 		addr: uint32(ip[0])<<24 | uint32(ip[1])<<16 | uint32(ip[2])<<8 | uint32(ip[3]),
 		mask: 0xFFFFFFFF,
 	}
-
-	conditions := []wtFwpmFilterCondition0{
-		{
-			fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-			matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_V4_ADDR_MASK,
-				value: uintptr(unsafe.Pointer(&addrMask)),
-			},
-		},
-	}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := []wtFwpmFilterCondition0{v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)}
 
 	layers := []struct {
 		layer windows.GUID
@@ -691,12 +709,10 @@ func (e *wfpEngine) addPermitEndpointIP(ipStr string) ([]uint64, error) {
 	for _, l := range layers {
 		id, err := e.addFilter(l.layer, l.name, weightTrustedPermit, cFWP_ACTION_PERMIT, conditions)
 		if err != nil {
-			runtime.KeepAlive(&addrMask)
 			return ids, err
 		}
 		ids = append(ids, id)
 	}
-	runtime.KeepAlive(&addrMask)
 	return ids, nil
 }
 
@@ -733,20 +749,10 @@ func (e *wfpEngine) addPermitIPv4Subnet(cidr string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-
-	conditions := []wtFwpmFilterCondition0{
-		{
-			fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-			matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_V4_ADDR_MASK,
-				value: uintptr(unsafe.Pointer(&addrMask)),
-			},
-		},
-	}
-	id, err := e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Allow LAN "+cidr, weightLANPermit, cFWP_ACTION_PERMIT, conditions)
-	runtime.KeepAlive(&addrMask)
-	return id, err
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := []wtFwpmFilterCondition0{v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)}
+	return e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Allow LAN "+cidr, weightLANPermit, cFWP_ACTION_PERMIT, conditions)
 }
 
 // dhcpClientPortConditions matches the DHCP client's exchange on the wire:
@@ -793,17 +799,10 @@ func (e *wfpEngine) addPermitDHCP(remoteCIDR string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	conditions := append(dhcpClientPortConditions(), wtFwpmFilterCondition0{
-		fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_V4_ADDR_MASK,
-			value: uintptr(unsafe.Pointer(&addrMask)),
-		},
-	})
-	id, err := e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Allow DHCP "+remoteCIDR, weightLANPermit, cFWP_ACTION_PERMIT, conditions)
-	runtime.KeepAlive(&addrMask)
-	return id, err
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := append(dhcpClientPortConditions(), v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask))
+	return e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Allow DHCP "+remoteCIDR, weightLANPermit, cFWP_ACTION_PERMIT, conditions)
 }
 
 // addPermitDHCPBroadcast is the persistent request-side permit: UDP 68->67 to
@@ -813,17 +812,10 @@ func (e *wfpEngine) addPermitDHCPBroadcast() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	conditions := append(dhcpClientPortConditions(), wtFwpmFilterCondition0{
-		fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_V4_ADDR_MASK,
-			value: uintptr(unsafe.Pointer(&addrMask)),
-		},
-	})
-	id, err := e.addFilterKeyed(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, pangeaPermitDHCPOutV4FilterKey, "PangeaVPN Allow DHCP Broadcast", weightLANPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
-	runtime.KeepAlive(&addrMask)
-	return id, err
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := append(dhcpClientPortConditions(), v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask))
+	return e.addFilterKeyed(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, pangeaPermitDHCPOutV4FilterKey, "PangeaVPN Allow DHCP Broadcast", weightLANPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
 }
 
 // addPermitDHCPInbound lets the lease reply through the inbound block. The
@@ -877,16 +869,9 @@ func (e *wfpEngine) addBlockDoTTCP() (uint64, error) {
 // addPermitTunnelInterface permits the tunnel at both ALE layers, like the
 // endpoint permit: a filter change anywhere re-authorises inbound UDP at RECV_ACCEPT.
 func (e *wfpEngine) addPermitTunnelInterface(luid uint64) ([]uint64, error) {
-	conditions := []wtFwpmFilterCondition0{
-		{
-			fieldKey:  cFWPM_CONDITION_IP_LOCAL_INTERFACE,
-			matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_UINT64,
-				value: uintptr(unsafe.Pointer(&luid)),
-			},
-		},
-	}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := []wtFwpmFilterCondition0{luidCondition(&pins, cFWP_MATCH_EQUAL, luid)}
 	layers := []struct {
 		layer windows.GUID
 		name  string
@@ -898,12 +883,10 @@ func (e *wfpEngine) addPermitTunnelInterface(luid uint64) ([]uint64, error) {
 	for _, l := range layers {
 		id, err := e.addFilter(l.layer, l.name, weightTrustedPermit, cFWP_ACTION_PERMIT, conditions)
 		if err != nil {
-			runtime.KeepAlive(&luid)
 			return ids, err
 		}
 		ids = append(ids, id)
 	}
-	runtime.KeepAlive(&luid)
 	return ids, nil
 }
 
@@ -930,19 +913,10 @@ func (e *wfpEngine) addPermitLoopbackInboundV6() (uint64, error) {
 func (e *wfpEngine) addPermitLoopbackSubnetV6(layer, filterKey windows.GUID, filterName string) (uint64, error) {
 	addrMask := wtFwpV6AddrAndMask{prefixLength: 128}
 	addrMask.addr[15] = 1 // ::1
-	conditions := []wtFwpmFilterCondition0{
-		{
-			fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-			matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_V6_ADDR_MASK,
-				value: uintptr(unsafe.Pointer(&addrMask)),
-			},
-		},
-	}
-	id, err := e.addFilterKeyed(layer, filterKey, filterName, weightTrustedPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
-	runtime.KeepAlive(&addrMask)
-	return id, err
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := []wtFwpmFilterCondition0{v6Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)}
+	return e.addFilterKeyed(layer, filterKey, filterName, weightTrustedPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
 }
 
 // addBlockAllForwardV4 and its IPv6 twin close the path the ALE blocks never
@@ -991,19 +965,10 @@ func (e *wfpEngine) addPermitForwardTo(cidr, name string, weight uint8) (uint64,
 	if err != nil {
 		return 0, err
 	}
-	conditions := []wtFwpmFilterCondition0{
-		{
-			fieldKey:  cFWPM_CONDITION_IP_DESTINATION_ADDRESS,
-			matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_V4_ADDR_MASK,
-				value: uintptr(unsafe.Pointer(&addrMask)),
-			},
-		},
-	}
-	id, err := e.addFilter(cFWPM_LAYER_IPFORWARD_V4, name, weight, cFWP_ACTION_PERMIT, conditions)
-	runtime.KeepAlive(&addrMask)
-	return id, err
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	conditions := []wtFwpmFilterCondition0{v4Condition(&pins, cFWPM_CONDITION_IP_DESTINATION_ADDRESS, addrMask)}
+	return e.addFilter(cFWPM_LAYER_IPFORWARD_V4, name, weight, cFWP_ACTION_PERMIT, conditions)
 }
 
 // addALEPermitPair adds name at CONNECT_V4 and its twin at RECV_ACCEPT_V4, where
@@ -1028,7 +993,7 @@ func (e *wfpEngine) addALEPermitPair(name string, weight uint8, conditions []wtF
 
 // splitEgressConditions match the daemon image's sockets anywhere but the tunnel,
 // which has its own permit. tunnelLUID 0 leaves the interface unconstrained.
-func splitEgressConditions(appID *wtFwpByteBlob, tunnelLUID *uint64) []wtFwpmFilterCondition0 {
+func splitEgressConditions(pins *runtime.Pinner, appID *wtFwpByteBlob, tunnelLUID uint64) []wtFwpmFilterCondition0 {
 	conditions := []wtFwpmFilterCondition0{
 		{
 			fieldKey:  cFWPM_CONDITION_ALE_APP_ID,
@@ -1039,15 +1004,8 @@ func splitEgressConditions(appID *wtFwpByteBlob, tunnelLUID *uint64) []wtFwpmFil
 			},
 		},
 	}
-	if *tunnelLUID != 0 {
-		conditions = append(conditions, wtFwpmFilterCondition0{
-			fieldKey:  cFWPM_CONDITION_IP_LOCAL_INTERFACE,
-			matchType: cFWP_MATCH_NOT_EQUAL,
-			conditionValue: wtFwpConditionValue0{
-				_type: cFWP_UINT64,
-				value: uintptr(unsafe.Pointer(tunnelLUID)),
-			},
-		})
+	if tunnelLUID != 0 {
+		conditions = append(conditions, luidCondition(pins, cFWP_MATCH_NOT_EQUAL, tunnelLUID))
 	}
 	return conditions
 }
@@ -1055,10 +1013,10 @@ func splitEgressConditions(appID *wtFwpByteBlob, tunnelLUID *uint64) []wtFwpmFil
 // addPermitSplitEgress lets the sockets that carry bypassed flows out the NIC.
 // Weight 10 keeps the DNS block over them, as for the LAN permits.
 func (e *wfpEngine) addPermitSplitEgress(appID *wtFwpByteBlob, tunnelLUID uint64) ([]uint64, error) {
-	luid := &tunnelLUID
-	ids, err := e.addALEPermitPair("PangeaVPN Allow Split Tunnel Egress", weightSplitPermit, splitEgressConditions(appID, luid))
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	ids, err := e.addALEPermitPair("PangeaVPN Allow Split Tunnel Egress", weightSplitPermit, splitEgressConditions(&pins, appID, tunnelLUID))
 	runtime.KeepAlive(appID)
-	runtime.KeepAlive(luid)
 	return ids, err
 }
 
@@ -1084,14 +1042,9 @@ func (e *wfpEngine) addPermitDaemonEgress(appID *wtFwpByteBlob, ipStr string) ([
 			value: uintptr(unsafe.Pointer(appID)),
 		},
 	}
-	remote := wtFwpmFilterCondition0{
-		fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_V4_ADDR_MASK,
-			value: uintptr(unsafe.Pointer(&addrMask)),
-		},
-	}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	remote := v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)
 	udp := wtFwpmFilterCondition0{
 		fieldKey:  cFWPM_CONDITION_IP_PROTOCOL,
 		matchType: cFWP_MATCH_EQUAL,
@@ -1101,7 +1054,6 @@ func (e *wfpEngine) addPermitDaemonEgress(appID *wtFwpByteBlob, ipStr string) ([
 		},
 	}
 	defer runtime.KeepAlive(appID)
-	defer runtime.KeepAlive(&addrMask)
 	name := "PangeaVPN Allow Daemon Egress " + ipStr
 	ids := make([]uint64, 0, 2)
 	id, err := e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, name, weightSplitPermit, cFWP_ACTION_PERMIT, []wtFwpmFilterCondition0{app, remote})
@@ -1123,14 +1075,9 @@ func (e *wfpEngine) addPermitSplitCIDR(cidr string) ([]uint64, error) {
 	if err != nil {
 		return nil, err
 	}
-	remote := wtFwpmFilterCondition0{
-		fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_V4_ADDR_MASK,
-			value: uintptr(unsafe.Pointer(&addrMask)),
-		},
-	}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	remote := v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)
 	udp := wtFwpmFilterCondition0{
 		fieldKey:  cFWPM_CONDITION_IP_PROTOCOL,
 		matchType: cFWP_MATCH_EQUAL,
@@ -1139,7 +1086,6 @@ func (e *wfpEngine) addPermitSplitCIDR(cidr string) ([]uint64, error) {
 			value: uintptr(cIPPROTO_UDP),
 		},
 	}
-	defer runtime.KeepAlive(&addrMask)
 	name := "PangeaVPN Allow Split Range " + cidr
 	ids := make([]uint64, 0, 2)
 	id, err := e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, name, weightSplitPermit, cFWP_ACTION_PERMIT, []wtFwpmFilterCondition0{remote})

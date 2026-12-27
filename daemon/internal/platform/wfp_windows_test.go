@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"runtime/debug"
 	"testing"
 	"unsafe"
 
@@ -320,6 +321,74 @@ func TestPersistentLockBlocksDNSOverTLS(t *testing.T) {
 	for _, c := range dnsBlockConditions(cIPPROTO_TCP, dotPort) {
 		if c.fieldKey == cFWPM_CONDITION_IP_REMOTE_PORT && c.conditionValue.value != 853 {
 			t.Fatalf("DoT block matches port %d, want 853", c.conditionValue.value)
+		}
+	}
+}
+
+// stackWatchBFE notes every condition whose value lies on the calling goroutine's stack, below top.
+type stackWatchBFE struct {
+	*fakeBFE
+	top     uintptr
+	seen    map[wtFwpDataType]int
+	onStack []string
+}
+
+func (b *stackWatchBFE) filterAdd(h windows.Handle, filter *wtFwpmFilter0, id *uint64) uintptr {
+	var here byte
+	low := uintptr(unsafe.Pointer(&here))
+	for _, c := range unsafe.Slice(filter.filterCondition, filter.numFilterConditions) {
+		switch kind := c.conditionValue._type; kind {
+		case cFWP_UINT64, cFWP_V4_ADDR_MASK, cFWP_V6_ADDR_MASK, cFWP_BYTE_BLOB_TYPE:
+			b.seen[kind]++
+			if v := c.conditionValue.value; v > low && v < b.top {
+				b.onStack = append(b.onStack, windows.UTF16PtrToString(filter.displayData.name))
+			}
+		}
+	}
+	return b.fakeBFE.filterAdd(h, filter, id)
+}
+
+//go:noinline
+func useStack(n int) byte {
+	var frame [1024]byte
+	frame[n%len(frame)] = byte(n)
+	if n > 0 {
+		frame[0] += useStack(n - 1)
+	}
+	return frame[n%len(frame)]
+}
+
+// A condition holds a bare address. Go moves stacks and does not follow such addresses, so a value
+// left on the stack can read as zeros by the time BFE looks: a permit for every address there is.
+func TestWFPConditionValuesAreNeverOnTheStack(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	// Neither growth nor a collection may move this stack while the test compares addresses with it.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	useStack(256)
+	var base byte
+	watch := &stackWatchBFE{fakeBFE: h.bfe, top: uintptr(unsafe.Pointer(&base)), seen: map[wtFwpDataType]int{}}
+	openWFPEngine = func() (*wfpEngine, error) { return &wfpEngine{handle: 1, calls: watch}, nil }
+
+	h.arm([]string{"203.0.113.5"}, true)
+	if err := h.ks.Update(t.Context(), TunnelRef{WindowsLUID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setEgress(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setCIDRs("198.51.100.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setDaemonEgress(sharedEdgeA); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(watch.onStack) > 0 {
+		t.Fatalf("%d filters point into the stack: %q", len(watch.onStack), watch.onStack)
+	}
+	for _, kind := range []wtFwpDataType{cFWP_UINT64, cFWP_V4_ADDR_MASK, cFWP_V6_ADDR_MASK, cFWP_BYTE_BLOB_TYPE} {
+		if watch.seen[kind] == 0 {
+			t.Errorf("no filter carried a value of kind %d; the test proves nothing about it", kind)
 		}
 	}
 }

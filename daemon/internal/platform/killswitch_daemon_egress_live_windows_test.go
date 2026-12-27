@@ -6,9 +6,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -56,14 +56,9 @@ func TestLiveWFPDaemonEgressAdmitsOnlyTheDaemonImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := []wtFwpmFilterCondition0{{
-		fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_V4_ADDR_MASK,
-			value: uintptr(unsafe.Pointer(&addrMask)),
-		},
-	}}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	block := []wtFwpmFilterCondition0{v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)}
 	if _, err := engine.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Live Test Block "+liveTarget, weightBlockAll, cFWP_ACTION_BLOCK, block); err != nil {
 		t.Fatal(err)
 	}
