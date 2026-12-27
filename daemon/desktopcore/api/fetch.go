@@ -123,10 +123,9 @@ func (c *Client) hubFetch(path string, options hubFetchOptions) (*hubResponse, e
 
 // resolveRawResponse sends the sealed envelope over whichever transport is
 // currently resolved, falling back from a TLS cert error on the normal path
-// to DoH + direct IP.
-func (c *Client) resolveRawResponse(route, body string, signal context.Context, timeoutMs float64) (*corehub.Response, error) {
-	var res *corehub.Response
-	var err error
+// to DoH + direct IP. dialed is the address that fallback looked up, "" on
+// any other path: the caller keeps it once the reply proves to be the hub's.
+func (c *Client) resolveRawResponse(route, body string, signal context.Context, timeoutMs float64) (res *corehub.Response, dialed string, err error) {
 	if active := c.activeProxy; active != nil {
 		// CONNECT names the hub by hostname: the node resolves it (or pins
 		// it, for REALITY), so a client with no cached IP still gets through.
@@ -142,24 +141,24 @@ func (c *Client) resolveRawResponse(route, body string, signal context.Context, 
 				ProxyPassword: e.ProxyPassword,
 			})
 		})
-		return res, err
+		return res, "", err
 	}
 	if host := c.frontedHost; host != "" {
 		c.await(func() {
 			res, err = c.fetchFronted(host, route, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: body, timeoutMs: timeoutMs, ctx: signal})
 		})
-		return res, err
+		return res, "", err
 	}
 	if ip := c.dohResolvedIP; ip != "" {
 		c.await(func() {
 			res, err = c.fetchDohResolved(ip, route, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: body, timeoutMs: timeoutMs, ctx: signal})
 		})
-		return res, err
+		return res, "", err
 	}
 	if !c.hubMethods.Normal {
 		// Defensive: ensureHub() should already have failed when the
 		// cleartext domain method is off and nothing else resolved a path.
-		return nil, newError("Hub transport unavailable: the normal (cleartext domain) method is switched off")
+		return nil, "", newError("Hub transport unavailable: the normal (cleartext domain) method is switched off")
 	}
 
 	url := "https://" + c.normalHost + route
@@ -171,28 +170,27 @@ func (c *Client) resolveRawResponse(route, body string, signal context.Context, 
 		res, err = c.netFetchWithTimer(url, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: body, timeoutMs: timeoutMs, ctx: signal})
 	})
 	if err == nil {
-		return res, nil
+		return res, "", nil
 	}
 	// TLS cert error (MITM proxy / corporate WiFi) — fall back to DoH + direct IP
 	msg := err.Error()
 	if !(strings.Contains(msg, "CERT") || strings.Contains(msg, "certificate") || strings.Contains(msg, "SSL")) {
-		return nil, err
+		return nil, "", err
 	}
 	c.logf("[hubFetch] TLS cert error, falling back to DoH + direct IP")
 	if !c.hubMethods.DirectIP {
-		return nil, err
+		return nil, "", err
 	}
 	resolvedIP := c.resolveViaDoH(hub.HubHostname)
 	if resolvedIP == "" {
-		return nil, err
+		return nil, "", err
 	}
 	c.dohResolvedIP = resolvedIP
-	c.rememberHubIP(resolvedIP)
 	c.setActiveHubMethod(hub.MethodDirectIP, strPtr(resolvedIP))
 	c.await(func() {
 		res, err = c.fetchDohResolved(resolvedIP, route, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: body, timeoutMs: timeoutMs})
 	})
-	return res, err
+	return res, resolvedIP, err
 }
 
 // reencodeBody is JSON.parse then the JSON.stringify sealing does: the body
@@ -237,7 +235,7 @@ func (c *Client) sendHubFetch(path string, options hubFetchOptions) (*hubRespons
 	}
 	signal, stop := deadlineSignal(timeoutMs, options.cancel)
 	defer stop()
-	rawResponse, err := c.resolveRawResponse(sealed.Route, envelopeJSON, signal, timeoutMs)
+	rawResponse, dialed, err := c.resolveRawResponse(sealed.Route, envelopeJSON, signal, timeoutMs)
 	if err != nil {
 		// The caller's own cancel is not the hub going quiet.
 		if cancelled(options.cancel) {
@@ -283,11 +281,11 @@ func (c *Client) sendHubFetch(path string, options hubFetchOptions) (*hubRespons
 				if startsWithMarkup(retry.Body) {
 					return nil, newError("Response intercepted even via DoH")
 				}
-				c.rememberHubIP(resolvedIP)
 				inner, err := openReply(sealed, retry.Body)
 				if err != nil {
 					return nil, err
 				}
+				c.rememberHubIP(resolvedIP)
 				return innerToResponse(inner)
 			}
 		}
@@ -298,6 +296,9 @@ func (c *Client) sendHubFetch(path string, options hubFetchOptions) (*hubRespons
 	inner, err := openReply(sealed, responseText)
 	if err != nil {
 		return nil, err
+	}
+	if dialed != "" {
+		c.rememberHubIP(dialed)
 	}
 	return innerToResponse(inner)
 }

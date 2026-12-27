@@ -2571,10 +2571,6 @@
      "log": "[DoH] https://1.1.1.1/dns-query resolved api.pangeavpn.org → 198.51.100.7"
     },
     {
-     "hook": "hubIp",
-     "value": "\"198.51.100.7\""
-    },
-    {
      "hook": "hubStatus",
      "value": "{\"methods\":{\"directIp\":true,\"reality\":false,\"shadowsocks\":false,\"fronted\":false,\"normal\":true},\"active\":\"directIp\",\"detail\":\"198.51.100.7\"}"
     },
@@ -2591,6 +2587,10 @@
      "port": 443,
      "servername": "",
      "rejectUnauthorized": false
+    },
+    {
+     "hook": "hubIp",
+     "value": "\"198.51.100.7\""
     },
     {
      "hook": "servers",
