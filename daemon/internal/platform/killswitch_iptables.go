@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -380,18 +381,32 @@ func iptablesBackendUsable(ctx context.Context, binary string) bool {
 	return runIPTablesCommand(ctx, binary, withWait([]string{"-S", "OUTPUT"})...) == nil
 }
 
-// Both backends are swept unconditionally (which is live cannot be trusted
+// iptablesHolds asks which of our chains a family has, in one look, as a disconnect has only seconds.
+// A family that can't be listed whole may have any of them, unless it does not work at all.
+func iptablesHolds(ctx context.Context, binary string) func(chain string) bool {
+	rules, err := readIPTables(ctx, binary, withWait([]string{"-S"})...)
+	if err != nil {
+		usable := iptablesBackendUsable(ctx, binary)
+		return func(string) bool { return usable }
+	}
+	words := strings.Fields(rules)
+	return func(chain string) bool { return slices.Contains(words, chain) }
+}
+
+// Both families are swept whichever backend is in use (which is live cannot be trusted
 // after a restart); an unusable one is skipped rather than counted as a failure.
 func removeIPTablesRules(ctx context.Context) error {
 	var failures []string
-	usable := make(map[string]bool, 2)
+	holds := map[string]func(chain string) bool{}
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		holds[binary] = iptablesHolds(ctx, binary)
+	}
+	// With no time left every look fails like that of a family that does not work.
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("iptables teardown incomplete: %w", err)
+	}
 	for _, cmd := range iptablesRemovePlan() {
-		ok, probed := usable[cmd.Binary]
-		if !probed {
-			ok = iptablesBackendUsable(ctx, cmd.Binary)
-			usable[cmd.Binary] = ok
-		}
-		if !ok {
+		if !holds[cmd.Binary](cmd.Args[len(cmd.Args)-1]) { // each names its chain last
 			continue
 		}
 		err := runIPTablesCommand(ctx, cmd.Binary, cmd.Args...)
