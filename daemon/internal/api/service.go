@@ -2152,14 +2152,13 @@ func (s *Service) PermitHosts(ctx context.Context, hosts []string) error {
 		return nil
 	}
 
-	permits := ipLiterals(hosts)
-	if len(permits) == 0 {
-		permits = ipLiterals(s.storedControlPlaneHosts())
+	asked := ipLiterals(hosts)
+	if len(asked) == 0 {
+		asked = ipLiterals(s.storedControlPlaneHosts())
 	}
-	// A shared CDN edge is never permitted to every app nor routed around the tunnel.
-	if kept := s.withoutStoredSharedEdges(permits); len(kept) != len(permits) {
-		s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch: refused to permit a shared CDN address as a control-plane endpoint")
-		permits = kept
+	permits := s.controlPlanePermits(asked)
+	if len(permits) != len(asked) {
+		s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("kill switch: of the control-plane endpoints %v only %v may be permitted; the rest are shared CDN addresses, resolvers or not public", asked, permits))
 	}
 	if len(permits) == 0 {
 		return errors.New("no control-plane IP to permit: none supplied and no provisioned profile carries one")
@@ -2228,6 +2227,16 @@ func (s *Service) storedControlPlaneHosts() []string {
 		out = append(out, profile.WireGuard.BypassHosts...)
 	}
 	return out
+}
+
+// controlPlanePermits is what of hosts may be opened for the app to reach the hub, also without a
+// session: the address literals a session would permit too, so no shared CDN edge, no resolver and
+// no LAN address.
+func (s *Service) controlPlanePermits(hosts []string) []string {
+	return slices.DeleteFunc(s.withoutStoredSharedEdges(ipLiterals(hosts)), func(ip string) bool {
+		addr, err := netip.ParseAddr(ip)
+		return err != nil || !platform.DaemonEgressAddr(addr) || s.IsStoredResolver(addr)
+	})
 }
 
 // IsStoredResolver reports whether a stored profile sends its lookups to addr. No lock may open
@@ -2333,7 +2342,7 @@ func (s *Service) EngageKillSwitch(ctx context.Context, profileID string, allowL
 	// IP literals only, so the lock lands instantly with no DNS resolution —
 	// which would otherwise delay the block (leaking until it lands) and can hang the request.
 	_ = profileID
-	hubPermits := s.withoutStoredSharedEdges(ipLiterals(s.storedControlPlaneHosts()))
+	hubPermits := s.controlPlanePermits(s.storedControlPlaneHosts())
 	ksCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	s.syncDaemonEgress(ksCtx, nil)
@@ -2550,7 +2559,7 @@ func (s *Service) disconnect(ctx context.Context, mode teardownMode) error {
 				s.logs.Add(state.LogError, state.SourceDaemon, cleanupFailures[len(cleanupFailures)-1])
 			}
 			s.syncDaemonEgress(teardownCtx, nil)
-			hubPermits := s.withoutStoredSharedEdges(ipLiterals(s.storedControlPlaneHosts()))
+			hubPermits := s.controlPlanePermits(s.storedControlPlaneHosts())
 			if err := s.killSwitch.Enable(teardownCtx, hubPermits, false, true); err != nil {
 				// Not the shape Lockdown promised: the departing server may
 				// still be permitted through.
@@ -4089,7 +4098,7 @@ func (s *Service) reconcilePersistedKillSwitch(ctx context.Context) platform.Kil
 
 	// No DNS here: port 53 may already be blocked, so the persisted IPs and
 	// the hub literal are all that can be permitted.
-	endpoints := s.withoutHubProxyPermits(mergeUniqueSorted(s.persistedEndpoints(persisted), s.withoutStoredSharedEdges(ipLiterals(s.storedControlPlaneHosts()))))
+	endpoints := s.withoutHubProxyPermits(mergeUniqueSorted(s.persistedEndpoints(persisted), s.controlPlanePermits(s.storedControlPlaneHosts())))
 	// The recorded session reconnects through its own node; a boot lock that could not vouch
 	// for an older version's endpoints armed without it, and the rebuild keeps a live lock as is.
 	if record, err := loadSessionRecord(); err == nil && record.ProfileID != "" {
