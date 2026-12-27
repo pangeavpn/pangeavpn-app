@@ -51,9 +51,10 @@ func buildPFRules(r ksRules) (string, error) {
 		rules = append(rules, fmt.Sprintf("pass out quick inet proto { tcp udp } to %s", ip))
 	}
 
-	// DHCP: requests go to broadcast only; the reply comes back from the server.
+	// DHCP: requests go to broadcast only; the reply comes back from the server. That one without
+	// state, which would open the way back to whoever sent it.
 	rules = append(rules, "pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67")
-	rules = append(rules, "pass in quick inet proto udp from any port 67 to any port 68")
+	rules = append(rules, "pass in quick inet proto udp from any port 67 to any port 68 no state")
 
 	// The tunnel pass precedes every LAN rule so a tunnel-side resolver is not
 	// caught by the LAN resolver blocks below.
