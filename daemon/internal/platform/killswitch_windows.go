@@ -377,6 +377,9 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 	// that keep guests usable are best-effort on top of them.
 	ks.reconcileForward()
 	ks.installBootTimeLock()
+	if err := engine.addQuietFilters(); err != nil { // the lock holds without them
+		KillSwitchWarn("kill switch: closed ports still answer: %v", err)
+	}
 	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
 	ks.followTailscale()
 	return nil

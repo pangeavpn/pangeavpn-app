@@ -466,6 +466,10 @@ func (e *wfpEngine) addFilter(layer windows.GUID, filterName string, weight uint
 // addFilterKeyed adds a filter under a caller-chosen key so a later process
 // can find/delete it by that key. Re-adding an existing key returns (0, nil).
 func (e *wfpEngine) addFilterKeyed(layer, filterKey windows.GUID, filterName string, weight uint8, action wtFwpActionType, flags wtFwpmFilterFlags, conditions []wtFwpmFilterCondition0) (uint64, error) {
+	return e.addFilterAction(layer, filterKey, filterName, weight, wtFwpmAction0{_type: action}, flags, conditions)
+}
+
+func (e *wfpEngine) addFilterAction(layer, filterKey windows.GUID, filterName string, weight uint8, action wtFwpmAction0, flags wtFwpmFilterFlags, conditions []wtFwpmFilterCondition0) (uint64, error) {
 	namePtr, err := windows.UTF16PtrFromString(filterName)
 	if err != nil {
 		return 0, fmt.Errorf("filter name %q: %w", filterName, err)
@@ -486,9 +490,7 @@ func (e *wfpEngine) addFilterKeyed(layer, filterKey windows.GUID, filterName str
 			_type: cFWP_UINT8,
 			value: uintptr(weight),
 		},
-		action: wtFwpmAction0{
-			_type: action,
-		},
+		action:              action,
 		numFilterConditions: uint32(len(conditions)),
 	}
 
@@ -953,6 +955,44 @@ func (e *wfpEngine) addBlockAllForwardV4() (uint64, error) {
 
 func (e *wfpEngine) addBlockAllForwardV6() (uint64, error) {
 	return e.addFilterKeyed(cFWPM_LAYER_IPFORWARD_V6, pangeaBlockForwardV6FilterKey, "PangeaVPN Block Forwarded IPv6", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, nil)
+}
+
+// addQuietFilters keep Windows itself from answering: a closed port sends back a reset or "port
+// unreachable" from the real address, and so does a connection that ended before the lock, if its
+// server goes on. The ALE layers see neither. Windows Firewall drops them too, unless it is off.
+// Loopback keeps its answers, or a local program would wait where it should be refused.
+func (e *wfpEngine) addQuietFilters() error {
+	notLoopback := wtFwpmFilterCondition0{
+		fieldKey:       cFWPM_CONDITION_FLAGS,
+		matchType:      cFWP_MATCH_FLAGS_NONE_SET,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT32, value: uintptr(cFWP_CONDITION_FLAG_IS_LOOPBACK)},
+	}
+	unreachable := func(kind, code uint16) []wtFwpmFilterCondition0 {
+		return []wtFwpmFilterCondition0{
+			notLoopback,
+			{fieldKey: cFWPM_CONDITION_ICMP_TYPE, matchType: cFWP_MATCH_EQUAL, conditionValue: wtFwpConditionValue0{_type: cFWP_UINT16, value: uintptr(kind)}},
+			{fieldKey: cFWPM_CONDITION_ICMP_CODE, matchType: cFWP_MATCH_EQUAL, conditionValue: wtFwpConditionValue0{_type: cFWP_UINT16, value: uintptr(code)}},
+		}
+	}
+	silent := func(callout windows.GUID) wtFwpmAction0 {
+		return wtFwpmAction0{_type: cFWP_ACTION_CALLOUT_TERMINATING, filterType: callout}
+	}
+	for _, f := range []struct {
+		layer      windows.GUID
+		name       string
+		action     wtFwpmAction0
+		conditions []wtFwpmFilterCondition0
+	}{
+		{cFWPM_LAYER_INBOUND_TRANSPORT_V4_DISCARD, "PangeaVPN No Answer From Closed Ports", silent(cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP), []wtFwpmFilterCondition0{notLoopback}},
+		{cFWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD, "PangeaVPN No Answer From Closed Ports IPv6", silent(cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP), []wtFwpmFilterCondition0{notLoopback}},
+		{cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V4, "PangeaVPN No Port Unreachable", wtFwpmAction0{_type: cFWP_ACTION_BLOCK}, unreachable(3, 3)},
+		{cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V6, "PangeaVPN No Port Unreachable IPv6", wtFwpmAction0{_type: cFWP_ACTION_BLOCK}, unreachable(1, 4)},
+	} {
+		if _, err := e.addFilterAction(f.layer, windows.GUID{}, f.name, weightBlockAll, f.action, cFWPM_FILTER_FLAG_NONE, f.conditions); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // forwardToInterfaceConditions matches a forwarded packet about to leave via

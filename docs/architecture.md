@@ -559,6 +559,13 @@ the server sends, from the real address, for a minute or two.
 The anchor's two block rules are `quick`: macOS adds rules after ours for
 Internet Sharing and virtual machines, and the last match would win.
 
+**Closed ports stay silent on Windows.** Windows answers a packet for a closed
+port, or for a connection that ended before the lock, with a reset or "port
+unreachable" from the real address. The layers that hold connections back don't
+see those answers, so the lock drops them at the layers that do, everywhere but
+on loopback. Windows Firewall does the same, unless it is off. If Windows
+refuses these filters, the lock goes on without them.
+
 **Allow LAN** opens the local ranges but not the resolvers on them. DNS and
 DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every
 platform, because a router that forwards lookups upstream is a DNS leak. On
