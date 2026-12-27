@@ -238,6 +238,7 @@ func startDaemonRuntime() (*daemonRuntime, error) {
 	platform.KillSwitchInfof = func(format string, args ...any) {
 		logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf(format, args...))
 	}
+	prepareLock(killSwitch, logs)
 	service := api.NewService(machine, logs, configStore, cloakManager, naiveManager, realityManager, hysteria2Manager, shadowsocksManager, anytlsManager, snowflakeManager, wgManager, killSwitch)
 
 	service.SetShadowsocksProxy(shadowsocks.NewProxyManager(logs))
@@ -390,6 +391,20 @@ func (r *daemonRuntime) Stop(ctx context.Context) error {
 		}
 	}
 	return errors.Join(stopErrors...)
+}
+
+// prepareLock runs at every start, long before anyone connects: what it does only helps against
+// connections that are opened after it.
+func prepareLock(killSwitch platform.KillSwitch, logs *state.LogStore) {
+	preparer, ok := killSwitch.(platform.Preparer)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := preparer.Prepare(ctx); err != nil {
+		logs.Add(state.LogWarn, state.SourceDaemon, err.Error())
+	}
 }
 
 // armBootLockCommand is what the Linux boot unit runs before the network comes

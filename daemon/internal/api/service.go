@@ -3020,7 +3020,7 @@ func (s *Service) reassertKillSwitch(ctx context.Context) {
 		return
 	}
 	if restored {
-		s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch: its rules had been removed; restored them")
+		s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch: its rules had been removed or overruled; restored them")
 	}
 }
 

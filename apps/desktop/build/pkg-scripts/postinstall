@@ -269,7 +269,8 @@ fi
 PLIST
 
 # ── Hold a persisted lock from boot ─────────────────────────────────────────
-# pf loads at boot but stays disabled, so a persisted lock needs re-arming here.
+# pf loads at boot but stays disabled, so a persisted lock needs re-arming here. It goes on
+# whatever the reload says: Apple's own job has loaded the same rules before.
 /bin/rm -f "${PF_PLIST}"
 /bin/cat > "${PF_PLIST}" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -282,7 +283,7 @@ PLIST
     <array>
       <string>/bin/sh</string>
       <string>-c</string>
-      <string>test -s ${PF_ANCHOR_FILE} &amp;&amp; /sbin/pfctl -f /etc/pf.conf &amp;&amp; /sbin/pfctl -E</string>
+      <string>test -s ${PF_ANCHOR_FILE} || exit 0; /sbin/pfctl -f /etc/pf.conf; /sbin/pfctl -E</string>
     </array>
     <key>RunAtLoad</key>
     <true/>

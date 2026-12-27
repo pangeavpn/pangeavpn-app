@@ -5,7 +5,13 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
+)
+
+const (
+	pfBlockOut = "block out quick all"
+	pfBlockIn  = "block in quick all"
 )
 
 var tunnelNamePattern = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
@@ -48,7 +54,9 @@ func buildPFRules(r ksRules) (string, error) {
 	// The tunnel pass precedes every LAN rule so a tunnel-side resolver is not
 	// caught by the LAN resolver blocks below.
 	if tunnelInterface != "" {
-		rules = append(rules, fmt.Sprintf("pass out quick on %s all", tunnelInterface))
+		// Bound to the tunnel: any other state would also pass the flow's next packet on the
+		// physical interface, should the routes into the tunnel go before the app does.
+		rules = append(rules, fmt.Sprintf("pass out quick on %s all keep state (if-bound)", tunnelInterface))
 	}
 
 	if r.AllowLAN {
@@ -56,10 +64,47 @@ func buildPFRules(r ksRules) (string, error) {
 	}
 	rules = append(rules, fmt.Sprintf("anchor %q", pfSplitAnchor))
 
-	rules = append(rules, "block out all")
-	rules = append(rules, "block in all")
+	// quick, or the last matching rule would win: macOS adds anchors of its own after ours, and the
+	// one for Internet Sharing and virtual machines passes everything on the network card.
+	rules = append(rules, pfBlockOut, pfBlockIn)
 
 	return strings.Join(rules, "\n") + "\n", nil
+}
+
+// pfAnchorBlocks reads pfctl's listing of our anchor: is the rule there that stops what nothing
+// before it let through?
+func pfAnchorBlocks(anchorRules string) bool {
+	return slices.ContainsFunc(strings.Split(anchorRules, "\n"), func(line string) bool {
+		f := strings.Fields(line)
+		return len(f) > 1 && f[0] == "block" && strings.HasSuffix(strings.Join(f, " "), " out quick all")
+	})
+}
+
+// pfCallsAnchor reads pfctl's listing of the main ruleset. pf keeps an anchor's rules when the
+// ruleset that called it is flushed or replaced, and evaluates none of them.
+func pfCallsAnchor(mainRules, anchor string) bool {
+	want := fmt.Sprintf("anchor %q all", anchor)
+	return slices.ContainsFunc(strings.Split(mainRules, "\n"), func(line string) bool {
+		return strings.TrimSpace(line) == want
+	})
+}
+
+// pfConfWithAnchor returns conf with our two lines at its end, and whether that changed it: one of
+// them alone loads a lock that pf never evaluates, or evaluates one that is never loaded.
+func pfConfWithAnchor(conf, anchorLine, loadLine string) (string, bool) {
+	var kept []string
+	have := map[string]bool{}
+	for line := range strings.SplitSeq(strings.TrimSuffix(conf, "\n"), "\n") {
+		if t := strings.TrimSpace(line); t == anchorLine || t == loadLine {
+			have[t] = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if have[anchorLine] && have[loadLine] {
+		return conf, false
+	}
+	return strings.Join(append(kept, anchorLine, loadLine), "\n") + "\n", true
 }
 
 // pfAllowLANRules opens the LAN both ways for captive portals and local devices,
@@ -93,6 +138,9 @@ func pfKillArgs(locals []netip.Addr, cidrs []string) [][]string {
 	var out [][]string
 	for _, cidr := range cidrs {
 		for _, local := range locals {
+			if !local.Is4() {
+				continue // the ranges are all IPv4
+			}
 			host := netip.PrefixFrom(local, local.BitLen()).String()
 			out = append(out, []string{"-k", host, "-k", cidr}, []string{"-k", cidr, "-k", host})
 		}
@@ -100,8 +148,33 @@ func pfKillArgs(locals []netip.Addr, cidrs []string) [][]string {
 	return out
 }
 
-// pfKillLocalAddrs lists the host's IPv4 addresses off the tunnel: flows from the
-// tunnel address stay in the tunnel, which the lock still passes.
+// pfKillLANArgs ends every flow with the ranges Allow LAN had opened, whichever side opened it. Only
+// what came in needs our own addresses: `-k <range> -k 0.0.0.0/0` would end all that leaves from a
+// private address, our transport's connection with it.
+func pfKillLANArgs(locals []netip.Addr) [][]string {
+	var out [][]string
+	for _, lan := range []struct {
+		any  string
+		v4   bool
+		list []string
+	}{{"0.0.0.0/0", true, LANAllowPrefixes}, {"::/0", false, LANAllowPrefixesV6}} {
+		for _, cidr := range lan.list {
+			out = append(out, []string{"-k", lan.any, "-k", cidr})
+			if !pfUnicastSource(cidr) {
+				continue
+			}
+			for _, local := range locals {
+				if local.Is4() == lan.v4 {
+					out = append(out, []string{"-k", cidr, "-k", netip.PrefixFrom(local, local.BitLen()).String()})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// pfKillLocalAddrs lists the host's addresses off the tunnel: flows from the tunnel address stay in
+// the tunnel, which the lock still passes.
 func pfKillLocalAddrs(tunnel string) ([]netip.Addr, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -121,8 +194,8 @@ func pfKillLocalAddrs(tunnel string) ([]netip.Addr, error) {
 			if !ok {
 				continue
 			}
-			if a, ok := netip.AddrFromSlice(n.IP.To4()); ok && !a.IsLoopback() {
-				out = append(out, a)
+			if a, ok := netip.AddrFromSlice(n.IP); ok && !a.IsLoopback() {
+				out = append(out, a.Unmap())
 			}
 		}
 	}

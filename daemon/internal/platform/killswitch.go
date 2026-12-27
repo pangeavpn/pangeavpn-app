@@ -54,6 +54,11 @@ type Reasserter interface {
 	Reassert(ctx context.Context) (restored bool, err error)
 }
 
+// Preparer does ahead of the first lock what the lock needs of the system. It blocks nothing.
+type Preparer interface {
+	Prepare(ctx context.Context) error
+}
+
 // TunnelRef scopes a permit to an adapter: Name is what pf/nftables match on;
 // WindowsLUID avoids a by-name lookup racing a rebuild that reuses the name.
 type TunnelRef struct {

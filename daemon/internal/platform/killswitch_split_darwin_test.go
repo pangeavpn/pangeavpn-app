@@ -28,6 +28,10 @@ type darwinSplitHarness struct {
 	removals    int
 	gid         int
 	gidErr      error
+
+	stateFlushes int
+	lanKills     []string
+	hooks        int
 }
 
 func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
@@ -38,11 +42,11 @@ func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
 
 	prevApply, prevEnable, prevIsEnabled, prevVerify := pfApply, pfEnable, pfIsEnabled, pfVerifyLive
 	prevFlush, prevKill, prevDisable, prevRemove, prevGID := pfFlushStates, pfKillStates, pfDisable, pfRemoveAnchor, splitEgressGID
-	prevFlushSplit := pfFlushSplit
+	prevFlushSplit, prevKillLAN, prevHook := pfFlushSplit, pfKillLAN, pfHook
 	t.Cleanup(func() {
 		pfApply, pfEnable, pfIsEnabled, pfVerifyLive = prevApply, prevEnable, prevIsEnabled, prevVerify
 		pfFlushStates, pfKillStates, pfDisable, pfRemoveAnchor, splitEgressGID = prevFlush, prevKill, prevDisable, prevRemove, prevGID
-		pfFlushSplit = prevFlushSplit
+		pfFlushSplit, pfKillLAN, pfHook = prevFlushSplit, prevKillLAN, prevHook
 	})
 	pfApply = func(_ context.Context, r ksRules, gid int) error {
 		r.EndpointIPs = slices.Clone(r.EndpointIPs)
@@ -58,6 +62,10 @@ func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
 		}
 		return nil
 	}
+	pfHook = func(context.Context) error {
+		h.hooks++
+		return nil
+	}
 	pfFlushSplit = func(context.Context) error {
 		h.flushes++
 		return nil
@@ -65,7 +73,8 @@ func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
 	pfEnable = func(context.Context) (string, error) { return "4242", nil }
 	pfIsEnabled = func(context.Context) bool { return true }
 	pfVerifyLive = func(context.Context) error { return nil }
-	pfFlushStates = func(context.Context) {}
+	pfFlushStates = func(context.Context) { h.stateFlushes++ }
+	pfKillLAN = func(_ context.Context, tunnel string) { h.lanKills = append(h.lanKills, tunnel) }
 	pfKillStates = func(_ context.Context, cidrs []string, tunnel string) {
 		h.killed = append(h.killed, cidrs...)
 		h.killTunnels = append(h.killTunnels, tunnel)
@@ -381,5 +390,160 @@ func TestDarwinSplitPermits_ClearForgetsAndNothingIsPersisted(t *testing.T) {
 	fresh := &darwinKillSwitch{}
 	if !fresh.split.empty() {
 		t.Fatal("a fresh switch starts with split permits")
+	}
+}
+
+// pf goes by its states before its rules: whatever was opened while the lock was gone must not
+// outlive its return.
+func TestDarwinReassertEndsWhatWasOpenedWithoutTheLock(t *testing.T) {
+	h := newDarwinSplitHarness(t)
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.stateFlushes, h.renders = 0, nil
+	if restored, err := h.ks.Reassert(ctx); restored || err != nil || h.stateFlushes != 0 {
+		t.Fatalf("a live lock: restored %v (%v), states ended %d times", restored, err, h.stateFlushes)
+	}
+	pfVerifyLive = func(context.Context) error {
+		if len(h.renders) == 0 {
+			return errors.New("pf's main rules no longer call the anchor")
+		}
+		return nil
+	}
+	if restored, err := h.ks.Reassert(ctx); !restored || err != nil {
+		t.Fatalf("restored %v (%v)", restored, err)
+	}
+	if len(h.renders) != 1 || h.stateFlushes != 1 {
+		t.Fatalf("%d renders, states ended %d times, want one of each", len(h.renders), h.stateFlushes)
+	}
+}
+
+func TestDarwinTurningAllowLANOffEndsLANFlows(t *testing.T) {
+	h := newDarwinSplitHarness(t)
+	ctx := t.Context()
+	arm := func(allowLAN bool) {
+		t.Helper()
+		if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, allowLAN, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	arm(true)
+	if err := h.ks.Update(ctx, TunnelRef{Name: "utun7"}); err != nil {
+		t.Fatal(err)
+	}
+	h.stateFlushes = 0
+	arm(true)
+	if len(h.lanKills) != 0 {
+		t.Fatalf("Allow LAN still on, yet its flows were ended")
+	}
+	arm(false)
+	arm(false)
+	arm(true)
+	if !slices.Equal(h.lanKills, []string{"utun7"}) || h.stateFlushes != 0 {
+		t.Fatalf("LAN flows ended for %q and all flows %d times, want the LAN's once, sparing utun7", h.lanKills, h.stateFlushes)
+	}
+}
+
+// Another tool's pfctl -d voids our reference to pf. A Clear that fails over it leaves the state
+// file, and the next start arms the lock again.
+func TestDarwinClearSurvivesAVoidPFReference(t *testing.T) {
+	h := newDarwinSplitHarness(t)
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	pfDisable = func(context.Context, string) error { return errors.New("pfctl: pf: token invalid") }
+	if err := h.ks.Clear(ctx); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	if st, err := loadKillSwitchState(); err != nil || st.Active {
+		t.Fatalf("the state file still says %+v (%v)", st, err)
+	}
+	if token, err := loadPFToken(); token != "" || err != nil {
+		t.Fatalf("token %q left (%v)", token, err)
+	}
+}
+
+// A daemon that crashed leaves its rules in pf. Failing to take them over must not remove them:
+// there is no other lock.
+func TestDarwinEnableLeavesALockItFoundStanding(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		h := newDarwinSplitHarness(t)
+		pfVerifyLive = func(context.Context) error {
+			if !held {
+				return errors.New("block rule not found")
+			}
+			return nil
+		}
+		h.failNext = 1
+		if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err == nil {
+			t.Fatal("Enable succeeded with rules that do not load")
+		}
+		if want := map[bool]int{true: 0, false: 1}[held]; h.removals != want {
+			t.Errorf("a lock there before: %v; its anchor was emptied %d times, want %d", held, h.removals, want)
+		}
+		if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err != nil || h.stateFlushes != 1 {
+			t.Errorf("a lock there before: %v; taken over with %v, states ended %d times, want once", held, err, h.stateFlushes)
+		}
+	}
+}
+
+func TestDarwinReassertTakesOverASavedLock(t *testing.T) {
+	h := newDarwinSplitHarness(t)
+	ctx := t.Context()
+	if restored, err := h.ks.Reassert(ctx); restored || err != nil || len(h.renders) != 0 {
+		t.Fatalf("nothing saved: restored %v (%v)", restored, err)
+	}
+	if err := saveKillSwitchState(KillSwitchState{Active: true, Locked: true, AllowLAN: true, Version: KillSwitchStateVersion, EndpointIPs: []string{"203.0.113.5"}, TunnelInterface: "utun7"}); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := h.ks.Reassert(ctx); err != nil || !restored {
+		t.Fatalf("restored %v (%v)", restored, err)
+	}
+	if got := h.last().rules; !slices.Equal(got.EndpointIPs, []string{"203.0.113.5"}) || !got.AllowLAN || got.Tunnel != "" {
+		t.Fatalf("rendered %+v; a tunnel from before this process is gone", got)
+	}
+	if st, err := loadKillSwitchState(); err != nil || !st.Locked {
+		t.Fatalf("saved %+v (%v)", st, err)
+	}
+	if err := h.ks.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	renders := len(h.renders)
+	if restored, err := h.ks.Reassert(ctx); restored || err != nil || len(h.renders) != renders {
+		t.Fatalf("a cleared lock came back: restored %v (%v)", restored, err)
+	}
+}
+
+// Disconnect first takes the lock off and then the permits. If the first fails half way, the second
+// must not load the lock again.
+func TestDarwinSplitPermitsDoNotUndoAClear(t *testing.T) {
+	h := newDarwinSplitHarness(t)
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	pfRemoveAnchor = func(context.Context) error { return errors.New("pfctl: resource busy") }
+	if err := h.ks.Clear(ctx); err == nil {
+		t.Fatal("Clear hid the failure")
+	}
+	renders := len(h.renders)
+	if err := h.ks.SetSplitCIDRs(ctx, []string{"198.51.100.0/24"}); err != nil || len(h.renders) != renders {
+		t.Fatalf("a permit loaded the lock again (%v)", err)
+	}
+}
+
+func TestDarwinPrepareLeavesAnArmedLockAlone(t *testing.T) {
+	h := newDarwinSplitHarness(t)
+	ctx := t.Context()
+	if err := h.ks.Prepare(ctx); err != nil || h.hooks != 1 || len(h.renders) != 0 {
+		t.Fatalf("hooked %d times, rendered %d (%v); want the hook alone", h.hooks, len(h.renders), err)
+	}
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ks.Prepare(ctx); err != nil || h.hooks != 1 {
+		t.Fatalf("hooked %d times (%v)", h.hooks, err)
 	}
 }

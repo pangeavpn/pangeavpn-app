@@ -37,7 +37,7 @@ jobs:
           go test -c -o "$RUNNER_TEMP/nicpin.test" ./internal/nicpin/
           go test -c -o "$RUNNER_TEMP/platform.test" ./internal/platform/
           sudo PANGEA_LIVE_PIN=1 "$RUNNER_TEMP/nicpin.test" -test.run Live -test.v
-          sudo PANGEA_LIVE_LOCK=1 "$RUNNER_TEMP/platform.test" -test.run LivePFDaemonEgress -test.v
+          sudo PANGEA_LIVE_LOCK=1 "$RUNNER_TEMP/platform.test" -test.run LivePF -test.v
 
       - name: Live tests (Windows, as admin)
         if: runner.os == 'Windows'
