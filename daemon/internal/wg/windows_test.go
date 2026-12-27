@@ -241,3 +241,22 @@ func TestMatchDeviceMTU_RebuildsWhenTheResizeRacesAClose(t *testing.T) {
 		t.Fatalf("claimed a resize that never happened: %+v", m.logs.Since(0))
 	}
 }
+
+// Start tears an adapter down like this when it cannot switch in place, and nobody else hears of it.
+func TestStopWindows_SaysSoBeforeTheAdapterGoes(t *testing.T) {
+	session := newLiveSession(t, newChannelTun(), 1420)
+	session.windowsLUID = 0 // nothing real to clean up
+	m := newSwitchManager(session)
+	calls := 0
+	m.SetBeforeClose(func() { calls++ })
+
+	profile := state.WireGuardProfile{TunnelName: testSwitchTunnelKey}
+	for range 2 { // the second time there is no adapter left
+		if err := m.stopWindows(context.Background(), profile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("told %d times, want once", calls)
+	}
+}

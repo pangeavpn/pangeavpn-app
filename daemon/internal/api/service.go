@@ -389,6 +389,12 @@ type wgTCPClamper interface {
 	SetClampMTU(mtu int)
 }
 
+// wgCloseNotifier says when the adapter of a running tunnel is about to go. Asserted for the
+// same reason.
+type wgCloseNotifier interface {
+	SetBeforeClose(fn func())
+}
+
 // wgTunnelReadiness reports whether the tunnel's adapter is usable — address out of
 // DAD and AllowedIPs routes published. Optional: a manager without it is probed straight away.
 type wgTunnelReadiness interface {
@@ -454,7 +460,7 @@ func NewService(
 	cdnws.SetPinner(pinCDNEdge)
 	tectonicManager := tectonic.NewManager(logs, currentNetworkKey)
 	tectonicManager.SetEdgePinner(pinTectonicEdge)
-	return &Service{
+	s := &Service{
 		machine:        machine,
 		logs:           logs,
 		config:         config,
@@ -485,6 +491,15 @@ func NewService(
 		healthKick:     make(chan struct{}, 1),
 		splitTunnel:    newSplitTunnelState(),
 	}
+	// Start replaces an adapter it cannot switch in place, without coming through stopTunnel.
+	if closer, ok := wgManager.(wgCloseNotifier); ok {
+		closer.SetBeforeClose(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			s.dropTunnelPermit(ctx)
+		})
+	}
+	return s
 }
 
 // SetTransportMemory wires in the per-network last-good-transport cache. Called once

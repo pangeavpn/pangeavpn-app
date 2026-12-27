@@ -333,7 +333,7 @@ func (m *wireGuardGoManager) stopWindows(_ context.Context, profile state.WireGu
 		}
 	}
 
-	closeDevice(session.device)
+	m.closeSession(session)
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard stopped for %s (%s)", profile.TunnelName, session.interfaceName))
 	return nil
 }

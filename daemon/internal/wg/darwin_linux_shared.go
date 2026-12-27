@@ -39,6 +39,8 @@ type wireGuardGoManager struct {
 	splitHook atomic.Pointer[splitHookRef]
 	// clampMTU is what TCP inside every tunnel is clamped to fit; see SetClampMTU.
 	clampMTU atomic.Int32
+	// beforeClose runs right before a running tunnel's adapter goes; see SetBeforeClose.
+	beforeClose atomic.Pointer[func()]
 }
 
 // Seams for tests; production always points at the real repairs and the OS socket bind.
@@ -271,6 +273,20 @@ func closeDevice(dev *device.Device) {
 	if dev != nil {
 		dev.Close()
 	}
+}
+
+// SetBeforeClose has fn called right before the adapter of a running tunnel goes. Start replaces one
+// by itself, and what the kill switch permits must not outlive it. fn must not call the manager.
+func (m *wireGuardGoManager) SetBeforeClose(fn func()) {
+	m.beforeClose.Store(&fn)
+}
+
+// closeSession shuts the device of a tunnel that was up.
+func (m *wireGuardGoManager) closeSession(session *tunnelSession) {
+	if fn := m.beforeClose.Load(); fn != nil && *fn != nil {
+		(*fn)()
+	}
+	closeDevice(session.device)
 }
 
 // Session management.

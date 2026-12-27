@@ -522,3 +522,24 @@ func TestLockIsLookedAfterWhileTheHealthLoopIsBusy(t *testing.T) {
 		t.Fatalf("looked %d times during a rebuild, want once", ks.looks)
 	}
 }
+
+type closeNotifyingWG struct {
+	*fakeWGManager
+	beforeClose func()
+}
+
+func (f *closeNotifyingWG) SetBeforeClose(fn func()) { f.beforeClose = fn }
+
+// Start replaces an adapter it cannot switch in place. Its permit must go with it there too.
+func TestReplacedAdapterTakesItsPermitAlong(t *testing.T) {
+	wgMgr := &closeNotifyingWG{fakeWGManager: &fakeWGManager{}}
+	ks := &fakeKillSwitch{}
+	NewService(state.NewMachine(), state.NewLogStore(16), nil, nil, nil, nil, nil, nil, nil, nil, wgMgr, ks)
+	if wgMgr.beforeClose == nil {
+		t.Fatal("the service does not ask to be told")
+	}
+	wgMgr.beforeClose()
+	if ks.dropTunnelCount != 1 || ks.clearCount != 0 {
+		t.Fatalf("permit dropped %d times, lock cleared %d times; want 1 and 0", ks.dropTunnelCount, ks.clearCount)
+	}
+}

@@ -5,6 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"golang.zx2c4.com/wireguard/conn/bindtest"
+	"golang.zx2c4.com/wireguard/device"
+	"golang.zx2c4.com/wireguard/tun/tuntest"
+
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
@@ -65,5 +69,31 @@ func TestEnsureEndpointRoutes_DoesNotHoldManagerLockDuringRepair(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("manager lock held across the route repair; /status would stall")
+	}
+}
+
+// The lock's permit is for the adapter: it has to go first, or it lets out whatever gets its number next.
+func TestCloseSession_SaysSoWhileTheAdapterIsStillThere(t *testing.T) {
+	dev := device.NewDevice(tuntest.NewChannelTUN().TUN(), bindtest.NewChannelBinds()[0], device.NewLogger(device.LogLevelSilent, ""))
+	t.Cleanup(dev.Close)
+	m := &wireGuardGoManager{logs: state.NewLogStore(16), sessions: map[string]*tunnelSession{}}
+	calls := 0
+	m.SetBeforeClose(func() {
+		calls++
+		select {
+		case <-dev.Wait():
+			t.Error("told only after the device had closed")
+		default:
+		}
+	})
+
+	m.closeSession(&tunnelSession{interfaceName: "utun7", device: dev})
+	if calls != 1 {
+		t.Errorf("told %d times, want once", calls)
+	}
+	select {
+	case <-dev.Wait():
+	default:
+		t.Error("the device is still open")
 	}
 }
