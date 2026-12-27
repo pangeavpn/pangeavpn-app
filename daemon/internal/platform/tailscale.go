@@ -2,6 +2,7 @@ package platform
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -25,6 +26,11 @@ var tailscaleDestinations = []netip.Prefix{
 // tailscaleDestinationV6 is the range every tailnet's IPv6 addresses come from. Names resolve
 // to both families, so with it blocked each connection would first wait out IPv6.
 var tailscaleDestinationV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+// TailscaleMayCarry reports whether the lock lets an IPv4 address into Tailscale's interface.
+func TailscaleMayCarry(dst netip.Addr) bool {
+	return slices.ContainsFunc(tailscaleDestinations, func(p netip.Prefix) bool { return p.Contains(dst) })
+}
 
 func tailscaleDestinationList(sep string) string {
 	out := make([]string, 0, len(tailscaleDestinations))

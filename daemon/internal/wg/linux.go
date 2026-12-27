@@ -21,6 +21,7 @@ type linuxSessionExtra struct {
 	interfaceName          string
 	dnsSymlinkBackup       linuxResolvSymlinkBackup
 	endpointRouteOwnership map[string]routeOwnership
+	resolvers              []string // with an ip rule each
 }
 
 var (
@@ -155,6 +156,10 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		return fmt.Errorf("add policy routing: %w", err)
 	}
 
+	if err := holdLinuxResolverRules(parsed.dnsServers); err != nil {
+		m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("a Tailscale subnet route could take name lookups: %v", err))
+	}
+
 	persist := func(dns *linuxDNSOverride, backup linuxResolvSymlinkBackup) {
 		persisted := newLinuxPersistedSession(interfaceName, allowedIPs, endpointRoutes, routeOwnership, dns, backup)
 		if perr := persistLinuxSessionState(tunnelKey, persisted); perr != nil {
@@ -170,6 +175,7 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		override, backup, dnsErr := applyLinuxDNSServers(interfaceName, parsed.dnsServers, persist)
 		if dnsErr != nil {
 			clearLinuxSessionState(tunnelKey)
+			releaseLinuxResolverRules(parsed.dnsServers)
 			removeLinuxPolicyRouting(interfaceName, allowedIPs, endpointRoutes)
 			removeLinuxEndpointRoutes(endpointRoutes, routeOwnership)
 			closeDevice(dev)
@@ -193,6 +199,7 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		interfaceName:          interfaceName,
 		dnsSymlinkBackup:       symlinkBackup,
 		endpointRouteOwnership: routeOwnership,
+		resolvers:              parsed.dnsServers,
 	})
 
 	persist(linuxDNS, symlinkBackup)
@@ -232,6 +239,10 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 		} else {
 			m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("restored DNS settings (%s)", session.linuxDNSOverride.mode))
 		}
+	}
+
+	if extra != nil {
+		releaseLinuxResolverRules(extra.resolvers)
 	}
 
 	// Remove policy routing (ip rules + custom table routes), scoped so a

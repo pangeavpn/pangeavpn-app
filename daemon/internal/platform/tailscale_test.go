@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,20 @@ func TestTailscaleDestinationsArePrivate(t *testing.T) {
 		if !dst.Addr().IsPrivate() && dst != cgnatPrefix {
 			t.Errorf("%s is public", dst)
 		}
+	}
+}
+
+func TestTailscaleMayCarry(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"100.100.100.100": true, "10.64.0.1": true, "172.31.0.1": true, "192.168.1.1": true,
+		"1.1.1.1": false, "172.32.0.1": false, "127.0.0.53": false, "169.254.1.1": false,
+	} {
+		if got := TailscaleMayCarry(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s: %t, want %t", addr, got, want)
+		}
+	}
+	if TailscaleMayCarry(netip.Addr{}) {
+		t.Error("no address at all")
 	}
 }
 

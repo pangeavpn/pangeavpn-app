@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,6 +39,9 @@ const (
 	tailscaleRulePriority        = 1290
 	tailscaleFwmark       uint32 = 0x80000
 	tailscaleFwmask       uint32 = 0xff0000
+	// A subnet route of the tailnet may cover the address of one of the VPN's resolvers, and
+	// Tailscale looks those up (5270) ahead of our table: names would go to that network.
+	resolverRulePriority = 1291
 )
 
 // Interface configuration via netlink.
@@ -172,6 +176,7 @@ func removeLinuxEndpointRoutes(routes []routeSpec, ownership map[string]routeOwn
 var (
 	linuxPolicyMu       sync.Mutex
 	linuxPolicyRefCount int
+	linuxResolverRefs   = map[netip.Addr]int{} // sessions per resolver with a rule of its own
 
 	linuxPolicyRouteMu   sync.Mutex
 	linuxPolicyRouteRefs = map[string]int{}
@@ -400,7 +405,11 @@ func installLinuxPolicyRules() (bool, error) {
 	} else if !errors.Is(err, os.ErrExist) {
 		return added, fmt.Errorf("add ipv6 blackhole route: %w", err)
 	}
-	for _, rule := range linuxPolicyRules() {
+	rules := linuxPolicyRules()
+	for server := range linuxResolverRefs {
+		rules = append(rules, linuxResolverRule(server))
+	}
+	for _, rule := range rules {
 		if err := netlink.RuleAdd(rule); err == nil {
 			added = true
 		} else if !errors.Is(err, os.ErrExist) {
@@ -421,11 +430,69 @@ func ensureLinuxPolicyRules() (bool, error) {
 	return installLinuxPolicyRules()
 }
 
-// removeLinuxPolicyRules removes the shared ip rules. Must only be called
-// once no session still relies on them.
+// removeLinuxPolicyRules removes the shared ip rules, and any resolver's that a killed daemon left.
+// Must only be called once no session still relies on them.
 func removeLinuxPolicyRules() {
 	for _, rule := range linuxPolicyRules() {
 		_ = netlink.RuleDel(rule)
+	}
+	left, err := netlink.RuleListFiltered(netlink.FAMILY_V4,
+		&netlink.Rule{Priority: resolverRulePriority, Table: policyRoutingTable},
+		netlink.RT_FILTER_PRIORITY|netlink.RT_FILTER_TABLE)
+	if err != nil {
+		return
+	}
+	for i := range left {
+		_ = netlink.RuleDel(&left[i])
+	}
+}
+
+// linuxResolverRule sends lookups to one of the VPN's resolvers into the tunnel.
+func linuxResolverRule(server netip.Addr) *netlink.Rule {
+	rule := netlink.NewRule()
+	rule.Family = unix.AF_INET
+	rule.Priority = resolverRulePriority
+	rule.Dst = &net.IPNet{IP: server.AsSlice(), Mask: net.CIDRMask(32, 32)}
+	rule.Table = policyRoutingTable
+	return rule
+}
+
+// ruledResolvers are the servers that need a rule. The lock keeps a public one out of Tailscale's
+// interface as it is, and the daemon may have to reach that beside a tunnel that is down.
+func ruledResolvers(servers []string) []netip.Addr {
+	var out []netip.Addr
+	for _, server := range servers {
+		if addr, err := netip.ParseAddr(server); err == nil && platform.TailscaleMayCarry(addr) {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// holdLinuxResolverRules adds the rules of a session's resolvers; ensureLinuxPolicyRules keeps them.
+func holdLinuxResolverRules(servers []string) error {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	var errs []error
+	for _, server := range ruledResolvers(servers) {
+		linuxResolverRefs[server]++
+		if err := netlink.RuleAdd(linuxResolverRule(server)); err != nil && !errors.Is(err, os.ErrExist) {
+			errs = append(errs, fmt.Errorf("add ip rule for resolver %s: %w", server, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// releaseLinuxResolverRules removes the rules no other session holds.
+func releaseLinuxResolverRules(servers []string) {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	for _, server := range ruledResolvers(servers) {
+		if linuxResolverRefs[server]--; linuxResolverRefs[server] > 0 {
+			continue
+		}
+		delete(linuxResolverRefs, server)
+		_ = netlink.RuleDel(linuxResolverRule(server))
 	}
 }
 
