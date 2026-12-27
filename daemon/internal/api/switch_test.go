@@ -203,6 +203,11 @@ func TestSwitch_ArmsKillSwitchForNewServer(t *testing.T) {
 	if !slices.Contains(endpoints, b.Hysteria2.RemoteHost) {
 		t.Fatalf("kill switch armed with %v, missing the new server's hysteria2 endpoint %s", endpoints, b.Hysteria2.RemoteHost)
 	}
+	for _, gone := range []string{a.Cloak.RemoteHost, a.Hysteria2.RemoteHost} {
+		if slices.Contains(endpoints, gone) {
+			t.Errorf("the old server %s is still permitted after the switch: %v", gone, endpoints)
+		}
+	}
 }
 
 // fakeInPlaceWGManager models a manager (Windows) whose live device can be
