@@ -108,13 +108,11 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	ips = withoutDaemonIPs(v4Permits(ips), ks.shared)
 
 	// A re-arm trusts its handle only while the persistent block is still
-	// installed; otherwise the lock is rebuilt from scratch below.
+	// installed; otherwise the lock is rebuilt from scratch.
 	if ks.active && ks.engine != nil {
 		if live, err := ks.engine.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey); err != nil || !live {
 			KillSwitchWarn("kill switch re-arm: persistent block missing (live=%v, err=%v); rebuilding the lock", live, err)
-			_ = ks.engine.close()
-			ks.engine = nil
-			ks.active = false
+			return ks.rebuild(ips, allowLAN, locked)
 		}
 	}
 
@@ -199,9 +197,29 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		return nil
 	}
 
+	prev, _ := loadKillSwitchState()
+	return ks.build(prev, ips, allowLAN, locked)
+}
+
+// rebuild gives up the handle and builds the lock from scratch. ks.mu held.
+func (ks *windowsKillSwitch) rebuild(ips []string, allowLAN, locked bool) error {
+	prev, _ := loadKillSwitchState()
+	if !prev.Active {
+		// The file is gone or unreadable, but the lock was on.
+		prev = KillSwitchState{Active: true, AllowLAN: ks.lastAllowLAN, EndpointIPs: ks.lastEndpointIPs, Version: KillSwitchStateVersion}
+	}
+	_ = ks.engine.close()
+	ks.engine, ks.active = nil, false
+	// Raise-only, as in the other re-arms.
+	return ks.build(prev, ips, allowLAN, locked || prev.Locked)
+}
+
+// build installs the whole lock. prev is the saved state from before: a lock that was on stays
+// recorded as on if this fails, or nothing would try to put it back. ks.mu held.
+func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN, locked bool) (err error) {
 	// Persist state for crash recovery. No PreviousPolicy — WFP doesn't
 	// modify the Windows Firewall outbound policy.
-	st, _ := loadKillSwitchState()
+	st := prev
 	st.Active = true
 	st.AllowLAN = allowLAN
 	st.EndpointIPs = ips
@@ -211,10 +229,14 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	if err := saveKillSwitchState(st); err != nil {
 		return fmt.Errorf("kill switch enable: save state: %w", err)
 	}
+	defer func() {
+		if err != nil {
+			ks.settleFailedBuild(prev)
+		}
+	}()
 
 	engine, err := openWFPEngine()
 	if err != nil {
-		_ = removeKillSwitchState()
 		return fmt.Errorf("kill switch enable: %w", err)
 	}
 	split, releaseSplit := ks.splitSpec(ks.split)
@@ -229,7 +251,6 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	}
 	if err != nil {
 		engine.close()
-		_ = removeKillSwitchState()
 		return fmt.Errorf("kill switch enable: %w", err)
 	}
 
@@ -255,6 +276,22 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	ks.reconcileForward()
 	ks.installBootTimeLock()
 	return nil
+}
+
+// settleFailedBuild makes the saved state fit what a failed build left. ks.mu held.
+func (ks *windowsKillSwitch) settleFailedBuild(prev KillSwitchState) {
+	var err error
+	switch {
+	case prev.Active:
+		err = saveKillSwitchState(prev)
+	case ks.persistentLockLive():
+		// Filters from a process whose state file is lost, or part of this build. The new state stands.
+	default:
+		err = removeKillSwitchState()
+	}
+	if err != nil {
+		KillSwitchWarn("kill switch enable: the saved state could not be put right after a failure: %v", err)
+	}
 }
 
 // lockFilterIds are the per-arm permits installWindowsLock added.

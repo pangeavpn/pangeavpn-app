@@ -875,6 +875,77 @@ func TestWindowsRefusedPieceLeavesNoPermitBehind(t *testing.T) {
 	h.assertSplitInstalled(false, 0, "10.20.0.0/16", "198.51.100.0/24")
 }
 
+// An arm that fails over a lock that is on, this process's or one from before it, leaves that lock
+// recorded: nothing would try to put it back otherwise.
+func TestWindowsFailedArmKeepsALockThatWasOn(t *testing.T) {
+	boom := errors.New("BFE is not running")
+	saved := KillSwitchState{Active: true, Locked: true, AllowLAN: true, Version: KillSwitchStateVersion, EndpointIPs: []string{"203.0.113.5"}}
+	check := func(t *testing.T) {
+		t.Helper()
+		st, err := loadKillSwitchState()
+		if err != nil || !st.Active || !st.Locked || !st.AllowLAN || !slices.Equal(st.EndpointIPs, saved.EndpointIPs) {
+			t.Fatalf("saved state = %+v, %v; want the lock from before", st, err)
+		}
+	}
+
+	t.Run("from before this process, engine down", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		if err := saveKillSwitchState(saved); err != nil {
+			t.Fatal(err)
+		}
+		openWFPEngine = func() (*wfpEngine, error) { return nil, boom }
+		if err := h.ks.Enable(t.Context(), []string{"203.0.113.9"}, false, false); !errors.Is(err, boom) {
+			t.Fatalf("Enable = %v, want the engine's error", err)
+		}
+		check(t)
+	})
+	t.Run("its own, filters gone and refused", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		if err := h.ks.arm(t.Context(), saved.EndpointIPs, true, true); err != nil {
+			t.Fatal(err)
+		}
+		h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV4FilterKey)
+		h.bfe.failAdd = func(name string) bool { return name == "PangeaVPN Block All Outbound" }
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+			t.Fatal("arm reported success with the block refused")
+		}
+		check(t)
+
+		h.bfe.failAdd = nil
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if h.bfe.byKey(pangeaBlockAllOutboundV4FilterKey) == nil {
+			t.Fatal("the lock was not rebuilt")
+		}
+	})
+	t.Run("filters without a state file", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		h.arm([]string{"203.0.113.5"}, false)
+		if err := removeKillSwitchState(); err != nil {
+			t.Fatal(err)
+		}
+		h.ks = &windowsKillSwitch{}
+		h.bfe.failAdd = func(name string) bool { return strings.HasPrefix(name, endpointName) }
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+			t.Fatal("arm reported success with its endpoint permit refused")
+		}
+		if st, err := loadKillSwitchState(); err != nil || !st.Active || !h.ks.Active() {
+			t.Fatalf("saved state = %+v, %v, Active() = %v; the filters are still in force", st, err, h.ks.Active())
+		}
+	})
+	t.Run("no lock before", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		h.bfe.failAdd = func(name string) bool { return name == "PangeaVPN Block All Outbound" }
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, true); err == nil {
+			t.Fatal("arm reported success with the block refused")
+		}
+		if st, err := loadKillSwitchState(); err != nil || st.Active {
+			t.Fatalf("saved state = %+v, %v; a lock that never was must not come up later", st, err)
+		}
+	})
+}
+
 func TestWindowsSplitEgressWithoutAnAppID(t *testing.T) {
 	h := newWindowsSplitHarness(t)
 	h.appIDErr = errors.New("image path not found")
