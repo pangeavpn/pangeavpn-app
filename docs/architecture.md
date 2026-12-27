@@ -746,8 +746,10 @@ Limits:
   can't serve as a subnet router or exit node itself. On Windows it can: Tailscale
   does that with ordinary sockets, so what it serves leaves through our tunnel, or
   for the LAN with Allow LAN on.
-- With "Override local DNS" on in the tailnet, its nameservers answer every lookup
-  that goes to MagicDNS, not only those for the tailnet.
+- With "Override local DNS" on in the tailnet, Tailscale makes MagicDNS the
+  resolver for every name, not only the tailnet's. While the tunnel is up, the
+  tailnet's nameservers then see the public names too: on Windows instead of the
+  VPN's resolver, on Linux with systemd-resolved beside it.
 - On macOS, steering applies to any program that ties a socket to the physical
   interface, not only Tailscale: while Tailscale runs, such traffic goes through
   the tunnel instead of being dropped.
