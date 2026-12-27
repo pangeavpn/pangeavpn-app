@@ -4,6 +4,7 @@ package platform
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -299,5 +300,35 @@ func TestWindowsRemnantsAreFoundAndCleared(t *testing.T) {
 	}
 	if h.ks.HasRemnants() || len(h.bfe.installed) != 0 {
 		t.Fatalf("%d filters after a Clear", len(h.bfe.installed))
+	}
+}
+
+// With no room for the state file, the lock that is on must still be put back; a new one can't be
+// taken on, as nothing would know of it after a crash.
+func TestWindowsFullDiskDoesNotKeepTheLockOut(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	path, err := killSwitchStatePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := killSwitchStatePathFn
+	t.Cleanup(func() { killSwitchStatePathFn = prev })
+	full := func() { killSwitchStatePathFn = func() (string, error) { return "", errors.New("the disk is full") } }
+	full()
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	h.reassert(true)
+	if h.bfe.byKey(pangeaBlockAllOutboundV6FilterKey) == nil {
+		t.Fatal("IPv6 is still open")
+	}
+	killSwitchStatePathFn = prev
+	h.assertConnected()
+
+	if err := errors.Join(h.ks.Clear(t.Context()), os.RemoveAll(path)); err != nil {
+		t.Fatal(err)
+	}
+	full()
+	if err := h.ks.Enable(t.Context(), nil, false, false); err == nil || len(h.bfe.installed) != 0 {
+		t.Fatalf("Enable = %v with %d filters in and no record of them", err, len(h.bfe.installed))
 	}
 }

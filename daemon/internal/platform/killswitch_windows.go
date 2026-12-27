@@ -316,7 +316,11 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 	st.TunnelInterface = ""
 	st.Locked = locked
 	if err := saveKillSwitchState(st); err != nil {
-		return fmt.Errorf("kill switch enable: save state: %w", err)
+		if !prev.Active {
+			return fmt.Errorf("kill switch enable: save state: %w", err)
+		}
+		// The file still says that the lock is on. A full disk must not keep its filters out.
+		KillSwitchWarn("kill switch enable: save state failed: %v", err)
 	}
 	defer func() {
 		if err != nil {
