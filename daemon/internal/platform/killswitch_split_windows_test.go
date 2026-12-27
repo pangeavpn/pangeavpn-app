@@ -20,6 +20,8 @@ const (
 	fwpETxnInProgress   uint32 = 0x8032000D
 	fwpENoTxnInProgress uint32 = 0x8032000E
 	fwpEInUse           uint32 = 0x80320006
+
+	rpcSServerUnavailable uint32 = 1722
 )
 
 type fakeCondition struct {
@@ -56,6 +58,9 @@ type fakeBFE struct {
 	added      int
 	// commitLimit, when set, is how many added filters a commit may hold, as in a BFE short on memory.
 	commitLimit int
+
+	// unreachable is a BFE whose service has stopped: a handle to it answers nothing.
+	unreachable bool
 
 	ops        []string
 	failAdd    func(name string) bool
@@ -203,6 +208,9 @@ func (b *fakeBFE) filterDeleteByKey(_ windows.Handle, key *windows.GUID) uintptr
 }
 
 func (b *fakeBFE) filterExistsByKey(_ windows.Handle, key *windows.GUID) (bool, uintptr) {
+	if b.unreachable {
+		return false, uintptr(rpcSServerUnavailable)
+	}
 	if b.byKey(*key) == nil {
 		return false, uintptr(fwpEFilterNotFound)
 	}
@@ -292,6 +300,9 @@ func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
 	})
 	openWFPEngine = func() (*wfpEngine, error) {
 		h.opened++
+		if h.bfe.unreachable {
+			return nil, errors.New("BFE is not running")
+		}
 		return &wfpEngine{handle: 1, calls: h.bfe}, nil
 	}
 	splitEgressImage = func() (string, error) { return fakeDaemonImage, nil }
@@ -878,7 +889,6 @@ func TestWindowsRefusedPieceLeavesNoPermitBehind(t *testing.T) {
 // An arm that fails over a lock that is on, this process's or one from before it, leaves that lock
 // recorded: nothing would try to put it back otherwise.
 func TestWindowsFailedArmKeepsALockThatWasOn(t *testing.T) {
-	boom := errors.New("BFE is not running")
 	saved := KillSwitchState{Active: true, Locked: true, AllowLAN: true, Version: KillSwitchStateVersion, EndpointIPs: []string{"203.0.113.5"}}
 	check := func(t *testing.T) {
 		t.Helper()
@@ -893,9 +903,9 @@ func TestWindowsFailedArmKeepsALockThatWasOn(t *testing.T) {
 		if err := saveKillSwitchState(saved); err != nil {
 			t.Fatal(err)
 		}
-		openWFPEngine = func() (*wfpEngine, error) { return nil, boom }
-		if err := h.ks.Enable(t.Context(), []string{"203.0.113.9"}, false, false); !errors.Is(err, boom) {
-			t.Fatalf("Enable = %v, want the engine's error", err)
+		h.bfe.unreachable = true
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+			t.Fatal("arm reported success without a filter engine")
 		}
 		check(t)
 	})

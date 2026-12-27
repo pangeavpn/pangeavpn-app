@@ -25,11 +25,15 @@ func init() {
 var (
 	_ SplitTunnelPermitter  = (*windowsKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*windowsKillSwitch)(nil)
+	_ Reasserter            = (*windowsKillSwitch)(nil)
 )
 
 type windowsKillSwitch struct {
-	mu              sync.Mutex
-	active          bool
+	mu     sync.Mutex
+	active bool
+	// clearing: a Clear was asked for since the last Enable, so a failed one
+	// must not have Reassert put the lock back.
+	clearing        bool
 	engine          *wfpEngine // static session — block filters are persistent and outlive this handle
 	probe           *wfpEngine // read-only handle Active() asks about the persistent block
 	tunnelFilterIds []uint64   // WFP filter IDs for the tunnel interface permits, both ALE layers
@@ -59,6 +63,8 @@ type windowsKillSwitch struct {
 	forwardLAN bool
 	// forwardWarned is the last forward failure told, so a retry doesn't repeat it.
 	forwardWarned string
+	// permitRetry spaces out Reassert's tries at tunnel and forward permits that failed.
+	permitRetry tickBackoff
 	// bootTimeFailed stops retrying the best-effort boot-time twins every arm.
 	bootTimeFailed bool
 
@@ -96,7 +102,89 @@ var (
 func (ks *windowsKillSwitch) Enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	return afterLockArmed(ks.arm(ctx, endpointHosts, allowLAN, locked))
+	if err := afterLockArmed(ks.arm(ctx, endpointHosts, allowLAN, locked)); err != nil {
+		return err
+	}
+	ks.clearing = false
+	return nil
+}
+
+// Reassert rebuilds the lock when one of its filters is gone, as after another program's reset, or
+// when this process has not managed to take over a lock saved as on. Held under ks.mu, so it
+// cannot re-arm after a Clear.
+func (ks *windowsKillSwitch) Reassert(ctx context.Context) (bool, error) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+
+	if ks.clearing {
+		return false, nil
+	}
+	if !ks.active {
+		st, err := loadKillSwitchState()
+		if err != nil || !st.Active {
+			return false, nil
+		}
+		if st.Version < KillSwitchStateVersion {
+			st.EndpointIPs = nil
+		}
+		if err := afterLockArmed(ks.arm(ctx, st.EndpointIPs, st.AllowLAN, st.Locked)); err != nil {
+			return false, fmt.Errorf("kill switch reassert: %w", err)
+		}
+		return true, nil
+	}
+	if ks.engine != nil {
+		err := ks.checkPersistentFilters()
+		if err == nil {
+			if ks.permitRetry.due() {
+				tunnel, forward := ks.restoreTunnelPermit(), ks.reconcileForward()
+				ks.permitRetry.done(tunnel && forward)
+			}
+			return false, nil
+		}
+		KillSwitchWarn("kill switch: the lock is not whole (%v); rebuilding it", err)
+	}
+	if err := afterLockArmed(ks.rebuild(ks.lastEndpointIPs, ks.lastAllowLAN, false)); err != nil {
+		return false, fmt.Errorf("kill switch reassert: %w", err)
+	}
+	return true, nil
+}
+
+// tickBackoff spaces out the tries at something the health loop asks for on every tick: with each
+// failure in a row it sits out twice as many ticks.
+type tickBackoff struct{ sitOut, left int }
+
+const maxTicksOut = 64 // some three minutes
+
+func (b *tickBackoff) due() bool {
+	if b.left > 0 {
+		b.left--
+		return false
+	}
+	return true
+}
+
+func (b *tickBackoff) done(ok bool) {
+	if ok {
+		*b = tickBackoff{}
+		return
+	}
+	b.sitOut = min(max(1, 2*b.sitOut), maxTicksOut)
+	b.left = b.sitOut
+}
+
+// checkPersistentFilters returns an error unless the engine has every filter of the lock itself.
+// Each counts: with only the IPv6 block gone, all IPv6 is open. ks.mu held.
+func (ks *windowsKillSwitch) checkPersistentFilters() error {
+	for _, step := range persistentLockFilters {
+		live, err := ks.engine.filterExistsByKey(step.key)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return fmt.Errorf("%q is missing", step.name)
+		}
+	}
+	return nil
 }
 
 // arm is Enable's body, run with ks.mu held.
@@ -107,11 +195,11 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	}
 	ips = withoutDaemonIPs(v4Permits(ips), ks.shared)
 
-	// A re-arm trusts its handle only while the persistent block is still
+	// A re-arm trusts its handle only while the persistent filters are still
 	// installed; otherwise the lock is rebuilt from scratch.
 	if ks.active && ks.engine != nil {
-		if live, err := ks.engine.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey); err != nil || !live {
-			KillSwitchWarn("kill switch re-arm: persistent block missing (live=%v, err=%v); rebuilding the lock", live, err)
+		if err := ks.checkPersistentFilters(); err != nil {
+			KillSwitchWarn("kill switch re-arm: the lock is not whole (%v); rebuilding it", err)
 			return ks.rebuild(ips, allowLAN, locked)
 		}
 	}
@@ -208,7 +296,9 @@ func (ks *windowsKillSwitch) rebuild(ips []string, allowLAN, locked bool) error 
 		// The file is gone or unreadable, but the lock was on.
 		prev = KillSwitchState{Active: true, AllowLAN: ks.lastAllowLAN, EndpointIPs: ks.lastEndpointIPs, Version: KillSwitchStateVersion}
 	}
-	_ = ks.engine.close()
+	if ks.engine != nil {
+		_ = ks.engine.close()
+	}
 	ks.engine, ks.active = nil, false
 	// Raise-only, as in the other re-arms.
 	return ks.build(prev, ips, allowLAN, locked || prev.Locked)
@@ -260,7 +350,8 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 	ks.lanFilterIds = ids.lan
 	ks.lastEndpointIPs = ips
 	ks.lastAllowLAN = allowLAN
-	// The sweep inside installWindowsLock retired any tunnel permit too.
+	// The sweep inside installWindowsLock retired any tunnel permit too; a tunnel
+	// that is still up gets a new one below.
 	ks.tunnelFilterIds = nil
 	ks.staleTunnelFilterIds = nil
 	ks.forwardTunnelFilterId = 0
@@ -271,6 +362,7 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 	ks.daemonEgressFilterIds = ids.daemonEgress
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
 	ks.appliedSplit = split.applied()
+	ks.restoreTunnelPermit()
 	// The forward blocks are in the persistent set just installed; the permits
 	// that keep guests usable are best-effort on top of them.
 	ks.reconcileForward()
@@ -494,12 +586,8 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 	}
 	ks.retireStaleTunnelFilters()
 
-	// Without a permit scoped to the tunnel interface LUID, block-all-outbound
-	// drops every app socket at the ALE_AUTH_CONNECT layer despite a live handshake.
 	ks.tunnelLUID = luid
-	filterIds, err := ks.engine.addPermitTunnelInterface(luid)
-	ks.tunnelFilterIds = filterIds
-	if err != nil {
+	if err := ks.permitTunnel(luid); err != nil {
 		return fmt.Errorf("kill switch update: permit tunnel interface: %w", err)
 	}
 	ks.reconcileForward()
@@ -511,6 +599,31 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 	}
 
 	return nil
+}
+
+// permitTunnel lets apps use the tunnel's interface: without it block-all-outbound drops
+// every app socket at the ALE_AUTH_CONNECT layer despite a live handshake. ks.mu held.
+func (ks *windowsKillSwitch) permitTunnel(luid uint64) error {
+	ids, err := ks.engine.addPermitTunnelInterface(luid)
+	if err != nil {
+		ks.engine.takeBack(ids)
+		return err
+	}
+	ks.tunnelFilterIds = ids
+	return nil
+}
+
+// restoreTunnelPermit permits the tunnel that is up if a rebuilt lock lost its permit. On failure
+// the lock just holds the tunnel's traffic too, and Reassert tries again. ks.mu held.
+func (ks *windowsKillSwitch) restoreTunnelPermit() (ok bool) {
+	if ks.tunnelLUID == 0 || len(ks.tunnelFilterIds) > 0 {
+		return true
+	}
+	if err := ks.permitTunnel(ks.tunnelLUID); err != nil {
+		KillSwitchWarn("kill switch: the tunnel could not be permitted again: %v", err)
+		return false
+	}
+	return true
 }
 
 // retireStaleTunnelFilters retries deleting tunnel permits that a previous
@@ -581,7 +694,8 @@ func (ks *windowsKillSwitch) Clear(ctx context.Context) error {
 // disarm is Clear's body, run with ks.mu held.
 func (ks *windowsKillSwitch) disarm() error {
 	// Dropped first: a re-arm after a failed Clear must not bring the permits back.
-	ks.split, ks.shared = splitPermits{}, nil
+	ks.split, ks.shared, ks.tunnelLUID = splitPermits{}, nil, 0
+	ks.clearing = true
 	var errs []string
 
 	// A restarted daemon inherits no handle to the filters the previous
@@ -672,7 +786,6 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.lastAllowLAN = false
 	ks.tunnelFilterIds = nil
 	ks.staleTunnelFilterIds = nil
-	ks.tunnelLUID = 0
 	ks.forwardTunnelFilterId = 0
 	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
 	ks.forwardWarned = ""
@@ -718,8 +831,8 @@ func (ks *windowsKillSwitch) persistentLockLive() bool {
 
 // reconcileForward brings the forward permits in line with the host's: the tunnel, the LAN ranges
 // and the split ranges. What fails stays blocked for guests, as the forward blocks never come
-// down for it, and is tried again on the next arm or Update.
-func (ks *windowsKillSwitch) reconcileForward() {
+// down for it, and is tried again on the next arm, Update or Reassert.
+func (ks *windowsKillSwitch) reconcileForward() (ok bool) {
 	var errs []error
 	if ks.tunnelLUID != 0 && ks.forwardTunnelFilterId == 0 {
 		errs = append(errs, ks.permitForwardingToTunnel(ks.tunnelLUID))
@@ -738,6 +851,7 @@ func (ks *windowsKillSwitch) reconcileForward() {
 		KillSwitchWarn("kill switch: WSL2/Hyper-V guests cannot follow the host's permits (%s); what they forward stays blocked there", note)
 	}
 	ks.forwardWarned = note
+	return note == ""
 }
 
 // permitForwardingToTunnel lets guest traffic the host forwards leave through the tunnel.
@@ -819,6 +933,8 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 
+	// Also with the lock down for now, or its rebuild would permit the LUID again.
+	ks.tunnelLUID = 0
 	if !ks.active || ks.engine == nil {
 		return nil
 	}
@@ -831,7 +947,6 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 		}
 	}
 	ks.tunnelFilterIds, ks.forwardTunnelFilterId = nil, 0
-	ks.tunnelLUID = 0
 	ks.retireStaleTunnelFilters()
 	if len(ks.staleTunnelFilterIds) > 0 {
 		return fmt.Errorf("kill switch drop tunnel: %d permits could not be retired", len(ks.staleTunnelFilterIds))
@@ -864,10 +979,10 @@ func (ks *windowsKillSwitch) SetSplitCIDRs(_ context.Context, cidrs []string) er
 	return ks.setSplit(next)
 }
 
-// setSplit swaps the split filters on an armed lock; an idle switch only records
-// next for the next fresh arm. Run with ks.mu held.
+// setSplit swaps the split filters on an armed lock; an idle switch, or one that is being
+// cleared, only records next for the next fresh arm. Run with ks.mu held.
 func (ks *windowsKillSwitch) setSplit(next splitPermits) error {
-	if !ks.active || ks.engine == nil {
+	if !ks.active || ks.engine == nil || ks.clearing {
 		ks.split = next
 		return nil
 	}
@@ -975,7 +1090,7 @@ func (ks *windowsKillSwitch) SetDaemonEgress(ctx context.Context, hosts, dedicat
 	next := ks.split.clone()
 	next.DaemonIPs = ips
 	err := ks.setSplit(next)
-	if ks.active && ks.engine != nil && len(withoutDaemonIPs(ks.lastEndpointIPs, ks.shared)) != len(ks.lastEndpointIPs) {
+	if ks.active && ks.engine != nil && !ks.clearing && len(withoutDaemonIPs(ks.lastEndpointIPs, ks.shared)) != len(ks.lastEndpointIPs) {
 		err = errors.Join(err, ks.arm(ctx, ks.lastEndpointIPs, ks.lastAllowLAN, false))
 	}
 	return err
