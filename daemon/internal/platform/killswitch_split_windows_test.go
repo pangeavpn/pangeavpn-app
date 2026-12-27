@@ -59,6 +59,8 @@ type fakeBFE struct {
 	added      int
 	// commitLimit, when set, is how many added filters a commit may hold, as in a BFE short on memory.
 	commitLimit int
+	// pieces: a commit was refused, so the change goes on piece by piece.
+	pieces bool
 
 	// unreachable is a BFE whose service has stopped: a handle to it answers nothing.
 	unreachable bool
@@ -93,6 +95,7 @@ func (b *fakeBFE) transactionCommit(windows.Handle) uintptr {
 		return uintptr(fwpENoTxnInProgress)
 	}
 	if b.commitLimit > 0 && b.added > b.commitLimit {
+		b.pieces = true
 		return uintptr(fwpEInUse) // the transaction stays open until it is aborted
 	}
 	b.inTxn, b.saved = false, nil

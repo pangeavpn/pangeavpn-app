@@ -4,6 +4,8 @@ package platform
 
 import (
 	"errors"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -227,4 +229,184 @@ func TestWindowsReassertRetriesPermitsThatFailed(t *testing.T) {
 		h.reassert(false)
 	}
 	h.assertConnected()
+}
+
+// refuse has BFE take the next change only piece by piece, and no filter of that name.
+func (h *windowsSplitHarness) refuse(name string) {
+	h.bfe.commitLimit, h.bfe.pieces = 1, false
+	h.bfe.failAdd = func(n string) bool { return h.bfe.pieces && n == name }
+}
+
+const blockIPv6 = "PangeaVPN Block All Outbound IPv6"
+
+// A lock can go in by halves. Until the rest is in it must not pass for a lock, whatever was asked
+// of this process before, and Reassert has to finish it.
+func TestWindowsLockThatWentInByHalvesIsFinished(t *testing.T) {
+	for _, before := range []string{"nothing", "a connect and a disconnect"} {
+		t.Run("after "+before, func(t *testing.T) {
+			h := newReassertHarness(t)
+			if before != "nothing" {
+				h.connect()
+				if err := h.ks.Clear(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.refuse(blockIPv6)
+			if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err == nil {
+				t.Fatal("Enable reported success with a block refused")
+			}
+			if h.bfe.byKey(pangeaBlockAllOutboundV4FilterKey) == nil || h.bfe.byKey(pangeaBlockAllOutboundV6FilterKey) != nil {
+				t.Fatal("the lock is not half in; the rest of the test would prove nothing")
+			}
+			if h.ks.Active() || !h.ks.HasRemnants() {
+				t.Fatalf("Active() = %v, HasRemnants() = %v with IPv6 open", h.ks.Active(), h.ks.HasRemnants())
+			}
+			if restored, err := h.ks.Reassert(t.Context()); restored || err == nil {
+				t.Fatalf("Reassert = %v, %v with the block still refused", restored, err)
+			}
+			h.bfe.failAdd = nil
+			h.reassert(true)
+			if h.bfe.byKey(pangeaBlockAllOutboundV6FilterKey) == nil || !h.ks.Active() {
+				t.Fatal("the lock is still not whole")
+			}
+			if st, err := loadKillSwitchState(); err != nil || !st.Active || !st.Locked {
+				t.Fatalf("saved state = %+v, %v", st, err)
+			}
+		})
+	}
+}
+
+// What is left of a lock is for Clear to take down, though it is no lock any more.
+func TestWindowsRemnantsAreFoundAndCleared(t *testing.T) {
+	h := newReassertHarness(t)
+	if h.ks.Active() || h.ks.HasRemnants() {
+		t.Fatal("a lock was found where there never was one")
+	}
+	h.connect()
+	h.ks = &windowsKillSwitch{} // the next process
+	if !h.ks.Active() || !h.ks.HasRemnants() {
+		t.Fatal("the lock of the process before was not found")
+	}
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	if h.ks.Active() || !h.ks.HasRemnants() {
+		t.Fatalf("Active() = %v, HasRemnants() = %v with IPv6 open", h.ks.Active(), h.ks.HasRemnants())
+	}
+	h.bfe.unreachable = true
+	if h.ks.Active() || !h.ks.HasRemnants() {
+		t.Fatal("a stopped engine hid the lock that comes back with it")
+	}
+	h.bfe.unreachable = false
+	if err := h.ks.Clear(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if h.ks.HasRemnants() || len(h.bfe.installed) != 0 {
+		t.Fatalf("%d filters after a Clear", len(h.bfe.installed))
+	}
+}
+
+// With no room for the state file, the lock that is on must still be put back; a new one can't be
+// taken on, as nothing would know of it after a crash.
+func TestWindowsFullDiskDoesNotKeepTheLockOut(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	path, err := killSwitchStatePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := killSwitchStatePathFn
+	t.Cleanup(func() { killSwitchStatePathFn = prev })
+	full := func() { killSwitchStatePathFn = func() (string, error) { return "", errors.New("the disk is full") } }
+	full()
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	h.reassert(true)
+	if h.bfe.byKey(pangeaBlockAllOutboundV6FilterKey) == nil {
+		t.Fatal("IPv6 is still open")
+	}
+	killSwitchStatePathFn = prev
+	h.assertConnected()
+
+	if err := errors.Join(h.ks.Clear(t.Context()), os.RemoveAll(path)); err != nil {
+		t.Fatal(err)
+	}
+	full()
+	if err := h.ks.Enable(t.Context(), nil, false, false); err == nil || len(h.bfe.installed) != 0 {
+		t.Fatalf("Enable = %v with %d filters in and no record of them", err, len(h.bfe.installed))
+	}
+}
+
+// A server, or the LAN, that a change could not shut out must be shut out later, by the next tick
+// or the next change; every app can reach it until then.
+func TestWindowsPermitsThatWouldNotGoAreTriedAgain(t *testing.T) {
+	old := func(name string) bool {
+		return strings.HasPrefix(name, "PangeaVPN Allow LAN ") || strings.HasPrefix(name, endpointName) && strings.HasSuffix(name, "203.0.113.5")
+	}
+	left := func(h *windowsSplitHarness) (n int) {
+		for _, f := range h.bfe.installed {
+			if old(f.name) {
+				n++
+			}
+		}
+		return n
+	}
+	for name, next := range map[string]func(h *windowsSplitHarness){
+		"by a tick":     func(h *windowsSplitHarness) { h.reassert(false) },
+		"by an arm":     func(h *windowsSplitHarness) { h.arm([]string{"203.0.113.9"}, false) },
+		"by a new list": func(h *windowsSplitHarness) { h.arm([]string{"203.0.113.10"}, false) },
+	} {
+		for _, commitLimit := range []int{0, 1} { // whole, or piece by piece
+			t.Run(name, func(t *testing.T) {
+				h := newReassertHarness(t)
+				h.connect()
+				before := left(h)
+				h.bfe.commitLimit = commitLimit
+				h.bfe.failDelete = func(f *fakeFilter) bool { return old(f.name) }
+				if err := h.ks.Enable(t.Context(), []string{"203.0.113.9"}, false, true); err != nil {
+					t.Fatal(err)
+				}
+				if before == 0 || left(h) != before {
+					t.Fatalf("%d old permits, then %d; the rest of the test would prove nothing", before, left(h))
+				}
+				// A change that fails meanwhile must not forget them.
+				h.refuse(endpointName + "Inbound 203.0.113.11")
+				if err := h.ks.arm(t.Context(), []string{"203.0.113.11"}, false, false); err == nil {
+					t.Fatal("arm reported success with its permit refused")
+				}
+				h.bfe.failAdd, h.bfe.failDelete, h.bfe.commitLimit = nil, nil, commitLimit
+				next(h)
+				if n := left(h); n != 0 {
+					t.Fatalf("%d of the old permits are still there", n)
+				}
+			})
+		}
+	}
+}
+
+// Every permit for the LAN goes when Allow LAN does, and with a disconnect under Lockdown.
+func TestWindowsNothingForTheLANOutlivesAllowLAN(t *testing.T) {
+	h := newReassertHarness(t)
+	permits := func() map[string]int {
+		out := map[string]int{}
+		for _, f := range h.bfe.installed {
+			if f.action == cFWP_ACTION_PERMIT {
+				out[f.name]++
+			}
+		}
+		return out
+	}
+	h.arm([]string{"203.0.113.5"}, false)
+	want := permits()
+	for _, on := range []bool{true, false} {
+		h.arm([]string{"203.0.113.5"}, on)
+	}
+	if got := permits(); !maps.Equal(got, want) {
+		t.Fatalf("permits %v after Allow LAN was on, want %v", got, want)
+	}
+	if err := h.ks.Clear(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.arm([]string{"203.0.113.5"}, true)
+	h.arm([]string{"203.0.113.5"}, false)
+	if got := permits(); !maps.Equal(got, want) {
+		t.Fatalf("permits %v after a lock that began with Allow LAN, want %v", got, want)
+	}
 }

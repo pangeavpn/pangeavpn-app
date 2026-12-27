@@ -34,6 +34,12 @@ type KillSwitch interface {
 	Active() bool
 }
 
+// RemnantFinder is implemented by a kill switch whose lock can stand in part. Active is true for a
+// whole one only; HasRemnants says whether there is anything for Clear to take down.
+type RemnantFinder interface {
+	HasRemnants() bool
+}
+
 // SplitTunnelPermitter lets split-tunnel traffic through the lock. Desired sets live
 // in memory only, so a fresh process never re-arms them from disk.
 type SplitTunnelPermitter interface {
