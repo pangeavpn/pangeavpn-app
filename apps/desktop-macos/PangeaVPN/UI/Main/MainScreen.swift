@@ -265,6 +265,12 @@ struct HeroState: View {
                              tracking: 0.06, background: .tint, borderMix: 0.38)
                         .help(inspect.attr("title") ?? "")
                 }
+                // .hero-split.hero-dns: the split chip in grey.
+                if let dns = doc["heroTailscaleDns"], dns.shown {
+                    HeroChip(node: dns, labelClass: "hero-split-label", ink: look.p.textSecondary, iconSize: 12,
+                             tracking: 0.06, background: .tint, borderMix: 0.38)
+                        .help(dns.attr("title") ?? "")
+                }
             }
             HeroHeadline(node: doc["heroHeadline"])
             // One line, always: a long error scrolls inside the strip.
@@ -300,9 +306,9 @@ struct HeroDot: View {
     }
 }
 
-/// .hero-pq / .hero-split / .hero-inspect: an 18px pill with an icon and a
-/// tracked label. Its fill is the ink's gradient (16% to 4%), the accent's
-/// glow, or the ink at 14% (.hero-inspect's color-mix).
+/// .hero-pq / .hero-split / .hero-inspect / .hero-dns: an 18px pill with an
+/// icon and a tracked label. Its fill is the ink's gradient (16% to 4%), the
+/// accent's glow, or the ink at 14% (the last two's color-mix).
 struct HeroChip: View {
     enum Fill { case gradient, glow, tint }
     let node: UiNode

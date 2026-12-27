@@ -32,9 +32,15 @@ type Main struct {
 	Inspect      bool
 	InspectLabel string
 	InspectTitle string
-	Headline     []Run  // #heroHeadline
-	Detail       string // #detail
-	Facts        []Fact // .hero-facts
+	// TailscaleDNS is #heroTailscaleDns, the chip syncTailscaleDnsNotice shows
+	// while the user's own Tailscale answers DNS; its title says so in full.
+	TailscaleDNS      bool
+	TailscaleDNSLabel string
+	TailscaleDNSTitle string
+
+	Headline []Run  // #heroHeadline
+	Detail   string // #detail
+	Facts    []Fact // .hero-facts
 
 	// The region tiles.
 	ServerPanel bool   // #serverPanel
@@ -134,6 +140,13 @@ func MainOf(d *uitree.Document) Main {
 			m.InspectLabel = l.TrimmedText()
 		}
 		m.InspectTitle = n.Attr("title")
+	}
+	m.TailscaleDNS = r.shown("heroTailscaleDns")
+	if n := r.node("heroTailscaleDns"); n != nil {
+		if l := n.FindClass("hero-split-label"); l != nil {
+			m.TailscaleDNSLabel = l.TrimmedText()
+		}
+		m.TailscaleDNSTitle = n.Attr("title")
 	}
 	m.Headline = Runs(r.node("heroHeadline"))
 	m.Detail = r.text("detail")
