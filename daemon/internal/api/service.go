@@ -4906,7 +4906,7 @@ func transportPermitHosts(profile state.Profile) []string {
 	return out
 }
 
-// tectonicCDNHosts is Tectonic's CDN edge, which like cdnHosts names the CDN, never the node.
+// tectonicCDNHosts is Tectonic's CDN edge, which like cdnHosts is the CDN's address, never the node's.
 func tectonicCDNHosts(p *state.TectonicProfile) []string {
 	if p == nil {
 		return nil
@@ -4917,8 +4917,9 @@ func tectonicCDNHosts(p *state.TectonicProfile) []string {
 	return nil
 }
 
-// cdnHosts is the CDN edge, which the node's endpoint IPs never cover; a
-// hostname here names the CDN, so resolving it leaks nothing about the node.
+// cdnHosts is the CDN edge, which the node's endpoint IPs never cover. Each node
+// has a hostname of its own there, so looking one up tells the resolver which
+// node is meant: the app sends an address whenever it knows one.
 func cdnHosts(p *state.CDNProfile) []string {
 	if p == nil {
 		return nil

@@ -1283,7 +1283,14 @@ func (a *diffAPI) SetCachedHubRoutes(v any)        { a.w().call("api.setCachedHu
 func (a *diffAPI) SetCachedFrontedEndpoints(v any) { a.w().call("api.setCachedFrontedEndpoints", v) }
 
 // The TS client has no reserve floor, so this call is not part of the recording.
-func (a *diffAPI) SetDeadDropReserveSeq(any)      {}
+func (a *diffAPI) SetDeadDropReserveSeq(any) {}
+
+// Nor did it keep edge addresses: recorded only when there are any.
+func (a *diffAPI) SetCachedCdnEdges(v any) {
+	if v != clientkit.Undefined {
+		a.w().call("api.setCachedCdnEdges", v)
+	}
+}
 func (a *diffAPI) SetDeadDropState(seq, last any) { a.w().call("api.setDeadDropState", seq, last) }
 func (a *diffAPI) SetCachedServers(v any)         { a.w().call("api.setCachedServers", v) }
 func (a *diffAPI) SetCachedSubscription(v any)    { a.w().call("api.setCachedSubscription", v) }
@@ -1308,6 +1315,9 @@ func (a *diffAPI) OnHubRealityResolved(fn func([]hub.HubRealityCreds)) {
 }
 func (a *diffAPI) OnHubRoutesChanged(fn func(dhub.HubRoutes)) {
 	a.apiHooks["onHubRoutesChanged"] = func(raw json.RawMessage) { fn(dhub.RestoreHubRoutes(raw)) }
+}
+func (a *diffAPI) OnCdnEdgesChanged(fn func(map[string]api.CdnEdge)) {
+	diffHook(a, "onCdnEdgesChanged", fn)
 }
 func (a *diffAPI) OnServersResolved(fn func([]*clientkit.OrderedJSObject)) {
 	a.apiHooks["onServersResolved"] = func(raw json.RawMessage) {

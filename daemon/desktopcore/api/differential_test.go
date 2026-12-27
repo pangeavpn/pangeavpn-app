@@ -629,6 +629,7 @@ func replayScenario(t *testing.T, scenario diffScenario) ([]map[string]json.RawM
 	client.OnHubShadowsocksResolved(func(c []hub.HubShadowsocksCreds) { hook("hubShadowsocks", c) })
 	client.OnHubRealityResolved(func(c []hub.HubRealityCreds) { hook("hubReality", c) })
 	client.OnHubRoutesChanged(func(r dhub.HubRoutes) { hook("hubRoutes", r) })
+	client.OnCdnEdgesChanged(func(e map[string]CdnEdge) { hook("cdnEdges", e) })
 	client.OnFrontedEndpointsResolved(func(e []string) { hook("frontedEndpoints", e) })
 	client.OnDeadDropStateChanged(func(s DeadDropState) { hook("deadDropState", s) })
 	client.OnServersResolved(func(s []*clientkit.OrderedJSObject) { hook("servers", s) })
@@ -848,6 +849,8 @@ func runDiffStep(t *testing.T, f *fakeNet, c *Client, step []any) (any, error) {
 		return c.GetCachedHubReality(), nil
 	case "setCachedHubRoutes":
 		c.SetCachedHubRoutes(arg(0))
+	case "setCachedCdnEdges":
+		c.SetCachedCdnEdges(arg(0))
 	case "getHubProxyPort":
 		return nullable(c.GetHubProxyPort()), nil
 	case "testHubMethod":
