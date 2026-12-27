@@ -548,8 +548,9 @@ Network.framework may use its user-space network stack, whose packets pf never
 sees. macOS turns that off, and ends the connections it has, once pf holds an
 anchor that isn't Apple's. The daemon therefore hooks its anchor into pf at every
 start, long before there is a lock. Only right after the first install can a
-connection outlive that: a program that is suspended at that moment keeps its
-own, and may send a few packets, until it wakes.
+connection from before outlive that. It carries nothing new: a program that is
+suspended or was already closing it may still repeat the goodbye, or refuse what
+the server sends, from the real address, for a minute or two.
 
 The anchor's two block rules are `quick`: macOS adds rules after ours for
 Internet Sharing and virtual machines, and the last match would win.
