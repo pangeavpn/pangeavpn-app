@@ -16,7 +16,7 @@ import (
 // The user's own Tailscale app sends its packets out of whichever interface but its own has the
 // cheapest 0.0.0.0/0 route. With ranges carved out of AllowedIPs the tunnel has no such route, so
 // Tailscale picks the NIC, where the lock drops everything. While it runs, the tunnel gets one:
-// the anchor. The carved-out ranges, until then the NIC's by default, need side routes first.
+// the anchor. A carved-out range that only the NIC's default route served needs a side route first.
 
 var anchorPrefix = netip.PrefixFrom(netip.IPv4Unspecified(), 0)
 
@@ -110,11 +110,45 @@ func planSideRoutes(allowedIPs []string, tunnels map[uint64]struct{}) (bool, []w
 	if err != nil || !ok {
 		return false, nil, err
 	}
+	served, err := servedPrefixes(tunnels)
+	if err != nil {
+		return false, nil, err
+	}
+	gaps = unservedGaps(gaps, served)
 	side := make([]windowsSideRoute, 0, len(gaps))
 	for _, gap := range gaps {
 		side = append(side, windowsSideRoute{gateway.interfaceLUID, gap, gateway.nextHop})
 	}
 	return true, side, nil
+}
+
+// servedPrefixes lists what the host's other routes serve, default routes and ours left out.
+func servedPrefixes(tunnels map[uint64]struct{}) ([]netip.Prefix, error) {
+	table, err := winipcfg.GetIPForwardTable2(windowsFamilyV4)
+	if err != nil {
+		return nil, fmt.Errorf("read routing table: %w", err)
+	}
+	up := map[winipcfg.LUID]bool{}
+	var out []netip.Prefix
+	for i := range table {
+		row := &table[i]
+		prefix := row.DestinationPrefix.Prefix()
+		if _, ours := tunnels[uint64(row.InterfaceLUID)]; ours || isSideRoute(row) || !prefix.IsValid() || prefix.Bits() == 0 {
+			continue
+		}
+		if _, known := up[row.InterfaceLUID]; !known {
+			iface, err := row.InterfaceLUID.Interface()
+			up[row.InterfaceLUID] = err != nil || iface.OperStatus == winipcfg.IfOperStatusUp
+		}
+		if up[row.InterfaceLUID] {
+			out = append(out, prefix)
+		}
+	}
+	return out, nil
+}
+
+func isSideRoute(row *winipcfg.MibIPforwardRow2) bool {
+	return row.Metric == sideRouteMetric && row.Protocol == winipcfg.RouteProtocolNetMgmt
 }
 
 func addSideRoutes(side []windowsSideRoute) error {
@@ -135,7 +169,7 @@ func retireSideRoutes(keep []windowsSideRoute) error {
 	var errs []error
 	for i := range table {
 		row := &table[i]
-		if row.Metric != sideRouteMetric || row.Protocol != winipcfg.RouteProtocolNetMgmt ||
+		if !isSideRoute(row) ||
 			slices.Contains(keep, windowsSideRoute{row.InterfaceLUID, row.DestinationPrefix.Prefix(), row.NextHop.Addr()}) {
 			continue
 		}

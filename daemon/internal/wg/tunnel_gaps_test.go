@@ -78,3 +78,30 @@ func TestTunnelGaps_AreTheCarvedOutRangesWhole(t *testing.T) {
 		}
 	}
 }
+
+// The anchor takes nothing from a route that is narrower than it, but a side route would.
+func TestUnservedGaps_LeaveOutWhatAnotherRouteServes(t *testing.T) {
+	served := map[string]string{
+		"192.168.1.0/24":  "the LAN's own",
+		"10.20.0.0/16":    "a subnet route of Tailscale's",
+		"172.24.16.0/20":  "a virtual switch",
+		"127.0.0.0/8":     "loopback",
+		"100.100.0.0/16":  "narrower than its gap",
+		"198.51.100.0/24": "the same range",
+	}
+	var routes []netip.Prefix
+	for p := range served {
+		routes = append(routes, netip.MustParsePrefix(p))
+	}
+	var gaps []netip.Prefix
+	for _, p := range []string{"10.20.30.0/24", "100.64.0.0/10", "127.0.0.0/8", "172.24.16.4/31", "192.168.1.50/31", "192.168.2.0/24", "198.51.100.0/24", "203.0.113.8/31"} {
+		gaps = append(gaps, netip.MustParsePrefix(p))
+	}
+	want := []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.168.2.0/24"), netip.MustParsePrefix("203.0.113.8/31")}
+	if got := unservedGaps(gaps, routes); !slices.Equal(got, want) {
+		t.Fatalf("unserved = %v, want %v", got, want)
+	}
+	if got := unservedGaps(gaps, nil); !slices.Equal(got, gaps) {
+		t.Fatalf("with no other route: %v, want all of %v", got, gaps)
+	}
+}

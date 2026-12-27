@@ -193,6 +193,19 @@ func TestStartWindows_LiveAnchorsTailscaleInTheTunnel(t *testing.T) {
 	check("another range excluded", tunnel, append([]string{"203.0.113.0/24"}, lan...), map[string]uint64{
 		"198.51.100.7": tunnel, "203.0.113.9": nic, "10.233.0.9": nic,
 	})
+	// A subnet route of Tailscale's around the excluded range goes on serving it.
+	wider, subnets := netip.MustParsePrefix("203.0.112.0/23"), winipcfg.LUID(tailscaleAdapter())
+	if err := subnets.AddRoute(wider, netip.IPv4Unspecified(), 0); err != nil {
+		t.Fatal(err)
+	}
+	follow()
+	check("the range is in a route of Tailscale's", tunnel, lan, map[string]uint64{"203.0.113.9": uint64(subnets), "203.0.111.9": tunnel})
+	if err := subnets.DeleteRoute(wider, netip.IPv4Unspecified()); err != nil {
+		t.Fatal(err)
+	}
+	follow()
+	check("that route is gone", tunnel, append([]string{"203.0.113.0/24"}, lan...), map[string]uint64{"203.0.113.9": nic})
+
 	if err := m.Start(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +232,17 @@ func TestStartWindows_LiveAnchorsTailscaleInTheTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("disconnected", nic, nil, nil)
+
+	gateway, ok, err := bestWindowsDefaultRoute(windowsFamilyV4, nil)
+	if err != nil || !ok {
+		t.Fatalf("no gateway: %v", err)
+	}
+	if err := addSideRoutes([]windowsSideRoute{{gateway.interfaceLUID, netip.MustParsePrefix("203.0.113.0/24"), gateway.nextHop}}); err != nil {
+		t.Fatal(err)
+	}
+	check("a daemon crashed", nic, []string{"203.0.113.0/24"}, nil)
+	RestoreOrphanedState()
+	check("the next one started", nic, nil, nil)
 	for _, entry := range m.logs.Since(0) {
 		if strings.Contains(entry.Msg, "Tailscale may not work") {
 			t.Errorf("logged a problem: %s", entry.Msg)
