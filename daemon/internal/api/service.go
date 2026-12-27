@@ -911,6 +911,15 @@ func wireGuardProfileFor(profile state.Profile, allowLAN bool, splitCIDRs []neti
 	if rewritten, err = wg.TransformWGConfigInclude(rewritten, include); err != nil {
 		return state.WireGuardProfile{}, err
 	}
+	// Also with nothing carved out: another VPN's route to a range that holds a resolver would
+	// otherwise win over the tunnel's wide one.
+	var resolvers []netip.Addr
+	for _, p := range resolverPrefixes(wireGuardProfile) {
+		resolvers = append(resolvers, p.Addr())
+	}
+	if rewritten, err = wg.TransformWGConfigHostRoutes(rewritten, resolvers); err != nil {
+		return state.WireGuardProfile{}, err
+	}
 	wireGuardProfile.ConfigText = rewritten
 	return wireGuardProfile, nil
 }
