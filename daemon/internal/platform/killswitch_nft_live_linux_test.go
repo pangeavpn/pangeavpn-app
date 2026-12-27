@@ -4,8 +4,13 @@ package platform
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The table of a lock that another program emptied, or edited, is still there. The next health tick
@@ -49,5 +54,93 @@ func TestLiveNFTReassertPutsTamperedRulesBack(t *testing.T) {
 			continue
 		}
 		whole(disturb)
+	}
+}
+
+// The user cancels the first connect after the kernel took the rules, but before nft is done.
+func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
+	requireScratchNetns(t)
+	nft, err := exec.LookPath("nft")
+	if err != nil {
+		t.Skip("no nft")
+	}
+	isolateStateDir(t)
+	ks := &linuxKillSwitch{}
+	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+
+	dir := t.TempDir()
+	slow := fmt.Sprintf("#!/bin/sh\n%s \"$@\" || exit\n[ \"$1\" = -f ] && exec sleep 20\nexit 0\n", nft)
+	if err := os.WriteFile(filepath.Join(dir, "nft"), []byte(slow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failed := make(chan error, 1)
+	go func() { failed <- ks.Enable(ctx, []string{"203.0.113.5"}, false, false) }()
+	for deadline := time.Now().Add(15 * time.Second); !nftTableLive(context.Background()); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the rules never landed")
+		}
+	}
+	cancel()
+	if err := <-failed; err == nil {
+		t.Fatal("Enable succeeded")
+	}
+	if nftTableLive(context.Background()) {
+		t.Error("the cancelled lock is still in the kernel")
+	}
+	if ks.Active() {
+		t.Error("the lock counts as on")
+	}
+}
+
+// A disconnect has three seconds, on slow machines too. What an nft host spends of them on iptables,
+// which holds nothing of ours there, is one look per family; an old lock there still goes.
+func TestLiveNFTClearSpendsLittleOnIPTables(t *testing.T) {
+	requireScratchNetns(t)
+	for _, tool := range []string{"nft", "iptables", "ip6tables"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
+		}
+	}
+	isolateStateDir(t)
+	ctx := context.Background()
+	t.Cleanup(func() { _ = removeIPTablesRules(context.Background()) })
+	started := 0
+	origRun, origRead := runIPTablesCommand, readIPTables
+	t.Cleanup(func() { runIPTablesCommand, readIPTables = origRun, origRead })
+	runIPTablesCommand = func(ctx context.Context, binary string, args ...string) error {
+		started++
+		return origRun(ctx, binary, args...)
+	}
+	readIPTables = func(ctx context.Context, binary string, args ...string) (string, error) {
+		started++
+		return origRead(ctx, binary, args...)
+	}
+
+	ks := &linuxKillSwitch{}
+	if err := ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	started = 0
+	if err := ks.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if started > 2 {
+		t.Errorf("Clear started iptables %d times, want 2", started)
+	}
+
+	if err := applyIPTablesRules(ctx, lockRules([]string{"203.0.113.5"}, "", false)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		if rules, err := origRead(ctx, binary, "-w", "5", "-S"); err != nil || strings.Contains(rules, "PANGEAVPN") {
+			t.Errorf("%s still holds an old lock (%v):\n%s", binary, err, rules)
+		}
 	}
 }
