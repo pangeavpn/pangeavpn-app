@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
@@ -316,6 +317,8 @@ type Service struct {
 	// healthKick wakes the health loop ahead of its next tick after a system
 	// event, so recovery reacts in milliseconds rather than a tick later.
 	healthKick chan struct{}
+	// healthBusy is set while the health loop is at work rather than waiting (watchLock).
+	healthBusy atomic.Bool
 
 	// repairCancel aborts the in-flight background repair; a new connect must
 	// not race adapter renews under its fresh tunnel. Guarded by repairMu.
@@ -672,6 +675,7 @@ func (s *Service) StartBackground(ctx context.Context) {
 	// the kill-switch re-apply can block on WFP syscalls that stall until boot finishes.
 	go s.reconcileStartup(ctx)
 	go s.healthLoop(ctx)
+	go s.watchLock(ctx)
 	go s.watchSystemEvents(ctx)
 	go s.splitReconcileLoop(ctx)
 }
@@ -2780,10 +2784,34 @@ func (s *Service) healthLoop(ctx context.Context) {
 		if gap, slept := gaps.tick(time.Now()); slept {
 			s.onHealthGap(ctx, gap, kicked)
 		}
+		s.healthBusy.Store(true)
 		s.runHealthCheck(ctx)
 		// After the check, so a retried range apply never races recovery for opMu.
 		s.splitTick()
+		s.healthBusy.Store(false)
 		gaps = gaps.checkDone(time.Now())
+	}
+}
+
+// watchLock looks after the lock while the health loop can't: rebuilding a session keeps that busy
+// for as long as it takes, and the network change behind it is also when other programs reload
+// the firewall.
+func (s *Service) watchLock(ctx context.Context) {
+	ticker := time.NewTicker(healthTickInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.lockTick(ctx)
+		}
+	}
+}
+
+func (s *Service) lockTick(ctx context.Context) {
+	if s.healthBusy.Load() {
+		s.reassertKillSwitch(ctx)
 	}
 }
 
