@@ -545,16 +545,6 @@ func (e *wfpEngine) deleteFilter(filterId uint64) error {
 	return nil
 }
 
-// takeBack deletes what a change had added before the rest of it failed. A change that is applied
-// piece by piece has no transaction to do so, and by then nobody else knows these ids.
-func (e *wfpEngine) takeBack(ids []uint64) {
-	for _, id := range ids {
-		if err := e.deleteFilter(id); err != nil {
-			KillSwitchWarn("kill switch: permit %d of a failed change stays until the lock is rebuilt or cleared: %v", id, err)
-		}
-	}
-}
-
 // sublayerFilterIds lists every filter in one of our sublayers, including
 // engine-keyed ones a dead process left behind that only enumeration can name.
 func (e *wfpEngine) sublayerFilterIds(subLayer windows.GUID, keep func(*wtFwpmFilter0) bool) ([]uint64, error) {
@@ -800,19 +790,6 @@ func dhcpClientPortConditions() []wtFwpmFilterCondition0 {
 // it never comes from the broadcast address the request was sent to.
 func dhcpReplyConditions() []wtFwpmFilterCondition0 {
 	return dhcpClientPortConditions()
-}
-
-// addPermitDHCP permits UDP 68->67 scoped to remoteCIDR. Unscoped, this
-// outranks block-all for ANY remote IP on port 67 — must stay scoped.
-func (e *wfpEngine) addPermitDHCP(remoteCIDR string) (uint64, error) {
-	addrMask, err := parseV4CIDRAddrMask(remoteCIDR)
-	if err != nil {
-		return 0, err
-	}
-	var pins runtime.Pinner
-	defer pins.Unpin()
-	conditions := append(dhcpClientPortConditions(), v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask))
-	return e.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Allow DHCP "+remoteCIDR, weightLANPermit, cFWP_ACTION_PERMIT, conditions)
 }
 
 // addPermitDHCPBroadcast is the persistent request-side permit: UDP 68->67 to

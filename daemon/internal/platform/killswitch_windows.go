@@ -49,9 +49,9 @@ type windowsKillSwitch struct {
 	lastEndpointIPs []string
 	lastAllowLAN    bool
 
-	// Tunnel permit IDs a previous Update failed to delete; Clear retries them
-	// so a reassigned LUID can't inherit a stale permit.
-	staleTunnelFilterIds []uint64
+	// Permits that a change could not delete. They still let traffic out and nothing else knows
+	// them, so every later change and Reassert's ticks try again.
+	staleFilterIds []uint64
 	// tunnelLUID is the device of the last Update; the egress permit excludes it.
 	tunnelLUID uint64
 
@@ -64,7 +64,7 @@ type windowsKillSwitch struct {
 	forwardLAN bool
 	// forwardWarned is the last forward failure told, so a retry doesn't repeat it.
 	forwardWarned string
-	// permitRetry spaces out Reassert's tries at tunnel and forward permits that failed.
+	// permitRetry spaces out Reassert's tries at permits that could not be added or deleted.
 	permitRetry tickBackoff
 	// bootTimeFailed stops retrying the best-effort boot-time twins every arm.
 	bootTimeFailed bool
@@ -135,8 +135,8 @@ func (ks *windowsKillSwitch) Reassert(ctx context.Context) (bool, error) {
 		err := ks.checkPersistentFilters()
 		if err == nil {
 			if ks.permitRetry.due() {
-				tunnel, forward := ks.restoreTunnelPermit(), ks.reconcileForward()
-				ks.permitRetry.done(tunnel && forward)
+				stale, tunnel, forward := ks.retireStale(), ks.restoreTunnelPermit(), ks.reconcileForward()
+				ks.permitRetry.done(stale == nil && tunnel && forward)
 			}
 			return false, nil
 		}
@@ -214,6 +214,7 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		// Against live engine state, not disk: a corrupt/missing state file
 		// must never read as "filters already match" unverified.
 		if stringSlicesEqual(ks.lastEndpointIPs, ips) && ks.lastAllowLAN == allowLAN {
+			_ = ks.retireStale() // tried again on the next tick
 			ks.reconcileSplit()
 			// Filters already match, but a caller re-arming an existing lock as a
 			// Lockdown lock still has to be recorded — see persistLockedUpgrade.
@@ -225,12 +226,13 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		}
 
 		var endpointIds, lanIds []uint64
-		var staleDeletes []string
+		stale := slices.Clone(ks.staleFilterIds)
 		err = ks.engine.transact(func(func(func() error) error) (err error) {
+			ks.staleFilterIds = slices.Clone(stale) // this runs again if BFE refuses the change as a whole
 			endpointIds, lanIds = make([]uint64, 0, 2*len(ips)), make([]uint64, 0, len(LANAllowPrefixes))
 			defer func() {
 				if err != nil {
-					ks.engine.takeBack(slices.Concat(endpointIds, lanIds))
+					ks.retire(slices.Concat(endpointIds, lanIds))
 				}
 			}()
 			for _, ip := range ips {
@@ -250,12 +252,7 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 				}
 			}
 			// Old permits out last.
-			staleDeletes = nil
-			for _, id := range slices.Concat(ks.endpointFilterIds, ks.lanFilterIds) {
-				if err := ks.engine.deleteFilter(id); err != nil {
-					staleDeletes = append(staleDeletes, fmt.Sprintf("%d: %v", id, err))
-				}
-			}
+			ks.retire(slices.Concat(ks.endpointFilterIds, ks.lanFilterIds))
 			return nil
 		})
 		if err != nil {
@@ -265,9 +262,10 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		ks.lanFilterIds = lanIds
 		ks.lastEndpointIPs = ips
 		ks.lastAllowLAN = allowLAN
-		if len(staleDeletes) > 0 {
-			// Lock is intact, but a departing server's permit survives until Clear.
-			KillSwitchWarn("kill switch re-arm could not retire stale permits (%s)", strings.Join(staleDeletes, "; "))
+		if err := ks.retireStale(); err != nil {
+			// Until they go, every app can still reach the departed server, or the LAN.
+			KillSwitchWarn("kill switch re-arm could not retire the old permits yet: %v", err)
+			ks.permitRetry = tickBackoff{}
 		}
 		ks.reconcileSplit()
 
@@ -356,7 +354,7 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 	// The sweep inside installWindowsLock retired any tunnel permit too; a tunnel
 	// that is still up gets a new one below.
 	ks.tunnelFilterIds = nil
-	ks.staleTunnelFilterIds = nil
+	ks.staleFilterIds = nil
 	ks.forwardTunnelFilterId = 0
 	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
 	// ...and every split permit, so these IDs are the whole split set now.
@@ -461,18 +459,9 @@ func installWindowsLock(engine *wfpEngine, ips []string, allowLAN bool, split wi
 			}
 		}
 
-		// Unicast renewals to the server itself and the LAN ranges themselves,
-		// only when the user opted into LAN access.
+		// Only when the user opted into LAN access. Carries DHCP renewals to the server itself too.
 		ids.lan = make([]uint64, 0, len(LANAllowPrefixes))
 		if allowLAN {
-			for _, cidr := range LANAllowPrefixes {
-				if cidr == "224.0.0.0/4" {
-					continue // multicast — not a DHCP server/relay address
-				}
-				if _, err := engine.addPermitDHCP(cidr); err != nil {
-					return fmt.Errorf("permit DHCP renewal %s: %w", cidr, err)
-				}
-			}
 			for _, cidr := range LANAllowPrefixes {
 				id, err := engine.addPermitIPv4Subnet(cidr)
 				if err != nil {
@@ -574,22 +563,11 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 		return fmt.Errorf("kill switch update: %w", err)
 	}
 
-	// Retire the previous tunnel permits (e.g. reconnect). Keep the ID on a
-	// failed delete: a reassigned LUID could inherit an orphaned permit.
-	for _, id := range ks.tunnelFilterIds {
-		if err := ks.engine.deleteFilter(id); err != nil {
-			KillSwitchWarn("kill switch update could not retire previous tunnel permit %d: %v", id, err)
-			ks.staleTunnelFilterIds = append(ks.staleTunnelFilterIds, id)
-		}
+	// Retire the previous tunnel's permits (e.g. reconnect): a reassigned LUID could inherit them.
+	ks.retire(ks.takeTunnelIds())
+	if err := ks.retireStale(); err != nil {
+		KillSwitchWarn("kill switch update could not retire the previous permits yet: %v", err)
 	}
-	ks.tunnelFilterIds = nil
-	if ks.forwardTunnelFilterId != 0 {
-		if err := ks.engine.deleteFilter(ks.forwardTunnelFilterId); err != nil {
-			ks.staleTunnelFilterIds = append(ks.staleTunnelFilterIds, ks.forwardTunnelFilterId)
-		}
-		ks.forwardTunnelFilterId = 0
-	}
-	ks.retireStaleTunnelFilters()
 
 	ks.tunnelLUID = luid
 	if err := ks.permitTunnel(luid); err != nil {
@@ -611,7 +589,7 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 func (ks *windowsKillSwitch) permitTunnel(luid uint64) error {
 	ids, err := ks.engine.addPermitTunnelInterface(luid)
 	if err != nil {
-		ks.engine.takeBack(ids)
+		ks.retire(ids)
 		return err
 	}
 	ks.tunnelFilterIds = ids
@@ -631,16 +609,38 @@ func (ks *windowsKillSwitch) restoreTunnelPermit() (ok bool) {
 	return true
 }
 
-// retireStaleTunnelFilters retries deleting tunnel permits that a previous
-// call could not remove. Called with ks.mu held.
-func (ks *windowsKillSwitch) retireStaleTunnelFilters() {
-	remaining := ks.staleTunnelFilterIds[:0]
-	for _, id := range ks.staleTunnelFilterIds {
+// takeTunnelIds gives up the tunnel's permits, for the caller to delete. ks.mu held.
+func (ks *windowsKillSwitch) takeTunnelIds() []uint64 {
+	ids := ks.tunnelFilterIds
+	if ks.forwardTunnelFilterId != 0 {
+		ids = append(ids, ks.forwardTunnelFilterId)
+	}
+	ks.tunnelFilterIds, ks.forwardTunnelFilterId = nil, 0
+	return ids
+}
+
+// retire deletes permits; those that would not go are kept as stale. ks.mu held.
+func (ks *windowsKillSwitch) retire(ids []uint64) {
+	for _, id := range ids {
 		if err := ks.engine.deleteFilter(id); err != nil {
-			remaining = append(remaining, id)
+			ks.staleFilterIds = append(ks.staleFilterIds, id)
 		}
 	}
-	ks.staleTunnelFilterIds = remaining
+}
+
+// retireStale tries the stale permits again. Never within a transaction: an abort would bring them
+// back after they were forgotten. ks.mu held.
+func (ks *windowsKillSwitch) retireStale() error {
+	var left []uint64
+	var errs []error
+	for _, id := range ks.staleFilterIds {
+		if err := ks.engine.deleteFilter(id); err != nil {
+			left = append(left, id)
+			errs = append(errs, fmt.Errorf("%d: %w", id, err))
+		}
+	}
+	ks.staleFilterIds = left
+	return errors.Join(errs...)
 }
 
 // resolveTunnelLUID prefers the LUID the caller already holds for the live
@@ -735,9 +735,9 @@ func (ks *windowsKillSwitch) disarm() error {
 			errs = append(errs, fmt.Sprintf("tunnel permit %d: %v", id, err))
 		}
 	}
-	for _, id := range ks.staleTunnelFilterIds {
+	for _, id := range ks.staleFilterIds {
 		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("stale tunnel permit %d: %v", id, err))
+			errs = append(errs, fmt.Sprintf("stale permit %d: %v", id, err))
 		}
 	}
 	for _, id := range append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId) {
@@ -790,7 +790,7 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.lastEndpointIPs = nil
 	ks.lastAllowLAN = false
 	ks.tunnelFilterIds = nil
-	ks.staleTunnelFilterIds = nil
+	ks.staleFilterIds = nil
 	ks.forwardTunnelFilterId = 0
 	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
 	ks.forwardWarned = ""
@@ -965,18 +965,9 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 	if !ks.active || ks.engine == nil {
 		return nil
 	}
-	for _, id := range append(append([]uint64(nil), ks.tunnelFilterIds...), ks.forwardTunnelFilterId) {
-		if id == 0 {
-			continue
-		}
-		if err := ks.engine.deleteFilter(id); err != nil {
-			ks.staleTunnelFilterIds = append(ks.staleTunnelFilterIds, id)
-		}
-	}
-	ks.tunnelFilterIds, ks.forwardTunnelFilterId = nil, 0
-	ks.retireStaleTunnelFilters()
-	if len(ks.staleTunnelFilterIds) > 0 {
-		return fmt.Errorf("kill switch drop tunnel: %d permits could not be retired", len(ks.staleTunnelFilterIds))
+	ks.retire(ks.takeTunnelIds())
+	if err := ks.retireStale(); err != nil {
+		return fmt.Errorf("kill switch drop tunnel: %w", err)
 	}
 	if _, err := updateTunnelInterfaceState(""); err != nil {
 		KillSwitchWarn("kill switch drop tunnel: state reload failed, leaving persisted state untouched: %v", err)
@@ -1166,18 +1157,19 @@ func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) error {
 }
 
 // swapFilters adds the new filters and retires old in one transaction, new in
-// before old out; after any failure none of the new ones is left.
+// before old out; after any failure none of the new ones is left. It takes them
+// back itself, as a change applied piece by piece has no transaction to do so.
 func (ks *windowsKillSwitch) swapFilters(old []uint64, add func() ([]uint64, error)) ([]uint64, error) {
 	var ids []uint64
 	err := ks.engine.transact(func(func(func() error) error) error {
 		var err error
 		if ids, err = add(); err != nil {
-			ks.engine.takeBack(ids)
+			ks.retire(ids)
 			return err
 		}
 		for _, id := range old {
 			if err := ks.engine.deleteFilter(id); err != nil {
-				ks.engine.takeBack(ids)
+				ks.retire(ids)
 				return fmt.Errorf("retire permit %d: %w", id, err)
 			}
 		}

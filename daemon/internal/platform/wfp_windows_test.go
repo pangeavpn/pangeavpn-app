@@ -182,11 +182,6 @@ func TestDHCPRequestPermitsNameTheirServers(t *testing.T) {
 	h := newWindowsSplitHarness(t)
 	h.arm([]string{"203.0.113.5"}, true)
 	want := map[string]string{"PangeaVPN Allow DHCP Broadcast": "255.255.255.255/32"}
-	for _, cidr := range LANAllowPrefixes {
-		if cidr != "224.0.0.0/4" {
-			want["PangeaVPN Allow DHCP "+cidr] = cidr
-		}
-	}
 	seen := map[string]bool{}
 	for _, f := range h.bfe.withPrefix("PangeaVPN Allow DHCP ") {
 		if f.name == "PangeaVPN Allow DHCP Reply" { // comes from any server or relay
