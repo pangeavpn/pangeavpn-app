@@ -408,6 +408,7 @@ func TestWFPConditionValuesAreNeverOnTheStack(t *testing.T) {
 	watch := &stackWatchBFE{fakeBFE: h.bfe, top: uintptr(unsafe.Pointer(&base)), seen: map[wtFwpDataType]int{}}
 	openWFPEngine = func() (*wfpEngine, error) { return &wfpEngine{handle: 1, calls: watch}, nil }
 
+	h.tailscale = 77
 	h.arm([]string{"203.0.113.5"}, true)
 	if err := h.ks.Update(t.Context(), TunnelRef{WindowsLUID: 7}); err != nil {
 		t.Fatal(err)
