@@ -246,7 +246,8 @@ func TestMatchDeviceMTU_RebuildsWhenTheResizeRacesAClose(t *testing.T) {
 func TestStopWindows_SaysSoBeforeTheAdapterGoes(t *testing.T) {
 	session := newLiveSession(t, newChannelTun(), 1420)
 	session.windowsLUID = 0 // nothing real to clean up
-	m := newSwitchManager(session)
+	m := &wireGuardGoManager{logs: state.NewLogStore(64), sessions: map[string]*tunnelSession{}}
+	m.storeSession(sanitizeTunnelName(testSwitchTunnelKey), session)
 	calls := 0
 	m.SetBeforeClose(func() { calls++ })
 
