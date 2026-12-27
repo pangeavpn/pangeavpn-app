@@ -142,12 +142,21 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		return fmt.Errorf("add policy routing: %w", err)
 	}
 
-	// Configure DNS via D-Bus (systemd-resolved) or resolv.conf fallback.
+	persist := func(dns *linuxDNSOverride, backup linuxResolvSymlinkBackup) {
+		persisted := newLinuxPersistedSession(interfaceName, allowedIPs, endpointRoutes, routeOwnership, dns, backup)
+		if perr := persistLinuxSessionState(tunnelKey, persisted); perr != nil {
+			m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("persist network pre-state failed: %v", perr))
+		}
+	}
+
+	// Configure DNS via D-Bus (systemd-resolved) or resolv.conf fallback. What resolv.conf held is on
+	// disk before it changes: a daemon that dies in between would leave the machine without a resolver.
 	var linuxDNS *linuxDNSOverride
 	var symlinkBackup linuxResolvSymlinkBackup
 	if len(parsed.dnsServers) > 0 {
-		override, backup, dnsErr := applyLinuxDNSServers(interfaceName, parsed.dnsServers)
+		override, backup, dnsErr := applyLinuxDNSServers(interfaceName, parsed.dnsServers, persist)
 		if dnsErr != nil {
+			clearLinuxSessionState(tunnelKey)
 			removeLinuxPolicyRouting(interfaceName, allowedIPs, endpointRoutes)
 			removeLinuxEndpointRoutes(endpointRoutes, routeOwnership)
 			closeDevice(dev)
@@ -172,10 +181,7 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		endpointRouteOwnership: routeOwnership,
 	})
 
-	persisted := newLinuxPersistedSession(interfaceName, allowedIPs, endpointRoutes, routeOwnership, linuxDNS, symlinkBackup)
-	if perr := persistLinuxSessionState(tunnelKey, persisted); perr != nil {
-		m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("persist network pre-state failed: %v", perr))
-	}
+	persist(linuxDNS, symlinkBackup)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard started for %s on %s (in-process)", profile.TunnelName, interfaceName))
 	return nil
