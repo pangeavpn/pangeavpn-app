@@ -444,3 +444,35 @@ func TestWindowsTunnelPermitIsDroppedBetweenFailedRebuilds(t *testing.T) {
 		t.Fatalf("the rebuild brought back %d tunnel permits", n)
 	}
 }
+
+// When Windows' filter engine restarts, every handle to it dies and only the lasting filters return.
+func TestWindowsRestartOfTheFilterEngine(t *testing.T) {
+	t.Run("connected", func(t *testing.T) {
+		h := newReassertHarness(t)
+		h.connect()
+		h.bfe.restart()
+		if len(h.bfe.named(tunnelName)) != 0 {
+			t.Fatal("the restart kept the tunnel's permit; the rest of the test would prove nothing")
+		}
+		h.reassert(true)
+		h.assertConnected()
+		h.reassert(false)
+	})
+	t.Run("disconnect right after it", func(t *testing.T) {
+		h := newReassertHarness(t)
+		h.connect()
+		h.bfe.restart()
+		// A number of ours that is now another program's.
+		theirs := &fakeFilter{id: h.ks.tunnelFilterIds[0], name: "theirs"}
+		h.bfe.installed[theirs.id] = theirs
+		if err := h.ks.Clear(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.bfe.installed) != 1 || h.bfe.installed[theirs.id] != theirs {
+			t.Fatalf("filters %v, want only the other program's", h.bfe.installed)
+		}
+		if h.ks.Active() || h.ks.HasRemnants() {
+			t.Fatal("the lock is still there")
+		}
+	})
+}
