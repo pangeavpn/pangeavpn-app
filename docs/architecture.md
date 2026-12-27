@@ -512,9 +512,11 @@ clears it.
 (WSL2, Hyper-V NAT, Docker, libvirt), which never reaches the socket-level
 rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
 the tunnel interface; nftables and iptables carry a `forward` chain beside
-`output`. Frames bridged between containers on the same bridge keep working.
-VMs bridged straight onto the physical NIC sit below the host stack, and no
-platform can cover them. Guests may reach [excluded ranges](#split-tunnelling)
+`output`. Frames bridged between containers on the same bridge keep working. When
+a network card is itself a port of the bridge, nftables also stops what the
+guests send out through it; the iptables fallback can't tell those frames apart
+and lets them pass. On Windows and macOS, VMs bridged straight onto the physical
+NIC sit below the host stack, and nothing can cover them there. Guests may reach [excluded ranges](#split-tunnelling)
 too. On Linux the `forward` chain lets traffic from an excluded range through
 only as the reply to a connection a guest opened (conntrack's reply direction).
 A guest whose own subnet lies inside an excluded range therefore can't open
@@ -525,8 +527,29 @@ service, say) are forwarded and its replies pass.
 **At boot**, the lock has to be back before the network is. Windows installs
 boot-time twins of the persistent filters to cover the window before the Base
 Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
-`network-pre.target`. macOS enables pf from a LaunchDaemon whenever a kill
-switch anchor is on disk.
+`network-pre.target`, but after any firewall service, since those may start by
+emptying the kernel's rules; it tries three times before it gives up. macOS
+enables pf from a LaunchDaemon whenever a kill switch anchor is on disk.
+
+**While it's on**, the health loop looks at the live rules every few seconds,
+connected or not, and puts them back if another program has flushed, disabled or
+overruled them. That program needs root, and until the next look the traffic it
+let out is out. Reloading the lock never opens it: nftables keeps its chains and
+swaps their contents, iptables fills a second chain first, and pf replaces an
+anchor's rules in one step.
+
+**When a tunnel goes**, its permit goes first, so nothing is let into an
+interface that no longer exists. A daemon that crashes can't do that. macOS gives
+the number of a freed `utun` to the next program that asks, so there the permit
+also names the tunnel's own address, and another VPN's traffic doesn't match.
+
+**macOS can send around pf.** Apple's own apps and anything on `URLSession` or
+Network.framework may use its user-space network stack, whose packets pf never
+sees. macOS turns that off, and ends the connections it has, once pf holds an
+anchor that isn't Apple's. The daemon therefore hooks its anchor into pf at every
+start, long before there is a lock. The anchor's two block rules are `quick`:
+macOS adds rules after ours for Internet Sharing and virtual machines, and the
+last match would win.
 
 **Allow LAN** opens the local ranges but not the resolvers on them. DNS and
 DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every platform,
