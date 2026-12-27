@@ -540,9 +540,9 @@ swaps their contents, iptables fills a second chain first, and pf replaces an
 anchor's rules in one step.
 
 **When a tunnel goes**, its permit goes first, so nothing is let into an
-interface that no longer exists. A daemon that crashes can't do that. macOS gives
-the number of a freed `utun` to the next program that asks, so there the permit
-also names the tunnel's own address, and another VPN's traffic doesn't match.
+interface that no longer exists. A daemon that crashes can't do that. macOS deals
+out the lowest free `utun` number, so there the tunnel asks for one from 200 on,
+and no other program's tunnel gets the name that the lock still lets through.
 
 **macOS can send around pf.** Apple's own apps and anything on `URLSession` or
 Network.framework may use its user-space network stack, whose packets pf never
