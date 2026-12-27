@@ -107,6 +107,8 @@ type KillSwitchState struct {
 	AllowLAN        bool     `json:"allowLAN,omitempty"`
 	EndpointIPs     []string `json:"endpointIPs"`
 	TunnelInterface string   `json:"tunnelInterface,omitempty"`
+	// TunnelAddresses are what TunnelInterface had when it was let through; only macOS needs them.
+	TunnelAddresses []string `json:"tunnelAddresses,omitempty"`
 	// Locked marks an intentional Lockdown lock that must survive daemon
 	// restarts rather than being cleared as stale crash leftover.
 	Locked bool `json:"locked,omitempty"`

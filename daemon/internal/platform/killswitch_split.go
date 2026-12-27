@@ -150,6 +150,8 @@ func withoutDaemonIPs(ips, daemon []string) []string {
 type ksRules struct {
 	EndpointIPs []string
 	Tunnel      string
+	// TunnelAddrs is for pf only: macOS gives the number of a tunnel that is gone to the next program's.
+	TunnelAddrs []string
 	AllowLAN    bool
 	Split       splitPermits
 	// OuterBridges is for nft only, which can't tell a bridged frame from a routed packet by itself.
