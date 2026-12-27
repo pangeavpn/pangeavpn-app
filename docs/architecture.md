@@ -557,9 +557,12 @@ Internet Sharing and virtual machines, and the last match would win.
 
 **Allow LAN** opens the local ranges but not the resolvers on them. DNS and
 DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every platform,
-because a router that forwards lookups upstream is a DNS leak. A resolver named
-in the profile is routed into the tunnel, so it doesn't need a permit of its
-own. On macOS the pf anchor also blocks unsolicited inbound traffic, letting in
+because a router that forwards lookups upstream is a DNS leak. On Windows that
+goes for the machine's own programs. A WSL2, Hyper-V or Docker guest sends its
+packets through the machine, where Windows judges them by address only, so a
+guest that asks the router for a name still gets an answer. A resolver named in
+the profile is routed into the tunnel, so it doesn't need a permit of its own.
+On macOS the pf anchor also blocks unsolicited inbound traffic, letting in
 only loopback, the DHCP reply and (under Allow LAN) the LAN. It flushes pf's
 state table when the lock first lands, so connections opened earlier can't
 outlive it.
