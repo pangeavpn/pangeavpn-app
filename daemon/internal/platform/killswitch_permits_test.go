@@ -47,6 +47,22 @@ func TestTheLockHasTheRulesWrittenDownAndNoOthers(t *testing.T) {
 		}
 		fmt.Fprintf(&b, "---- pf\n%s", pfEvaluatedRules(t, s.rules, 4242))
 	}
+	// What pf's own anchors for Tailscale hold: which of its rules hook them, the states above show.
+	for _, s := range []struct {
+		name string
+		pfTailscale
+	}{
+		{"no Tailscale", pfTailscale{Tunnel: "utun9"}},
+		{"Tailscale up, no VPN", pfTailscale{Interface: "utun4", Running: true}},
+		{"Tailscale starting, connected", pfTailscale{Running: true, Tunnel: "utun9"}},
+		{"Tailscale stopped, its interface still there", pfTailscale{Interface: "utun4", Tunnel: "utun9"}},
+		{"Tailscale up, connected", pfTailscale{Interface: "utun4", Running: true, Tunnel: "utun9"}},
+	} {
+		fmt.Fprintf(&b, "\n======== %s\n", s.name)
+		for anchor, rules := range [][]string{pfTailscaleRules(s.pfTailscale), pfSteerRules(s.pfTailscale), pfTranslationRules(s.pfTailscale)} {
+			fmt.Fprintf(&b, "---- pf %s\n%s", []string{"Tailscale's anchor", "steering anchor", "translation"}[anchor], strings.Join(append(rules, ""), "\n"))
+		}
+	}
 	got := b.String()
 	if *updateRules {
 		if err := os.WriteFile(lockRulesFile, []byte(got), 0o644); err != nil {
