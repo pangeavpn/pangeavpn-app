@@ -2230,6 +2230,18 @@ func (s *Service) storedControlPlaneHosts() []string {
 	return out
 }
 
+// IsStoredResolver reports whether a stored profile sends its lookups to addr. No lock may open
+// that address, with a session or without: the lookups would leave in clear.
+func (s *Service) IsStoredResolver(addr netip.Addr) bool {
+	ip := addr.Unmap().String()
+	for _, profile := range s.config.Get().Profiles {
+		if slices.ContainsFunc(wg.Resolvers(profile.WireGuard), func(server string) bool { return hostKey(server) == ip }) {
+			return true
+		}
+	}
+	return false
+}
+
 // persistedEndpoints is what a re-arm from disk may permit to every app. A lock saved by an
 // older version may hold a named CDN edge's resolved addresses, so only vouched ones stay.
 func (s *Service) persistedEndpoints(st platform.KillSwitchState) []string {

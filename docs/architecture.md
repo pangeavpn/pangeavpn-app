@@ -581,6 +581,11 @@ stored profile already carries (the hub, and the transports the hub handed out).
 Any other address is refused, since the hub is reachable through the tunnel at
 that point.
 
+**What can get a permit.** An address that is open to every app has to be public
+and must not be a resolver of a stored profile, whether a profile, a lookup or
+the saved lock named it. A name opens eight addresses at most. An answer without
+a public address, such as a captive portal gives, counts as a failed lookup.
+
 **Lockdown mode** keeps the kill switch on after disconnect, deliberately, and
 records that choice in `killswitch-state.json`. The retained lock permits only
 the hub. The departing server's endpoints and the dead tunnel's interface permit
