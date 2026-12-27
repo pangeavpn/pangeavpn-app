@@ -571,6 +571,7 @@ type darwinRouteEntry struct {
 	ifIndex     int
 	host        bool
 	viaGateway  bool
+	scoped      bool // it serves only sockets tied to its interface
 }
 
 // darwinIPv4Routes reads the kernel's IPv4 routing table directly, rather
@@ -606,6 +607,7 @@ func darwinIPv4Routes() ([]darwinRouteEntry, error) {
 			ifIndex:     routeMessage.Index,
 			host:        routeMessage.Flags&syscall.RTF_HOST != 0,
 			viaGateway:  routeMessage.Flags&syscall.RTF_GATEWAY != 0,
+			scoped:      routeMessage.Flags&syscall.RTF_IFSCOPE != 0,
 		}
 		if gateway, ok := darwinInet4Addr(routeMessage.Addrs, syscall.RTAX_GATEWAY); ok {
 			entry.gateway = gateway
@@ -638,10 +640,10 @@ func darwinMaskBits(addrs []route.Addr) int {
 }
 
 // darwinDefaultGateway picks the next hop the bypass hangs off: a real 0.0.0.0/0 with a usable
-// gateway, never the tunnel's own. Ties break on the lower interface index so calls agree.
+// gateway, never the tunnel's own. With Wi-Fi and a cable both on, each network has one, scoped to its
+// interface but for that of the network macOS prefers. Ties break on the lower interface index so calls agree.
 func darwinDefaultGateway(entries []darwinRouteEntry, tunnelIndex int) (netip.Addr, bool) {
-	var best netip.Addr
-	bestIndex := 0
+	var best darwinRouteEntry
 	found := false
 
 	for _, entry := range entries {
@@ -654,20 +656,22 @@ func darwinDefaultGateway(entries []darwinRouteEntry, tunnelIndex int) (netip.Ad
 		if !entry.gateway.IsValid() || entry.gateway.IsUnspecified() {
 			continue
 		}
-		if !found || entry.ifIndex < bestIndex {
-			best, bestIndex, found = entry.gateway, entry.ifIndex, true
+		if !found || best.scoped && !entry.scoped || best.scoped == entry.scoped && entry.ifIndex < best.ifIndex {
+			best, found = entry, true
+		}
+	}
+	return best.gateway, found
+}
+
+// darwinHostRoute finds what a socket tied to no interface follows to destination: a route scoped to
+// one only counts without any other, as an ARP entry is.
+func darwinHostRoute(entries []darwinRouteEntry, destination netip.Addr) (best darwinRouteEntry, found bool) {
+	for _, entry := range entries {
+		if entry.host && entry.destination == destination && (!found || best.scoped && !entry.scoped) {
+			best, found = entry, true
 		}
 	}
 	return best, found
-}
-
-func darwinHostRoute(entries []darwinRouteEntry, destination netip.Addr) (darwinRouteEntry, bool) {
-	for _, entry := range entries {
-		if entry.host && entry.destination == destination {
-			return entry, true
-		}
-	}
-	return darwinRouteEntry{}, false
 }
 
 // endpointRouteNeedsRepair reports whether the bypass has stopped doing its
