@@ -12,6 +12,7 @@ import (
 
 	"golang.zx2c4.com/wireguard/tun"
 
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
@@ -60,6 +61,7 @@ func takeDarwinExtra(tunnelKey string) *darwinSessionExtra {
 // Callers invoke it explicitly at startup; it is no longer an import side effect.
 func RestoreOrphanedState() {
 	restoreOrphanedDarwinDNSState()
+	platform.RestoreTCPOffload()
 }
 
 func (m *wireGuardGoManager) Start(ctx context.Context, profile state.WireGuardProfile) error {

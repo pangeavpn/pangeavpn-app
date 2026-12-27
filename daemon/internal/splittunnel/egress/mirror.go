@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -17,62 +16,114 @@ const (
 
 // routeMirror keeps a scoped copy of the primary default route for IP_BOUND_IF sockets: with the
 // tunnel's 0.0.0.0/1 installed, XNU's last-resort unscoped-default lookup resolves to that /1 instead.
+// The table has room for one copy, so all who need it share one mirror, each with a mirrorHold.
 type routeMirror struct {
 	fetch func() ([]ribRoute, error)
 	run   func(args ...string) error
 	iface func(index int) (name string, up bool)
 	now   func() time.Time
-	log   *rateLog
 
-	// Atomic so setWanted, called under the network lock, never waits behind a sync's route commands.
-	unwanted atomic.Bool
+	// Its own lock, so setWanted, called under the network lock, never waits behind a sync's route commands.
+	wantMu sync.Mutex
+	wants  map[*mirrorHold]bool
 
 	mu         sync.Mutex
-	closed     bool
 	staleSince map[scopedDefault]time.Time
 	failed     scopedDefault
 	retryAt    time.Time
 }
 
-func newRouteMirror(fetch func() ([]ribRoute, error), run func(args ...string) error, iface func(int) (string, bool), log *rateLog) *routeMirror {
-	return &routeMirror{fetch: fetch, run: run, iface: iface, now: time.Now, log: log, staleSince: make(map[scopedDefault]time.Time)}
+func newRouteMirror(fetch func() ([]ribRoute, error), run func(args ...string) error, iface func(int) (string, bool)) *routeMirror {
+	return &routeMirror{fetch: fetch, run: run, iface: iface, now: time.Now, wants: make(map[*mirrorHold]bool), staleSince: make(map[scopedDefault]time.Time)}
 }
 
-// setWanted says whether off-tunnel sockets need the mirror now; the next sync acts on it.
-func (m *routeMirror) setWanted(wanted bool) {
-	m.unwanted.Store(!wanted)
+// mirrorHold is one party's say in whether the mirror is there: it goes when nobody wants it.
+type mirrorHold struct {
+	m      *routeMirror
+	log    *rateLog
+	closed bool // under m.mu
+	owes   bool // under m.mu: letting go left a mirror behind
 }
 
-func (m *routeMirror) sync(routes []ribRoute) {
+// hold joins the mirror, wanting it from the start.
+func (m *routeMirror) hold(log *rateLog) *mirrorHold {
+	h := &mirrorHold{m: m, log: log}
+	h.setWanted(true)
+	return h
+}
+
+// setWanted says whether its sockets need the mirror now; the next sync acts on it. It returns
+// what it said before.
+func (h *mirrorHold) setWanted(wanted bool) bool {
+	h.m.wantMu.Lock()
+	defer h.m.wantMu.Unlock()
+	was := h.m.wants[h]
+	if wanted {
+		h.m.wants[h] = true
+	} else {
+		delete(h.m.wants, h)
+	}
+	return was
+}
+
+func (m *routeMirror) wanted() bool {
+	m.wantMu.Lock()
+	defer m.wantMu.Unlock()
+	return len(m.wants) > 0
+}
+
+// sync reads the routes and brings the mirror in line with them. Both under one lock: two holders
+// acting on the same reading would each add it.
+func (h *mirrorHold) sync() ([]ribRoute, error) {
+	m := h.m
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed {
-		return
+	routes, err := m.fetch()
+	if err != nil || h.closed {
+		return routes, err
 	}
 	plan := planDarwinMirror(routes, m.iface)
-	if m.unwanted.Load() {
+	if !m.wanted() {
 		plan.Remove, plan.Add = darwinMirrors(routes, m.iface), nil
 	}
-	m.removeStale(plan)
+	m.removeStale(plan, h.log)
 	if plan.Add == nil {
-		return
+		return routes, nil
 	}
 	now := m.now()
 	if *plan.Add == m.failed && now.Before(m.retryAt) {
-		return
+		return routes, nil
 	}
 	if err := m.run(mirrorArgs("add", *plan.Add)...); err != nil {
 		m.failed, m.retryAt = *plan.Add, now.Add(mirrorAddBackoff)
-		m.log.log("mirror-add", "split egress: adding the scoped default route on %s failed: %v", plan.Add.Name, err)
-		return
+		h.log.log("mirror-add", "adding the scoped default route on %s failed: %v", plan.Add.Name, err)
+		return routes, nil
 	}
 	m.failed = scopedDefault{}
-	m.log.log("mirror-on", "split egress: scoped default route added on %s for off-tunnel sockets", plan.Add.Name)
+	h.log.log("mirror-on", "scoped default route added on %s for sockets tied to it", plan.Add.Name)
+	return routes, nil
+}
+
+// keep is for a holder without a dialer: it holds the mirror while wanted, and lets go otherwise.
+// Called often, as only a sync notices that the default route has moved.
+func (h *mirrorHold) keep(wanted bool) {
+	was := h.setWanted(wanted)
+	if wanted {
+		if _, err := h.sync(); err != nil {
+			h.log.log("mirror-add", "reading routes to add the scoped default failed: %v", err)
+		}
+		return
+	}
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	if was || h.owes {
+		h.owes = !h.release()
+	}
 }
 
 // removeStale deletes a mirror on the primary at once: configd never scopes the primary's own default.
 // Elsewhere it waits for a later sync, as configd may have just replaced it at that key.
-func (m *routeMirror) removeStale(plan mirrorPlan) {
+func (m *routeMirror) removeStale(plan mirrorPlan, log *rateLog) {
 	now := m.now()
 	seen := make(map[scopedDefault]bool, len(plan.Remove))
 	var due []scopedDefault
@@ -92,38 +143,52 @@ func (m *routeMirror) removeStale(plan mirrorPlan) {
 			delete(m.staleSince, r)
 		}
 	}
-	m.remove(due)
+	m.remove(due, log)
 }
 
-// disable makes the mirror inert from the start: no sync adds or removes, and close is a no-op.
-func (m *routeMirror) disable() {
-	m.mu.Lock()
-	m.closed = true
-	m.mu.Unlock()
+// disable makes the hold inert from the start: its sync only reads, and its close is a no-op.
+func (h *mirrorHold) disable() {
+	h.setWanted(false)
+	h.m.mu.Lock()
+	h.closed = true
+	h.m.mu.Unlock()
 }
 
-// close removes every mirror, so a stopped daemon leaves no scoped default behind.
-func (m *routeMirror) close() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed {
+// close lets go for good. The last to do so removes every mirror, so a stopped daemon leaves none behind.
+func (h *mirrorHold) close() {
+	h.setWanted(false)
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	if h.closed {
 		return
 	}
-	m.closed = true
-	routes, err := m.fetch()
+	h.closed = true
+	h.release()
+}
+
+// release removes every mirror unless another holder wants it, and says whether that is settled.
+// m.mu held.
+func (h *mirrorHold) release() bool {
+	if h.m.wanted() {
+		return true
+	}
+	routes, err := h.m.fetch()
 	if err != nil {
-		m.log.log("mirror-del", "split egress: reading routes to remove the scoped default failed: %v", err)
-		return
+		h.log.log("mirror-del", "reading routes to remove the scoped default failed: %v", err)
+		return false
 	}
-	m.remove(darwinMirrors(routes, m.iface))
+	return h.m.remove(darwinMirrors(routes, h.m.iface), h.log)
 }
 
-func (m *routeMirror) remove(mirrors []scopedDefault) {
+func (m *routeMirror) remove(mirrors []scopedDefault, log *rateLog) bool {
+	ok := true
 	for _, r := range mirrors {
 		if err := m.run(mirrorArgs("delete", r)...); err != nil {
-			m.log.log("mirror-del", "split egress: removing the scoped default route on %s failed: %v", r.Name, err)
+			log.log("mirror-del", "removing the scoped default route on %s failed: %v", r.Name, err)
+			ok = false
 		}
 	}
+	return ok
 }
 
 // mirrorArgs always passes -ifscope: without it a delete would take the system's own default route.

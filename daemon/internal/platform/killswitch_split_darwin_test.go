@@ -76,6 +76,10 @@ func newDarwinSplitHarness(t *testing.T) *darwinSplitHarness {
 		return nil
 	}
 	splitEgressGID = func() (int, error) { return h.gid, h.gidErr }
+	prevFind, prevLoad := findTailscale, pfLoadTailscale
+	t.Cleanup(func() { findTailscale, pfLoadTailscale = prevFind, prevLoad })
+	findTailscale = func() (bool, string) { return false, "" }
+	pfLoadTailscale = func(context.Context, pfTailscale) error { return nil }
 	return h
 }
 

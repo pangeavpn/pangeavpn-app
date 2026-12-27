@@ -593,14 +593,16 @@ On macOS, a socket pinned with `IP_BOUND_IF` has no route once the tunnel's
 `0.0.0.0/1` is installed: XNU's last-resort lookup of the unscoped default
 matches that `/1`, and configd never scopes the primary interface's own default.
 So while apps are excluded and a tunnel is up (the egress permit's condition),
-the daemon keeps a scoped copy of the primary default (`route add -ifscope <if>
--proto2 default <gw>`). It follows the gateway and the primary interface, and it
-is removed when it stops being wanted, on shutdown, and after a crash at the next
-start or by the uninstaller. On the primary interface the kernel prefers it to
-configd's default even for unscoped lookups, which is why it must track configd;
-it lags by at most one refresh. A copy left on an interface that lost primary
-status is only removed on a later refresh, because configd may have just taken
-that key over. `RTF_PROTO2` lets the daemon's routing-table readers tell it apart.
+or while the lock steers [Tailscale's packets](#beside-tailscale), the daemon
+keeps a scoped copy of the primary default (`route add -ifscope <if> -proto2
+default <gw>`). The two share one copy, which goes when neither wants it. It
+follows the gateway and the primary interface, and it is removed when it stops
+being wanted, on shutdown, and after a crash at the next start or by the
+uninstaller. On the primary interface the kernel prefers it to configd's default
+even for unscoped lookups, which is why it must track configd; it lags by at
+most one refresh. A copy left on an interface that lost primary status is only
+removed on a later refresh, because configd may have just taken that key over.
+`RTF_PROTO2` lets the daemon's routing-table readers tell it apart.
 
 The split permits live only in the kill switch's memory. A restarted daemon
 never re-arms them from disk; each bring-up applies them again from
@@ -668,6 +670,7 @@ interface, where the lock drops them too.
 | --- | --- | --- |
 | Linux | By name, `tailscale0` | An ip rule at 1290, ahead of Tailscale's, sends its mark (`0x80000/0xff0000`) to table `51820` |
 | Windows | By its fixed adapter GUID, looked up on each health tick because the LUID changes when Tailscale restarts | Tailscale binds to whichever interface has the cheapest `0.0.0.0/0`, so the tunnel gets that route |
+| macOS | By its `fd7a:115c:a1e0::/48` address, as interface numbers change | Tailscale ties its sockets to the physical interface and refuses tunnels, so pf steers what they send into the tunnel |
 
 On Windows the tunnel already has that route when nothing is carved out of
 `AllowedIPs`. With Allow LAN (the default) or excluded ranges it doesn't, so while
@@ -678,6 +681,17 @@ the same range and lets a restarted daemon find and remove them. They go in befo
 the anchor and come out after it, and if one can't be added there is no anchor:
 Tailscale then stays blocked, and the VPN is unaffected.
 
+On macOS no route can bring Tailscale's sockets into the tunnel, so the lock does.
+While a Tailscale process runs, a `route-to` rule in the anchor's last child
+(`steer`) catches TCP and UDP that a local socket sends to a public address out of
+any interface but the tunnel, and that every earlier rule refused. A `nat` rule
+gives those packets the tunnel's address and keeps their port. It has to sit in a
+nat anchor, so it is under `com.apple/pangeavpn.tailscale`, which every Mac's
+`pf.conf` evaluates. The state it makes is bound to the tunnel, or pf would match
+it on the physical interface and let the flow's next packet out there. Steering
+waits for the process and not for Tailscale's address, because Tailscale signs in
+through us. The rules live in kernel memory only: the boot job never loads them.
+
 Limits:
 
 - A Tailscale exit node can't be used beside the VPN. No public address may enter
@@ -686,7 +700,9 @@ Limits:
 - Under Lockdown with no tunnel up, the tailnet is unreachable.
 - Guests (WSL2, Docker) can't reach the tailnet while the lock is on, and the
   machine can't serve as a subnet router or exit node itself.
-- macOS isn't covered yet: Tailscale stops there while the VPN is up.
+- On macOS, steering applies to any program that ties a socket to the physical
+  interface, not only Tailscale: while Tailscale runs, such traffic goes through
+  the tunnel instead of being dropped.
 
 ## State machine and health
 

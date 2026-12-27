@@ -17,8 +17,8 @@ const pfSplitAnchor = "split"
 // Untagged so the ruleset text is testable off-macOS; applying it lives in
 // killswitch_darwin.go.
 
-// buildPFRules generates the PF ruleset for the kill-switch anchor file; the split
-// rules go to the child anchor it hooks (pfSplitRules), never into the file.
+// buildPFRules generates the PF ruleset for the kill-switch anchor file; the split and Tailscale
+// rules go to the child anchors it hooks (pfSplitRules, pfTailscaleRules), never into the file.
 func buildPFRules(r ksRules) (string, error) {
 	tunnelInterface := r.Tunnel
 	if tunnelInterface != "" && !tunnelNamePattern.MatchString(tunnelInterface) {
@@ -31,6 +31,10 @@ func buildPFRules(r ksRules) (string, error) {
 	// (unchecksummed TSO segments), which cut the app off from the daemon.
 	rules = append(rules, "pass out quick on lo0 all no state")
 	rules = append(rules, "pass in quick on lo0 all no state")
+
+	// Ahead of the endpoint and resolver rules: Tailscale's own resolver answers on its interface,
+	// and our endpoints must never go there.
+	rules = append(rules, fmt.Sprintf("anchor %q", pfTailscaleAnchor))
 
 	// Allow traffic to VPN transport endpoint IPs, v4 and v6 alike.
 	for _, ip := range r.EndpointIPs {
@@ -55,6 +59,7 @@ func buildPFRules(r ksRules) (string, error) {
 		rules = append(rules, pfAllowLANRules()...)
 	}
 	rules = append(rules, fmt.Sprintf("anchor %q", pfSplitAnchor))
+	rules = append(rules, fmt.Sprintf("anchor %q", pfSteerAnchor))
 
 	rules = append(rules, "block out all")
 	rules = append(rules, "block in all")

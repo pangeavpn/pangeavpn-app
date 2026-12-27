@@ -39,6 +39,7 @@ func init() {
 var (
 	_ SplitTunnelPermitter  = (*darwinKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*darwinKillSwitch)(nil)
+	_ TailscaleFollower     = (*darwinKillSwitch)(nil)
 )
 
 // Seams so lifecycle tests never reach pfctl or the directory service.
@@ -79,6 +80,12 @@ type darwinKillSwitch struct {
 	egressGID int
 	// shared is every daemon-only address seen this process; no render permits it to all apps.
 	shared []string
+
+	// Also under opMu. tunnel is the interface the live lock passes; tailscale is what its Tailscale
+	// anchors hold, and tailscaleWarned the last failure to load them that was told.
+	tunnel          string
+	tailscale       pfTailscale
+	tailscaleWarned string
 
 	// Cached pf probe, so a 1Hz status poll does not fork pfctl each time.
 	liveAt time.Time
@@ -186,7 +193,7 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 			if !wasActive {
 				_ = pfDisable(cleanupCtx, token)
 				_ = pfRemoveAnchor(cleanupCtx)
-				ks.pfSplit = splitPermits{}
+				ks.forgetAnchors()
 			} else if rbErr := ks.render(cleanupCtx, ksRules{EndpointIPs: prev.EndpointIPs, Tunnel: prev.TunnelInterface, AllowLAN: prev.AllowLAN, Split: ks.split}); rbErr != nil {
 				KillSwitchWarn("kill switch enable: rollback to previous ruleset failed: %v", rbErr)
 			}
@@ -203,7 +210,7 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 			_ = pfDisable(cleanupCtx, token)
 			if !wasActive {
 				_ = pfRemoveAnchor(cleanupCtx)
-				ks.pfSplit = splitPermits{}
+				ks.forgetAnchors()
 			}
 			return fmt.Errorf("kill switch enable: save pf token: %w", err)
 		}
@@ -251,6 +258,10 @@ func (ks *darwinKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error 
 		}
 		KillSwitchWarn("kill switch update: lock updated without the split-tunnel permits: %v", err)
 	}
+	// A rebuilt tunnel often gets the old one's name back, with another address.
+	if ks.tailscale.steers() {
+		pfFlushIfaceState(ctx, tunnelInterface)
+	}
 
 	st.TunnelInterface = tunnelInterface
 	if err := saveKillSwitchState(st); err != nil {
@@ -269,7 +280,10 @@ func (ks *darwinKillSwitch) Clear(ctx context.Context) error {
 	if err := pfRemoveAnchor(ctx); err != nil {
 		return fmt.Errorf("kill switch clear: remove anchor: %w", err)
 	}
-	ks.pfSplit = splitPermits{}
+	if ks.tailscale.steers() {
+		pfFlushIfaceState(ctx, ks.tailscale.Tunnel)
+	}
+	ks.forgetAnchors()
 
 	if token, err := loadPFToken(); err != nil {
 		return fmt.Errorf("kill switch clear: load pf token: %w", err)
@@ -374,6 +388,12 @@ func (ks *darwinKillSwitch) setSplit(ctx context.Context, next splitPermits) err
 	return nil
 }
 
+// forgetAnchors records that the anchors are gone, and everything they held with them.
+func (ks *darwinKillSwitch) forgetAnchors() {
+	ks.pfSplit, ks.tunnel, ks.tailscale = splitPermits{}, "", pfTailscale{}
+	readyForSteering(false)
+}
+
 // render loads r into the anchor, then ends the states of ranges it stopped
 // permitting: pf keeps established flows across a reload. opMu held.
 func (ks *darwinKillSwitch) render(ctx context.Context, r ksRules) error {
@@ -382,11 +402,15 @@ func (ks *darwinKillSwitch) render(ctx context.Context, r ksRules) error {
 	if r.Split.Egress || len(r.Split.DaemonIPs) > 0 {
 		gid = ks.egressGID
 	}
-	if err := pfApply(ctx, r, gid); err != nil {
-		var splitErr *pfSplitError
-		if !errors.As(err, &splitErr) {
-			return err
-		}
+	err := pfApply(ctx, r, gid)
+	var splitErr *pfSplitError
+	if err != nil && !errors.As(err, &splitErr) {
+		return err
+	}
+	// Loaded again each time: they must never outlive the tunnel, whose name the next one may get.
+	ks.tunnel = r.Tunnel
+	ks.applyTailscale(ctx, tailscaleBeside(r.Tunnel))
+	if err != nil {
 		// An empty split anchor fails the permits closed; the stale set it held could be wider.
 		if ferr := pfFlushSplit(ctx); ferr != nil {
 			return &pfSplitError{err: fmt.Errorf("%w; emptying the split anchor also failed: %v", splitErr.err, ferr)}
@@ -466,22 +490,22 @@ func applyPFAnchor(ctx context.Context, r ksRules, egressGID int) error {
 	if err := verifyPFAnchorLive(ctx); err != nil {
 		return fmt.Errorf("verify pf anchor: %w", err)
 	}
-	if err := loadPFSplitAnchor(ctx, pfSplitRules(r.Split, egressGID)); err != nil {
+	if err := loadPFAnchorRules(ctx, pfSplitAnchorPath, pfSplitRules(r.Split, egressGID)); err != nil {
 		return &pfSplitError{err: err}
 	}
 	return nil
 }
 
-// loadPFSplitAnchor swaps the split rules into the child anchor the file hooks,
-// straight from memory; an empty set flushes it.
-func loadPFSplitAnchor(ctx context.Context, rules []string) error {
+// loadPFAnchorRules swaps rules into anchor straight from memory, never the file the
+// boot job loads; an empty set flushes it.
+func loadPFAnchorRules(ctx context.Context, anchor string, rules []string) error {
 	if len(rules) == 0 {
-		return flushPFAnchor(ctx, pfSplitAnchorPath)
+		return flushPFAnchor(ctx, anchor)
 	}
-	cmd := exec.CommandContext(ctx, "pfctl", "-a", pfSplitAnchorPath, "-f", "-")
+	cmd := exec.CommandContext(ctx, "pfctl", "-a", anchor, "-f", "-")
 	cmd.Stdin = strings.NewReader(strings.Join(rules, "\n") + "\n")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("load pf split anchor: %w (%s)", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("load pf anchor %s: %w (%s)", anchor, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -569,6 +593,9 @@ func removePFAnchor(ctx context.Context) error {
 	if err := errors.Join(flushPFAnchor(ctx, pfSplitAnchorPath), flushPFAnchor(ctx, pfAnchorName)); err != nil {
 		return err
 	}
+
+	// Nothing evaluates these now, and every arm loads them anew: not worth failing a Clear for.
+	_ = loadPFTailscale(ctx, pfTailscale{})
 
 	if err := os.WriteFile(pfAnchorFilePath, nil, 0o644); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("clear pf anchor file: %w", err)

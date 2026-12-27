@@ -298,24 +298,13 @@ func restoreDarwinIPv6(states []darwinIPv6State) {
 
 // DNS management via networksetup (non-cgo).
 
-// listDarwinNetworkServices returns all non-hardware-port network service names.
+// listDarwinNetworkServices names the enabled network services whose settings are ours to change.
 func listDarwinNetworkServices() ([]string, error) {
-	out, err := darwinCmdCombined(networksetupPath, "-listallnetworkservices")
+	out, err := darwinCmdCombined(networksetupPath, "-listnetworkserviceorder")
 	if err != nil {
 		return nil, fmt.Errorf("list network services: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-
-	var services []string
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		// Skip the header line and disabled services (prefixed with *).
-		if line == "" || strings.HasPrefix(line, "An asterisk") || strings.HasPrefix(line, "*") {
-			continue
-		}
-		services = append(services, line)
-	}
-	return services, nil
+	return parseDarwinServiceOrder(string(out)), nil
 }
 
 // getDarwinDNSServers returns the current DNS servers for a network service:
