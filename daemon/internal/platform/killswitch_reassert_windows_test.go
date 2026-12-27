@@ -1,0 +1,230 @@
+//go:build windows && (amd64 || arm64)
+
+package platform
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const (
+	tunnelName       = "PangeaVPN Allow Tunnel Interface"
+	guestsToTunnel   = "PangeaVPN Allow Forwarding To Tunnel"
+	guestsToLANStart = "PangeaVPN Allow Forwarding To LAN "
+)
+
+// newReassertHarness is the split harness without the registry behind afterLockArmed.
+func newReassertHarness(t *testing.T) *windowsSplitHarness {
+	h := newWindowsSplitHarness(t)
+	prev := wcmBadStateStore
+	t.Cleanup(func() { wcmBadStateStore = prev })
+	wcmBadStateStore = &fakeBadStatePolicy{}
+	return h
+}
+
+func (h *windowsSplitHarness) reassert(wantRestored bool) {
+	h.t.Helper()
+	restored, err := h.ks.Reassert(h.t.Context())
+	if err != nil || restored != wantRestored {
+		h.t.Fatalf("Reassert = %v, %v; want %v", restored, err, wantRestored)
+	}
+}
+
+// connect arms a Lockdown lock with everything on it: Allow LAN, a tunnel, split permits.
+func (h *windowsSplitHarness) connect() {
+	h.t.Helper()
+	if err := h.ks.Enable(h.t.Context(), []string{"203.0.113.5"}, true, true); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := h.ks.Update(h.t.Context(), TunnelRef{Name: "wg0", WindowsLUID: 0x5001}); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := errors.Join(h.setEgress(true), h.setCIDRs("198.51.100.0/24")); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// assertConnected checks that the lock connect made is there whole, each filter once.
+func (h *windowsSplitHarness) assertConnected() {
+	h.t.Helper()
+	for _, step := range persistentLockFilters {
+		if h.bfe.byKey(step.key) == nil {
+			h.t.Fatalf("%q is missing", step.name)
+		}
+	}
+	tunnel := h.bfe.named(tunnelName)
+	if len(tunnel) != 2 || tunnel[0].conditions[0].value != 0x5001 || !slices.Equal(filterIDs(tunnel), sortedIDs(h.ks.tunnelFilterIds)) {
+		h.t.Fatalf("tunnel permits %+v, tracked %v", tunnel, h.ks.tunnelFilterIds)
+	}
+	if n := h.endpointPermits("203.0.113.5"); n != 2 {
+		h.t.Fatalf("%d endpoint permits, want 2", n)
+	}
+	if n := len(h.bfe.withPrefix("PangeaVPN Allow LAN ")); n != len(LANAllowPrefixes) {
+		h.t.Fatalf("%d LAN permits, want %d", n, len(LANAllowPrefixes))
+	}
+	if n, m := len(h.bfe.named(guestsToTunnel)), len(h.bfe.withPrefix(guestsToLANStart)); n != 1 || m != len(LANAllowPrefixes) {
+		h.t.Fatalf("guests have %d tunnel and %d LAN permits", n, m)
+	}
+	h.assertSplitInstalled(true, 0x5001, "198.51.100.0/24")
+	st, err := loadKillSwitchState()
+	if err != nil || !st.Active || !st.Locked || !st.AllowLAN || !slices.Equal(st.EndpointIPs, []string{"203.0.113.5"}) {
+		h.t.Fatalf("saved state = %+v, %v", st, err)
+	}
+}
+
+func TestWindowsReassertLeavesAWholeLockAlone(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	ops, opened := len(h.bfe.ops), h.opened
+	h.reassert(false)
+	if len(h.bfe.ops) != ops || h.opened != opened {
+		t.Fatalf("a whole lock was touched: %v", h.bfe.ops[ops:])
+	}
+}
+
+// Any one of the filters is a hole or cuts off loopback, so each has to be missed.
+func TestWindowsReassertRebuildsTheLockWhenOneFilterIsGone(t *testing.T) {
+	for _, step := range persistentLockFilters {
+		t.Run(step.name, func(t *testing.T) {
+			h := newReassertHarness(t)
+			h.connect()
+			h.bfe.filterDeleteByKey(0, &step.key)
+			h.reassert(true)
+			h.assertConnected()
+			h.reassert(false)
+		})
+	}
+}
+
+func TestWindowsReassertAfterTheWholeSublayerWasCleared(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	clear(h.bfe.installed)
+	h.bfe.sublayer = false
+	h.reassert(true)
+	h.assertConnected()
+}
+
+// A stopped filter engine takes the handle with it. The lock counts as gone, and comes back
+// tunnel and all once there is an engine again.
+func TestWindowsReassertOutlivesTheFilterEngine(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	h.bfe.unreachable = true
+	for range 2 {
+		if restored, err := h.ks.Reassert(t.Context()); err == nil || restored {
+			t.Fatalf("Reassert = %v, %v with no filter engine", restored, err)
+		}
+	}
+	if st, err := loadKillSwitchState(); err != nil || !st.Active || !st.Locked {
+		t.Fatalf("saved state = %+v, %v; the lock was given up", st, err)
+	}
+	h.bfe.unreachable = false
+	h.reassert(true)
+	h.assertConnected()
+}
+
+// A session that ended while the lock was down must not get its tunnel permit back: Windows may
+// have given the LUID to another adapter.
+func TestWindowsReassertForgetsATunnelThatIsOver(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	h.bfe.unreachable = true
+	if _, err := h.ks.Reassert(t.Context()); err == nil {
+		t.Fatal("Reassert reported success with no filter engine")
+	}
+	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.bfe.unreachable = false
+	h.reassert(true)
+	if n := len(h.bfe.named(tunnelName)) + len(h.bfe.named(guestsToTunnel)); n != 0 {
+		t.Fatalf("%d permits for a tunnel that is over", n)
+	}
+}
+
+func TestWindowsReassertTakesOverASavedLockOnly(t *testing.T) {
+	h := newReassertHarness(t)
+	h.reassert(false)
+	if h.opened != 0 {
+		t.Fatal("an idle switch opened the filter engine")
+	}
+	// Endpoints of an older version may be shared addresses, which no app but the daemon may reach.
+	for version, permits := range map[int]int{KillSwitchStateVersion: 2, KillSwitchStateVersion - 1: 0} {
+		h := newReassertHarness(t)
+		if err := saveKillSwitchState(KillSwitchState{Active: true, Locked: true, AllowLAN: true, Version: version, EndpointIPs: []string{"203.0.113.5"}}); err != nil {
+			t.Fatal(err)
+		}
+		h.reassert(true)
+		if n := h.endpointPermits("203.0.113.5"); n != permits || !h.ks.lastAllowLAN {
+			t.Fatalf("version %d: %d endpoint permits (want %d), allow LAN %v", version, n, permits, h.ks.lastAllowLAN)
+		}
+		if st, err := loadKillSwitchState(); err != nil || !st.Active || !st.Locked {
+			t.Fatalf("saved state = %+v, %v", st, err)
+		}
+		h.reassert(false)
+	}
+}
+
+// The user asked for the lock to go. What a failed Clear left must not grow back.
+func TestWindowsReassertDoesNothingAfterAClear(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	h.bfe.failDelete = func(f *fakeFilter) bool { return f.key == pangeaBlockAllOutboundV6FilterKey }
+	if err := h.ks.Clear(t.Context()); err == nil {
+		t.Fatal("Clear reported success with a block left")
+	}
+	left := len(h.bfe.installed)
+	h.reassert(false)
+	if err := errors.Join(h.setCIDRs("10.20.0.0/16"), h.setEgress(true), h.setDaemonEgress(sharedEdgeA)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.bfe.installed) != left {
+		t.Fatalf("%d filters, %d right after the Clear", len(h.bfe.installed), left)
+	}
+
+	h.bfe.failDelete = nil
+	if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.assertSplitInstalled(true, 0, "10.20.0.0/16")
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	h.reassert(true)
+
+	if err := h.ks.Clear(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.reassert(false)
+	if len(h.bfe.installed) != 0 {
+		t.Fatalf("%d filters after a Clear", len(h.bfe.installed))
+	}
+}
+
+// Permits that failed are tried again, less and less often.
+func TestWindowsReassertRetriesPermitsThatFailed(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	tries, refuse := 0, true
+	h.bfe.failAdd = func(name string) bool {
+		if refuse && name == tunnelName {
+			tries++
+		}
+		return refuse && (name == tunnelName || strings.HasPrefix(name, guestsToLANStart))
+	}
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV4FilterKey)
+	h.reassert(true)
+	h.assertGuestsBlocked()
+	for range 100 {
+		h.reassert(false)
+	}
+	if tries < 5 || tries > 10 {
+		t.Fatalf("%d tries in 100 ticks", tries)
+	}
+	refuse = false
+	for range maxTicksOut + 1 {
+		h.reassert(false)
+	}
+	h.assertConnected()
+}

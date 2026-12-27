@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -33,6 +34,7 @@ func windowsRootStore(location uint32) ([]string, error) {
 	h, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM, 0, 0,
 		location|windows.CERT_STORE_READONLY_FLAG|windows.CERT_STORE_OPEN_EXISTING_FLAG,
 		uintptr(unsafe.Pointer(name)))
+	runtime.KeepAlive(name) // the call takes a bare address, which does not hold on to name
 	if err != nil {
 		return nil, err
 	}

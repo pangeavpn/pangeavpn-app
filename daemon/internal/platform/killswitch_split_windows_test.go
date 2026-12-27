@@ -20,6 +20,8 @@ const (
 	fwpETxnInProgress   uint32 = 0x8032000D
 	fwpENoTxnInProgress uint32 = 0x8032000E
 	fwpEInUse           uint32 = 0x80320006
+
+	rpcSServerUnavailable uint32 = 1722
 )
 
 type fakeCondition struct {
@@ -54,6 +56,12 @@ type fakeBFE struct {
 	inTxn      bool
 	saved      map[uint64]*fakeFilter
 	savedLayer bool
+	added      int
+	// commitLimit, when set, is how many added filters a commit may hold, as in a BFE short on memory.
+	commitLimit int
+
+	// unreachable is a BFE whose service has stopped: a handle to it answers nothing.
+	unreachable bool
 
 	ops        []string
 	failAdd    func(name string) bool
@@ -75,7 +83,7 @@ func (b *fakeBFE) transactionBegin(windows.Handle) uintptr {
 	for id, f := range b.installed {
 		b.saved[id] = f
 	}
-	b.savedLayer = b.sublayer
+	b.savedLayer, b.added = b.sublayer, 0
 	b.ops = append(b.ops, "begin")
 	return 0
 }
@@ -83,6 +91,9 @@ func (b *fakeBFE) transactionBegin(windows.Handle) uintptr {
 func (b *fakeBFE) transactionCommit(windows.Handle) uintptr {
 	if !b.inTxn {
 		return uintptr(fwpENoTxnInProgress)
+	}
+	if b.commitLimit > 0 && b.added > b.commitLimit {
+		return uintptr(fwpEInUse) // the transaction stays open until it is aborted
 	}
 	b.inTxn, b.saved = false, nil
 	b.ops = append(b.ops, "commit")
@@ -141,6 +152,7 @@ func (b *fakeBFE) filterAdd(_ windows.Handle, filter *wtFwpmFilter0, id *uint64)
 		conditions: decodeFakeConditions(filter),
 	}
 	*id = b.nextID
+	b.added++
 	b.ops = append(b.ops, "add "+name)
 	return 0
 }
@@ -199,6 +211,9 @@ func (b *fakeBFE) filterDeleteByKey(_ windows.Handle, key *windows.GUID) uintptr
 }
 
 func (b *fakeBFE) filterExistsByKey(_ windows.Handle, key *windows.GUID) (bool, uintptr) {
+	if b.unreachable {
+		return false, uintptr(rpcSServerUnavailable)
+	}
 	if b.byKey(*key) == nil {
 		return false, uintptr(fwpEFilterNotFound)
 	}
@@ -292,6 +307,9 @@ func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
 	tailscaleAdapter = func() uint64 { return h.tailscale }
 	openWFPEngine = func() (*wfpEngine, error) {
 		h.opened++
+		if h.bfe.unreachable {
+			return nil, errors.New("BFE is not running")
+		}
 		return &wfpEngine{handle: 1, calls: h.bfe}, nil
 	}
 	splitEgressImage = func() (string, error) { return fakeDaemonImage, nil }
@@ -360,13 +378,11 @@ func (h *windowsSplitHarness) assertSplitInstalled(egress bool, tunnelLUID uint6
 			assertSplitRangeFilter(h.t, f, cidr)
 		}
 		wantRange = append(wantRange, filterIDs(ale)...)
-		if h.ks.forwardLock {
-			fwd := h.bfe.named(fwdSplitName + cidr)
-			if len(fwd) != 1 || fwd[0].layer != cFWPM_LAYER_IPFORWARD_V4 || fwd[0].weight != weightSplitPermit {
-				h.t.Fatalf("range %s forward permit = %+v, want one IPFORWARD_V4 permit at the split weight", cidr, fwd)
-			}
-			wantForward = append(wantForward, fwd[0].id)
+		fwd := h.bfe.named(fwdSplitName + cidr)
+		if len(fwd) != 1 || fwd[0].layer != cFWPM_LAYER_IPFORWARD_V4 || fwd[0].weight != weightSplitPermit {
+			h.t.Fatalf("range %s forward permit = %+v, want one IPFORWARD_V4 permit at the split weight", cidr, fwd)
 		}
+		wantForward = append(wantForward, fwd[0].id)
 	}
 	if got := len(h.bfe.withPrefix(splitRangeName)); got != 2*len(cidrs) {
 		h.t.Fatalf("%d split range filters installed, want %d", got, 2*len(cidrs))
@@ -384,6 +400,16 @@ func (h *windowsSplitHarness) assertSplitInstalled(egress bool, tunnelLUID uint6
 	}
 	if h.ks.appliedSplit.Egress != egress || !slices.Equal(h.ks.appliedSplit.CIDRs, cidrs) {
 		h.t.Fatalf("appliedSplit = %+v, want egress=%v cidrs=%v", h.ks.appliedSplit, egress, cidrs)
+	}
+}
+
+// assertGuestsBlocked checks that the blocks on what the host forwards for guests are in force.
+func (h *windowsSplitHarness) assertGuestsBlocked() {
+	h.t.Helper()
+	for _, key := range []windows.GUID{pangeaBlockForwardV4FilterKey, pangeaBlockForwardV6FilterKey} {
+		if h.bfe.byKey(key) == nil {
+			h.t.Fatalf("forward block %v is gone: guests send in the clear", key)
+		}
 	}
 }
 
@@ -754,9 +780,7 @@ func TestWindowsFailedForwardSplitRemovalIsRetiredByTheNextArm(t *testing.T) {
 				t.Fatalf("%d forward split permits (ids %v) survived the next arm", len(fwd), h.ks.forwardSplitFilterIds)
 			}
 			h.assertSplitInstalled(false, 0)
-			if !h.ks.forwardLock {
-				t.Fatal("the retry dropped the forward lock")
-			}
+			h.assertGuestsBlocked()
 		})
 	}
 }
@@ -792,14 +816,7 @@ func TestWindowsForwardSplitFailureKeepsTheForwardLock(t *testing.T) {
 	if err := h.setCIDRs("198.51.100.0/24"); err != nil {
 		t.Fatalf("a forward-only failure failed the whole change: %v", err)
 	}
-	if !h.ks.forwardLock {
-		t.Fatal("the forward lock was dropped over an optional permit")
-	}
-	for _, key := range []windows.GUID{pangeaBlockForwardV4FilterKey, pangeaBlockForwardV6FilterKey} {
-		if h.bfe.byKey(key) == nil {
-			t.Fatalf("forward block %v removed", key)
-		}
-	}
+	h.assertGuestsBlocked()
 	if got := sortedIDs(h.ks.forwardLANFilterIds); !slices.Equal(got, lanForward) {
 		t.Fatalf("forward LAN permits changed from %v to %v", lanForward, got)
 	}
@@ -838,6 +855,112 @@ func TestWindowsFreshArmLocksEvenWhenSplitPermitsFail(t *testing.T) {
 	h.bfe.failAdd = nil
 	h.arm([]string{"203.0.113.5"}, false)
 	h.assertSplitInstalled(false, 0, "198.51.100.0/24")
+}
+
+// A BFE that takes changes only piece by piece undoes nothing when one piece is refused, so what
+// the change had added by then has to go again: nothing would track it, and each retry adds more.
+func TestWindowsRefusedPieceLeavesNoPermitBehind(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	h.arm([]string{"203.0.113.5"}, false)
+	before := len(h.bfe.installed)
+	h.bfe.commitLimit = 1
+
+	// Refused only once the change is applied piece by piece, or the abort would undo it all.
+	refused := splitRangeName + "198.51.100.0/24 Inbound"
+	h.bfe.failAdd = func(name string) bool { return !h.bfe.inTxn && name == refused }
+	for range 3 {
+		if err := h.setCIDRs("10.20.0.0/16", "198.51.100.0/24"); err == nil {
+			t.Fatal("SetSplitCIDRs reported success with a permit refused")
+		}
+	}
+	h.assertSplitInstalled(false, 0)
+
+	refused = endpointName + "Inbound 203.0.113.9"
+	if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+		t.Fatal("arm reported success with its endpoint permit refused")
+	}
+	if n := h.endpointPermits("203.0.113.9"); n != 0 {
+		t.Fatalf("%d permits for the refused server stay open to every app", n)
+	}
+	if len(h.bfe.installed) != before {
+		t.Fatalf("%d filters installed, want the %d from before", len(h.bfe.installed), before)
+	}
+
+	refused = ""
+	if err := h.setCIDRs("10.20.0.0/16", "198.51.100.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	h.assertSplitInstalled(false, 0, "10.20.0.0/16", "198.51.100.0/24")
+}
+
+// An arm that fails over a lock that is on, this process's or one from before it, leaves that lock
+// recorded: nothing would try to put it back otherwise.
+func TestWindowsFailedArmKeepsALockThatWasOn(t *testing.T) {
+	saved := KillSwitchState{Active: true, Locked: true, AllowLAN: true, Version: KillSwitchStateVersion, EndpointIPs: []string{"203.0.113.5"}}
+	check := func(t *testing.T) {
+		t.Helper()
+		st, err := loadKillSwitchState()
+		if err != nil || !st.Active || !st.Locked || !st.AllowLAN || !slices.Equal(st.EndpointIPs, saved.EndpointIPs) {
+			t.Fatalf("saved state = %+v, %v; want the lock from before", st, err)
+		}
+	}
+
+	t.Run("from before this process, engine down", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		if err := saveKillSwitchState(saved); err != nil {
+			t.Fatal(err)
+		}
+		h.bfe.unreachable = true
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+			t.Fatal("arm reported success without a filter engine")
+		}
+		check(t)
+	})
+	t.Run("its own, filters gone and refused", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		if err := h.ks.arm(t.Context(), saved.EndpointIPs, true, true); err != nil {
+			t.Fatal(err)
+		}
+		h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV4FilterKey)
+		h.bfe.failAdd = func(name string) bool { return name == "PangeaVPN Block All Outbound" }
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+			t.Fatal("arm reported success with the block refused")
+		}
+		check(t)
+
+		h.bfe.failAdd = nil
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if h.bfe.byKey(pangeaBlockAllOutboundV4FilterKey) == nil {
+			t.Fatal("the lock was not rebuilt")
+		}
+	})
+	t.Run("filters without a state file", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		h.arm([]string{"203.0.113.5"}, false)
+		if err := removeKillSwitchState(); err != nil {
+			t.Fatal(err)
+		}
+		h.ks = &windowsKillSwitch{}
+		h.bfe.failAdd = func(name string) bool { return strings.HasPrefix(name, endpointName) }
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, false); err == nil {
+			t.Fatal("arm reported success with its endpoint permit refused")
+		}
+		if st, err := loadKillSwitchState(); err != nil || !st.Active || !h.ks.Active() {
+			t.Fatalf("saved state = %+v, %v, Active() = %v; the filters are still in force", st, err, h.ks.Active())
+		}
+	})
+	t.Run("no lock before", func(t *testing.T) {
+		h := newWindowsSplitHarness(t)
+		h.bfe.failAdd = func(name string) bool { return name == "PangeaVPN Block All Outbound" }
+		if err := h.ks.arm(t.Context(), []string{"203.0.113.9"}, false, true); err == nil {
+			t.Fatal("arm reported success with the block refused")
+		}
+		if st, err := loadKillSwitchState(); err != nil || st.Active {
+			t.Fatalf("saved state = %+v, %v; a lock that never was must not come up later", st, err)
+		}
+	})
 }
 
 func TestWindowsSplitEgressWithoutAnAppID(t *testing.T) {
@@ -899,32 +1022,55 @@ func TestWindowsFailedDisarmStillForgetsDesiredSplit(t *testing.T) {
 	}
 }
 
-func TestWindowsDropForwardLockRetiresForwardSplitPermits(t *testing.T) {
+// A forward permit that cannot be had leaves guests blocked there, never the other way round, and
+// comes with the next Update or arm.
+func TestWindowsFailedForwardPermitKeepsGuestsBlocked(t *testing.T) {
 	h := newWindowsSplitHarness(t)
-	h.arm([]string{"203.0.113.5"}, false)
+	h.arm([]string{"203.0.113.5"}, true)
 	if err := h.setCIDRs("198.51.100.0/24"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.ks.forwardSplitFilterIds) != 1 {
-		t.Fatalf("forward split ids = %v, want one", h.ks.forwardSplitFilterIds)
-	}
+	const toTunnel, toLAN = "PangeaVPN Allow Forwarding To Tunnel", "PangeaVPN Allow Forwarding To LAN "
+
+	index := interfaceIndexForLUID
 	interfaceIndexForLUID = func(uint64) (uint32, error) { return 0, errors.New("adapter gone") }
-	if err := h.ks.Update(t.Context(), TunnelRef{Name: "wg0", WindowsLUID: 0x5001}); err != nil {
-		t.Fatalf("Update: %v", err)
+	for range 2 {
+		if err := h.ks.Update(t.Context(), TunnelRef{Name: "wg0", WindowsLUID: 0x5001}); err != nil {
+			t.Fatalf("Update: %v", err)
+		}
 	}
-	if h.ks.forwardLock || h.ks.forwardSplitFilterIds != nil || len(h.bfe.withPrefix(fwdSplitName)) != 0 {
-		t.Fatalf("forward split permits outlived the forward lock: ids=%v", h.ks.forwardSplitFilterIds)
+	h.assertGuestsBlocked()
+	h.assertSplitInstalled(false, 0, "198.51.100.0/24")
+	if len(h.warnings) != 1 {
+		t.Fatalf("warnings = %q, want the failure told once", h.warnings)
 	}
-	if len(h.bfe.named(splitRangeName+"198.51.100.0/24")) != 2 {
-		t.Fatal("dropping the forward lock took the host's range permits with it")
+	interfaceIndexForLUID = index
+	h.arm([]string{"203.0.113.5"}, true)
+	if len(h.bfe.named(toTunnel)) != 1 {
+		t.Fatal("the next arm did not let guests into the tunnel")
 	}
 
-	h.bfe.ops = nil
-	if err := h.setCIDRs("10.20.0.0/16"); err != nil {
-		t.Fatal(err)
+	refuse := true
+	h.bfe.failAdd = func(name string) bool { return refuse && strings.HasPrefix(name, toLAN) }
+	h.arm([]string{"203.0.113.5"}, false)
+	h.arm([]string{"203.0.113.5"}, true)
+	h.assertGuestsBlocked()
+	if len(h.bfe.withPrefix(toLAN)) != 0 {
+		t.Fatal("a half-added set of LAN permits was left behind")
 	}
-	if len(h.bfe.withPrefix(fwdSplitName)) != 0 {
-		t.Fatal("forward split permits added with no forward lock to sit on")
+	refuse = false
+	h.arm([]string{"203.0.113.5"}, true)
+	if got := len(h.bfe.withPrefix(toLAN)); got != len(LANAllowPrefixes) || len(h.ks.forwardLANFilterIds) != got {
+		t.Fatalf("%d forward LAN permits (%d tracked), want %d", got, len(h.ks.forwardLANFilterIds), len(LANAllowPrefixes))
+	}
+
+	// Allow LAN goes off for guests too, on the next arm if not at once.
+	h.bfe.failDelete = func(f *fakeFilter) bool { return strings.HasPrefix(f.name, toLAN) }
+	h.arm([]string{"203.0.113.5"}, false)
+	h.bfe.failDelete = nil
+	h.arm([]string{"203.0.113.5"}, false)
+	if got := len(h.bfe.withPrefix(toLAN)); got != 0 {
+		t.Fatalf("%d forward LAN permits outlived Allow LAN", got)
 	}
 }
 
