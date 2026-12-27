@@ -223,3 +223,39 @@ func TestLiveAnotherVPNKeepsItsRouteInTheSharedTable(t *testing.T) {
 		})
 	}
 }
+
+// Connect and the health tick must agree on the card: with Wi-Fi's lower card number but the
+// cable's better metric, the tick used to move the route to the VPN server onto Wi-Fi.
+func TestLiveHealthTickKeepsTheServerOnTheHostsBestCard(t *testing.T) {
+	requireThrowawayNetns(t)
+	wifi := liveDummy(t, "pgwifi2", "192.168.1.2/24")
+	cable := liveDummy(t, "pgcable2", "10.0.0.2/24")
+	liveDefaultRoute(t, wifi, "192.168.1.1", 600)
+	liveDefaultRoute(t, cable, "10.0.0.1", 100)
+	if wifi.Attrs().Index >= cable.Attrs().Index {
+		t.Fatal("Wi-Fi needs the lower number for this to prove anything")
+	}
+
+	const server = "203.0.113.5"
+	m, profile, _ := liveSession(t, "pgwgmetric2", server)
+	if got := liveRouteTo(t, server); got != cable.Attrs().Index {
+		t.Fatalf("connect put the server on card %d, want the cable", got)
+	}
+	if repaired, err := m.EnsureEndpointRoutes(context.Background(), profile); err != nil || repaired {
+		t.Errorf("a tick with nothing wrong: repaired = %t, %v", repaired, err)
+	}
+	if got := liveRouteTo(t, server); got != cable.Attrs().Index {
+		t.Errorf("the tick moved the server to card %d", got)
+	}
+
+	// The cable is pulled: its routes go, and the tick follows the host to Wi-Fi.
+	if err := netlink.LinkSetDown(cable); err != nil {
+		t.Fatal(err)
+	}
+	if repaired, err := m.EnsureEndpointRoutes(context.Background(), profile); err != nil || !repaired {
+		t.Errorf("cable pulled: repaired = %t, %v", repaired, err)
+	}
+	if got := liveRouteTo(t, server); got != wifi.Attrs().Index {
+		t.Errorf("cable pulled, but the server is on card %d", got)
+	}
+}

@@ -809,8 +809,15 @@ func linuxBypassGateway(tunnelIndex int) (linuxGatewayInfo, bool, error) {
 	if err != nil {
 		return linuxGatewayInfo{}, false, fmt.Errorf("list routes: %w", err)
 	}
+	gateway, found := pickBypassGateway(routes, tunnelIndex)
+	return gateway, found, nil
+}
 
+// pickBypassGateway takes the default route the host itself uses: the lowest metric, and the
+// kernel's own order between equals. A host with cable and Wi-Fi has two.
+func pickBypassGateway(routes []netlink.Route, tunnelIndex int) (linuxGatewayInfo, bool) {
 	var best linuxGatewayInfo
+	metric := 0
 	found := false
 	for _, route := range routes {
 		if !isDefaultDst(route.Dst) || route.LinkIndex == tunnelIndex || route.LinkIndex <= 0 {
@@ -819,17 +826,14 @@ func linuxBypassGateway(tunnelIndex int) (linuxGatewayInfo, bool, error) {
 		if route.Gw != nil && route.Gw.IsUnspecified() {
 			continue
 		}
-
-		candidate := linuxGatewayInfo{linkIndex: route.LinkIndex}
-		if route.Gw != nil {
-			candidate.gw = route.Gw
+		if found && route.Priority >= metric {
+			continue
 		}
-		if !found || candidate.linkIndex < best.linkIndex {
-			best = candidate
-			found = true
-		}
+		best = linuxGatewayInfo{linkIndex: route.LinkIndex, gw: route.Gw}
+		metric = route.Priority
+		found = true
 	}
-	return best, found, nil
+	return best, found
 }
 
 // gatewaysEqual compares two possibly-nil gateway addresses; nil means a

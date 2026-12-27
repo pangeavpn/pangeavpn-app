@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vishvananda/netlink"
 )
 
 func TestIsDefaultDst(t *testing.T) {
@@ -91,6 +93,29 @@ func TestLinuxBypassGateway_SkipsTheTunnelsOwnDefault(t *testing.T) {
 	}
 	if found && excluded.linkIndex == gateway.linkIndex {
 		t.Errorf("excluded link %d but the election returned it anyway", gateway.linkIndex)
+	}
+}
+
+// With cable and Wi-Fi both up the host goes by metric, so the bypass routes must too: the other
+// card may lead nowhere, and every health tick would move the tunnel onto it.
+func TestPickBypassGateway_GoesByMetricNotByCardNumber(t *testing.T) {
+	route := func(link, metric int, gw string) netlink.Route {
+		return netlink.Route{LinkIndex: link, Priority: metric, Gw: net.ParseIP(gw)}
+	}
+	wifi, cable, tunnel := route(2, 600, "192.168.1.1"), route(5, 100, "10.0.0.1"), route(9, 0, "10.10.0.1")
+	for name, tc := range map[string]struct {
+		routes []netlink.Route
+		want   int
+	}{
+		"lowest metric first":        {[]netlink.Route{tunnel, cable, wifi}, 5},
+		"whatever the order":         {[]netlink.Route{wifi, tunnel, cable}, 5},
+		"equals keep the host's own": {[]netlink.Route{route(5, 100, "10.0.0.1"), route(2, 100, "192.168.1.1")}, 5},
+		"only the tunnel":            {[]netlink.Route{tunnel}, 0},
+	} {
+		got, found := pickBypassGateway(tc.routes, 9)
+		if got.linkIndex != tc.want || found != (tc.want != 0) {
+			t.Errorf("%s: picked card %d (%t), want %d", name, got.linkIndex, found, tc.want)
+		}
 	}
 }
 
