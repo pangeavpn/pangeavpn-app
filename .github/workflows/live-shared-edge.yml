@@ -56,7 +56,8 @@ jobs:
         run: |
           go test -c -o "$RUNNER_TEMP/platform.test" ./internal/platform/
           go test -c -o "$RUNNER_TEMP/nicpin.test" ./internal/nicpin/
-          sudo unshare -n "$RUNNER_TEMP/platform.test" -test.run 'LiveDaemonEgress|LiveNFT|LiveIPTables' -test.v
+          # The lock finds bridges in /sys, which shows the namespace it was mounted from.
+          sudo unshare -mn sh -c 'mount -t sysfs sysfs /sys && exec "$0" -test.run Live -test.v' "$RUNNER_TEMP/platform.test"
           sudo mkdir -p /var/run/netns
           sudo unshare -n env PANGEA_LIVE_PIN=1 "$RUNNER_TEMP/nicpin.test" -test.run Live -test.v
           # Again on the iptables fallback, as on a host without nft.

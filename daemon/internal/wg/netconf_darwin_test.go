@@ -4,9 +4,13 @@ package wg
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
+	"syscall"
 	"testing"
 	"time"
+
+	"golang.zx2c4.com/wireguard/tun"
 )
 
 const (
@@ -101,6 +105,36 @@ func TestDarwinDefaultGateway_TieBreakIsStable(t *testing.T) {
 	reversed, _ := darwinDefaultGateway([]darwinRouteEntry{low, high}, tunnelIfIndex)
 	if forward != reversed {
 		t.Errorf("election depends on table order: %s vs %s", forward, reversed)
+	}
+}
+
+// TestDarwinDefaultGateway_PrefersTheMainNetwork: Wi-Fi beside a cable keeps a default of its own.
+// The tunnel must not be moved to it, whatever number its interface has.
+func TestDarwinDefaultGateway_PrefersTheMainNetwork(t *testing.T) {
+	wifi := darwinRouteEntry{destination: addr("0.0.0.0"), gateway: addr("192.168.1.1"), ifIndex: 4, viaGateway: true, scoped: true}
+	cable := darwinRouteEntry{destination: addr("0.0.0.0"), gateway: addr("10.0.0.1"), ifIndex: 9, viaGateway: true}
+	for _, entries := range [][]darwinRouteEntry{{wifi, cable}, {cable, wifi}} {
+		if got, ok := darwinDefaultGateway(entries, tunnelIfIndex); !ok || got != cable.gateway {
+			t.Errorf("gateway = %s, %v; want %s", got, ok, cable.gateway)
+		}
+	}
+	// Another VPN's tunnel can hold the main default, without a gateway.
+	if got, ok := darwinDefaultGateway([]darwinRouteEntry{wifi}, tunnelIfIndex); !ok || got != wifi.gateway {
+		t.Errorf("gateway = %s, %v; want %s", got, ok, wifi.gateway)
+	}
+}
+
+func TestDarwinHostRoute_PrefersTheUnscopedOne(t *testing.T) {
+	endpoint := addr("203.0.113.9")
+	pin := darwinRouteEntry{destination: endpoint, gateway: addr("192.168.1.1"), ifIndex: 4, host: true, viaGateway: true, scoped: true}
+	ours := darwinRouteEntry{destination: endpoint, gateway: addr("10.0.0.1"), ifIndex: 9, host: true, viaGateway: true}
+	for _, entries := range [][]darwinRouteEntry{{pin, ours}, {ours, pin}} {
+		if got, ok := darwinHostRoute(entries, endpoint); !ok || got != ours {
+			t.Errorf("route = %+v, %v; want %+v", got, ok, ours)
+		}
+	}
+	if got, ok := darwinHostRoute([]darwinRouteEntry{pin}, endpoint); !ok || got != pin {
+		t.Errorf("route = %+v, %v; want %+v", got, ok, pin)
 	}
 }
 
@@ -251,5 +285,28 @@ func TestDarwinCmdCombined_KillsHungCommands(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("hung command survived its deadline (%s)", elapsed)
+	}
+}
+
+func TestTunnelTakesANumberNobodyElseIsGiven(t *testing.T) {
+	prev := newTUN
+	t.Cleanup(func() { newTUN = prev })
+	busy := map[string]bool{"utun200": true, "utun201": true}
+	var got string
+	newTUN = func(name string, _ int) (tun.Device, error) {
+		if busy[name] {
+			return nil, syscall.EBUSY
+		}
+		got = name
+		return nil, nil
+	}
+	if _, err := createNumberedTunnel("utun", 1380); err != nil || got != "utun202" {
+		t.Errorf("took %q, %v; want the next free one, utun202", got, err)
+	}
+	for n := range 10 {
+		busy[fmt.Sprintf("utun%d", firstTunnelNumber+n)] = true
+	}
+	if _, err := createNumberedTunnel("utun", 1380); err != nil || got != "utun" {
+		t.Errorf("took %q, %v; want whatever macOS gives", got, err)
 	}
 }
