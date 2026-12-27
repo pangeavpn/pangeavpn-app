@@ -718,6 +718,14 @@ it on the physical interface and let the flow's next packet out there. Steering
 waits for the process and not for Tailscale's address, because Tailscale signs in
 through us. The rules live in kernel memory only: the boot job never loads them.
 
+Two more things go with steering, and end with it. The tunnel can't cut up the
+large TCP segments macOS leaves to the network card, so the daemon turns that
+offload off for the whole Mac (`net.inet.tcp.tso`) and notes it in
+`tcp-offload-off`, for the next start to undo after a crash. And replies larger
+than the tunnel's MTU arrive in fragments, which match no state on their own, so a
+`scrub` rule puts them together first (`no-df`, as some senders forbid
+fragmenting even what they fragmented).
+
 Limits:
 
 - A Tailscale exit node can't be used beside the VPN. No public address may enter
@@ -729,6 +737,9 @@ Limits:
 - On macOS, steering applies to any program that ties a socket to the physical
   interface, not only Tailscale: while Tailscale runs, such traffic goes through
   the tunnel instead of being dropped.
+- On macOS, a tailnet with IPv6 switched off isn't recognised, as only the
+  address in `fd7a:115c:a1e0::/48` tells Tailscale's interface from another
+  VPN's. Tailscale signs in, but apps can't reach the tailnet.
 
 ## State machine and health
 
