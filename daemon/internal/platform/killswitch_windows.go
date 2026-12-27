@@ -962,8 +962,8 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 
 	// Also with the lock down for now, or its rebuild would permit the LUID again.
 	ks.tunnelLUID = 0
-	if !ks.active || ks.engine == nil {
-		return nil
+	if ks.engine == nil {
+		return ks.dropTunnelPermitUnheld()
 	}
 	ks.retire(ks.takeTunnelIds())
 	if err := ks.retireStale(); err != nil {
@@ -971,6 +971,28 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 	}
 	if _, err := updateTunnelInterfaceState(""); err != nil {
 		KillSwitchWarn("kill switch drop tunnel: state reload failed, leaving persisted state untouched: %v", err)
+	}
+	return nil
+}
+
+// dropTunnelPermitUnheld is DropTunnelPermit while a failed rebuild has left this process without a
+// handle: the permits outlive that, and it is the adapter that is about to go. ks.mu held.
+func (ks *windowsKillSwitch) dropTunnelPermitUnheld() error {
+	ids := ks.takeTunnelIds()
+	if len(ids) == 0 {
+		return nil
+	}
+	engine, err := openWFPEngine()
+	if err == nil {
+		// Only what is ours: an engine that has restarted may have given the numbers to others.
+		_, err = engine.deleteFiltersInSublayer(pangeaVPNSublayerKey, func(f *wtFwpmFilter0) bool {
+			return isEphemeralFilter(f) && slices.Contains(ids, f.filterID)
+		})
+		_ = engine.close()
+	}
+	if err != nil {
+		ks.tunnelFilterIds = ids // for the next try; a rebuild sweeps them anyway
+		return fmt.Errorf("kill switch drop tunnel: %w", err)
 	}
 	return nil
 }

@@ -137,8 +137,8 @@ func TestWindowsReassertForgetsATunnelThatIsOver(t *testing.T) {
 	if _, err := h.ks.Reassert(t.Context()); err == nil {
 		t.Fatal("Reassert reported success with no filter engine")
 	}
-	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {
-		t.Fatal(err)
+	if err := h.ks.DropTunnelPermit(t.Context()); err == nil {
+		t.Fatal("DropTunnelPermit reported success with no filter engine")
 	}
 	h.bfe.unreachable = false
 	h.reassert(true)
@@ -408,5 +408,39 @@ func TestWindowsNothingForTheLANOutlivesAllowLAN(t *testing.T) {
 	h.arm([]string{"203.0.113.5"}, false)
 	if got := permits(); !maps.Equal(got, want) {
 		t.Fatalf("permits %v after a lock that began with Allow LAN, want %v", got, want)
+	}
+}
+
+// Windows can hand the dead adapter's number to another one, so its permits have to go before it
+// does, also while the lock could not be rebuilt and this process holds no handle.
+func TestWindowsTunnelPermitIsDroppedBetweenFailedRebuilds(t *testing.T) {
+	h := newReassertHarness(t)
+	h.connect()
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	h.bfe.failAdd = func(name string) bool { return name == blockIPv6 }
+	if _, err := h.ks.Reassert(t.Context()); err == nil {
+		t.Fatal("Reassert reported success with a block refused")
+	}
+	tunnel := func() int { return len(h.bfe.named(tunnelName)) + len(h.bfe.named(guestsToTunnel)) }
+	if h.ks.engine != nil || tunnel() != 3 {
+		t.Fatalf("%d tunnel permits, handle %v; the rest of the test would prove nothing", tunnel(), h.ks.engine)
+	}
+	others := len(h.bfe.installed) - tunnel()
+
+	h.bfe.unreachable = true
+	if err := h.ks.DropTunnelPermit(t.Context()); err == nil {
+		t.Fatal("DropTunnelPermit reported success with no filter engine")
+	}
+	h.bfe.unreachable = false
+	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := tunnel(); n != 0 || len(h.bfe.installed) != others {
+		t.Fatalf("%d tunnel permits left, %d other filters, %d before", n, len(h.bfe.installed)-n, others)
+	}
+	h.bfe.failAdd = nil
+	h.reassert(true)
+	if n := tunnel(); n != 0 {
+		t.Fatalf("the rebuild brought back %d tunnel permits", n)
 	}
 }
