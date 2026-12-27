@@ -2065,7 +2065,7 @@ func (s *Service) ClearKillSwitch(ctx context.Context) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 
-	if !s.killSwitch.Active() {
+	if !s.lockRemains() {
 		s.releaseOrphanedLockSettings()
 		return nil
 	}
@@ -2080,6 +2080,15 @@ func (s *Service) ClearKillSwitch(ctx context.Context) error {
 	}
 	s.logs.Add(state.LogInfo, state.SourceDaemon, "kill switch cleared (manual)")
 	return nil
+}
+
+// lockRemains reports whether there is a lock to take down, if only part of one.
+func (s *Service) lockRemains() bool {
+	if s.killSwitch.Active() {
+		return true
+	}
+	finder, ok := s.killSwitch.(platform.RemnantFinder)
+	return ok && finder.HasRemnants()
 }
 
 // loadKillSwitchState reads the persisted kill-switch state. Indirected for
@@ -2493,7 +2502,7 @@ func (s *Service) disconnect(ctx context.Context, mode teardownMode) error {
 	s.resetRecovery()
 	s.resetEndpointRouteRepairs()
 
-	if s.killSwitch.Active() {
+	if s.lockRemains() {
 		switch mode {
 		case teardownShutdown:
 			s.logs.Add(state.LogInfo, state.SourceDaemon, "kill switch left armed across daemon exit; the next start reconciles it")
@@ -4022,7 +4031,7 @@ func (s *Service) reconcileKillSwitchForAdoptedTunnel(ctx context.Context, profi
 func (s *Service) reconcilePersistedKillSwitch(ctx context.Context) platform.KillSwitchState {
 	persisted, err := loadKillSwitchState()
 	if err != nil {
-		if s.killSwitch.Active() {
+		if s.lockRemains() {
 			s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("kill switch state file is unreadable but its rules are live; leaving them in place: %v", err))
 			return platform.KillSwitchState{Active: true}
 		}
@@ -4031,7 +4040,7 @@ func (s *Service) reconcilePersistedKillSwitch(ctx context.Context) platform.Kil
 		return platform.KillSwitchState{}
 	}
 	if !persisted.Active {
-		if s.killSwitch.Active() {
+		if s.lockRemains() {
 			s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch rules are live with no state file; leaving them in place")
 			return platform.KillSwitchState{Active: true}
 		}
@@ -4055,6 +4064,8 @@ func (s *Service) reconcilePersistedKillSwitch(ctx context.Context) platform.Kil
 		holds := "nothing holds the lock now"
 		if s.killSwitch.Active() {
 			holds = "the rules it left still hold"
+		} else if s.lockRemains() {
+			holds = "only part of the lock holds"
 		}
 		s.logs.Add(state.LogError, state.SourceDaemon, fmt.Sprintf("kill switch re-apply failed after %d attempts; %s: %v", startupLockAttempts, holds, err))
 	}

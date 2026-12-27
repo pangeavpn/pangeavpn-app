@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -284,6 +285,55 @@ func TestClearKillSwitch_NoLockReleasesOrphanedSettings(t *testing.T) {
 				t.Errorf("clears=%d releases=%d, want %d and %d", ks.clearCount, ks.releaseCount, tc.wantClear, tc.wantRelease)
 			}
 		})
+	}
+}
+
+// partialLock is a kill switch of which only part is there: no lock, but something to clear.
+type partialLock struct{ *fakeKillSwitch }
+
+func (partialLock) HasRemnants() bool { return true }
+
+// Part of a lock still cuts the machine off, so both ways to take a lock down must reach it, and
+// say so when they can't: the lock would come back after a disconnect that reported success.
+func TestPartOfALockIsTakenDownOnRequest(t *testing.T) {
+	for name, clear := range map[string]func(*Service) error{
+		"disconnect":   func(s *Service) error { return s.Disconnect(context.Background(), false) },
+		"lockdown off": func(s *Service) error { return s.ClearKillSwitch(context.Background()) },
+	} {
+		for _, clearErr := range []error{nil, errors.New("no filter engine")} {
+			t.Run(fmt.Sprintf("%s, clear says %v", name, clearErr), func(t *testing.T) {
+				ks := &fakeKillSwitch{clearErr: clearErr}
+				svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, ks, testProfile())
+				svc.killSwitch = partialLock{ks}
+				stubSessionRecordStore(t)
+
+				if err := clear(svc); (err != nil) != (clearErr != nil) {
+					t.Errorf("error = %v, want one only if Clear failed", err)
+				}
+				if ks.clearCount != 1 || ks.releaseCount != 0 {
+					t.Errorf("clears=%d releases=%d, want 1 and 0", ks.clearCount, ks.releaseCount)
+				}
+			})
+		}
+	}
+}
+
+// Lockdown over part of a lock has to put in the rest, not record the part as the lock.
+func TestEngageKillSwitch_CompletesPartOfALock(t *testing.T) {
+	ks := &fakeKillSwitch{enableErr: errors.New("block refused")}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, ks)
+	svc.killSwitch = partialLock{ks}
+	stubKillSwitchState(t, platform.KillSwitchState{Active: true, Locked: true})
+
+	if err := svc.EngageKillSwitch(context.Background(), "", false); err == nil {
+		t.Error("EngageKillSwitch() reported success with the lock not whole")
+	}
+	ks.enableErr = nil
+	if err := svc.EngageKillSwitch(context.Background(), "", false); err != nil {
+		t.Errorf("EngageKillSwitch() error = %v", err)
+	}
+	if ks.enableCount != 2 || !ks.enableLocked {
+		t.Errorf("enables=%d locked=%v, want 2 and true", ks.enableCount, ks.enableLocked)
 	}
 }
 

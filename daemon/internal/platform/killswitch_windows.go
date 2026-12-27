@@ -26,6 +26,7 @@ var (
 	_ SplitTunnelPermitter  = (*windowsKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*windowsKillSwitch)(nil)
 	_ Reasserter            = (*windowsKillSwitch)(nil)
+	_ RemnantFinder         = (*windowsKillSwitch)(nil)
 )
 
 type windowsKillSwitch struct {
@@ -35,7 +36,7 @@ type windowsKillSwitch struct {
 	// must not have Reassert put the lock back.
 	clearing        bool
 	engine          *wfpEngine // static session — block filters are persistent and outlive this handle
-	probe           *wfpEngine // read-only handle Active() asks about the persistent block
+	probe           *wfpEngine // read-only handle hasFilter asks about the persistent filters
 	tunnelFilterIds []uint64   // WFP filter IDs for the tunnel interface permits, both ALE layers
 
 	// Per-arm permit filter IDs so a re-arm can retire the previous set instead
@@ -102,11 +103,9 @@ var (
 func (ks *windowsKillSwitch) Enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	if err := afterLockArmed(ks.arm(ctx, endpointHosts, allowLAN, locked)); err != nil {
-		return err
-	}
+	// Before the arm: one that gets only part of the lock in leaves the rest to Reassert.
 	ks.clearing = false
-	return nil
+	return afterLockArmed(ks.arm(ctx, endpointHosts, allowLAN, locked))
 }
 
 // Reassert rebuilds the lock when one of its filters is gone, as after another program's reset, or
@@ -373,10 +372,12 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 // settleFailedBuild makes the saved state fit what a failed build left. ks.mu held.
 func (ks *windowsKillSwitch) settleFailedBuild(prev KillSwitchState) {
 	var err error
+	// The first block an install adds: without it none of the others is there.
+	blocked, _ := ks.hasFilter(true, pangeaBlockAllOutboundV4FilterKey)
 	switch {
 	case prev.Active:
 		err = saveKillSwitchState(prev)
-	case ks.persistentLockLive():
+	case blocked:
 		// Filters from a process whose state file is lost, or part of this build. The new state stands.
 	default:
 		err = removeKillSwitchState()
@@ -801,32 +802,54 @@ func (ks *windowsKillSwitch) disarm() error {
 	return nil
 }
 
+// Active also counts a lock left by a previous process, but only a whole one: with one filter
+// missing, all IPv6 may be open, say.
 func (ks *windowsKillSwitch) Active() bool {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	if ks.active {
 		return true
 	}
-	return ks.persistentLockLive()
+	missing, err := ks.hasFilter(false, pangeaPersistentFilterKeys...)
+	return err == nil && !missing
 }
 
-// persistentLockLive asks BFE whether the block is installed: a lock left by a
-// previous process counts even though this one never armed it. Holds ks.mu.
-func (ks *windowsKillSwitch) persistentLockLive() bool {
+// HasRemnants goes by the saved state while BFE can't be asked: the filters come back with it.
+func (ks *windowsKillSwitch) HasRemnants() bool {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if ks.active {
+		return true
+	}
+	found, err := ks.hasFilter(true, pangeaPersistentFilterKeys...)
+	if err != nil {
+		st, stateErr := loadKillSwitchState()
+		return stateErr == nil && st.Active
+	}
+	return found
+}
+
+// hasFilter asks BFE whether any of keys is installed or, with live false, missing. ks.mu held.
+func (ks *windowsKillSwitch) hasFilter(live bool, keys ...windows.GUID) (bool, error) {
 	if ks.probe == nil {
 		engine, err := openWFPEngine()
 		if err != nil {
-			return false
+			return false, err
 		}
 		ks.probe = engine
 	}
-	live, err := ks.probe.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey)
-	if err != nil {
-		_ = ks.probe.close()
-		ks.probe = nil
-		return false
+	for _, key := range keys {
+		got, err := ks.probe.filterExistsByKey(key)
+		if err != nil {
+			_ = ks.probe.close()
+			ks.probe = nil
+			return false, err
+		}
+		if got == live {
+			return true, nil
+		}
 	}
-	return live
+	return false, nil
 }
 
 // reconcileForward brings the forward permits in line with the host's: the tunnel, the LAN ranges

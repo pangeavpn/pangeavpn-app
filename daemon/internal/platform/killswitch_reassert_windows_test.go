@@ -228,3 +228,76 @@ func TestWindowsReassertRetriesPermitsThatFailed(t *testing.T) {
 	}
 	h.assertConnected()
 }
+
+// refuse has BFE take the next change only piece by piece, and no filter of that name.
+func (h *windowsSplitHarness) refuse(name string) {
+	h.bfe.commitLimit, h.bfe.pieces = 1, false
+	h.bfe.failAdd = func(n string) bool { return h.bfe.pieces && n == name }
+}
+
+const blockIPv6 = "PangeaVPN Block All Outbound IPv6"
+
+// A lock can go in by halves. Until the rest is in it must not pass for a lock, whatever was asked
+// of this process before, and Reassert has to finish it.
+func TestWindowsLockThatWentInByHalvesIsFinished(t *testing.T) {
+	for _, before := range []string{"nothing", "a connect and a disconnect"} {
+		t.Run("after "+before, func(t *testing.T) {
+			h := newReassertHarness(t)
+			if before != "nothing" {
+				h.connect()
+				if err := h.ks.Clear(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.refuse(blockIPv6)
+			if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err == nil {
+				t.Fatal("Enable reported success with a block refused")
+			}
+			if h.bfe.byKey(pangeaBlockAllOutboundV4FilterKey) == nil || h.bfe.byKey(pangeaBlockAllOutboundV6FilterKey) != nil {
+				t.Fatal("the lock is not half in; the rest of the test would prove nothing")
+			}
+			if h.ks.Active() || !h.ks.HasRemnants() {
+				t.Fatalf("Active() = %v, HasRemnants() = %v with IPv6 open", h.ks.Active(), h.ks.HasRemnants())
+			}
+			if restored, err := h.ks.Reassert(t.Context()); restored || err == nil {
+				t.Fatalf("Reassert = %v, %v with the block still refused", restored, err)
+			}
+			h.bfe.failAdd = nil
+			h.reassert(true)
+			if h.bfe.byKey(pangeaBlockAllOutboundV6FilterKey) == nil || !h.ks.Active() {
+				t.Fatal("the lock is still not whole")
+			}
+			if st, err := loadKillSwitchState(); err != nil || !st.Active || !st.Locked {
+				t.Fatalf("saved state = %+v, %v", st, err)
+			}
+		})
+	}
+}
+
+// What is left of a lock is for Clear to take down, though it is no lock any more.
+func TestWindowsRemnantsAreFoundAndCleared(t *testing.T) {
+	h := newReassertHarness(t)
+	if h.ks.Active() || h.ks.HasRemnants() {
+		t.Fatal("a lock was found where there never was one")
+	}
+	h.connect()
+	h.ks = &windowsKillSwitch{} // the next process
+	if !h.ks.Active() || !h.ks.HasRemnants() {
+		t.Fatal("the lock of the process before was not found")
+	}
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	if h.ks.Active() || !h.ks.HasRemnants() {
+		t.Fatalf("Active() = %v, HasRemnants() = %v with IPv6 open", h.ks.Active(), h.ks.HasRemnants())
+	}
+	h.bfe.unreachable = true
+	if h.ks.Active() || !h.ks.HasRemnants() {
+		t.Fatal("a stopped engine hid the lock that comes back with it")
+	}
+	h.bfe.unreachable = false
+	if err := h.ks.Clear(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if h.ks.HasRemnants() || len(h.bfe.installed) != 0 {
+		t.Fatalf("%d filters after a Clear", len(h.bfe.installed))
+	}
+}
