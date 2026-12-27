@@ -496,7 +496,9 @@ func (m *wireGuardGoManager) EnsureEndpointRoutes(ctx context.Context, profile s
 
 	// Kept out of the result: trouble with Tailscale must never read as trouble with the tunnel.
 	m.followTailscale(session, excludeLUIDs)
-	return ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
+	rulesErr := m.keepPolicyRules()
+	repaired, err := ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
+	return repaired, errors.Join(rulesErr, err)
 }
 
 // Config parsing.

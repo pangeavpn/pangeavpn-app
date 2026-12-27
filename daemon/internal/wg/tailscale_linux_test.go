@@ -109,7 +109,7 @@ func TestAddLinuxPolicyRouting_LiveCarriesTailscaleThroughTheTunnel(t *testing.T
 	if got := leavesBy(policyRoutingFwmark); got != links["pgtsnic0"] {
 		t.Errorf("our own transport leaves by link %d, want the NIC %d", got, links["pgtsnic0"])
 	}
-	removeLinuxPolicyRouting("pgtswg0", allowed)
+	removeLinuxPolicyRouting("pgtswg0", allowed, nil)
 	if got := leavesBy(tailscaleFwmark); got != links["pgtsnic0"] {
 		t.Errorf("after the VPN, Tailscale leaves by link %d, want the NIC %d", got, links["pgtsnic0"])
 	}

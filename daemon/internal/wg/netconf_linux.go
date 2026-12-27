@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -208,7 +209,7 @@ func addLinuxPolicyRouting(interfaceName string, allowedIPs []string) error {
 	linuxPolicyMu.Lock()
 	defer linuxPolicyMu.Unlock()
 	if linuxPolicyRefCount == 0 {
-		if err := installLinuxPolicyRules(); err != nil {
+		if _, err := installLinuxPolicyRules(); err != nil {
 			return err
 		}
 	}
@@ -218,8 +219,9 @@ func addLinuxPolicyRouting(interfaceName string, allowedIPs []string) error {
 
 // removeLinuxPolicyRouting releases this session's share of the shared table
 // and rules, tearing them down only once no session still needs them.
-func removeLinuxPolicyRouting(_ string, allowedIPs []string) {
-	removeLinuxSessionPolicyRoutes(allowedIPs)
+func removeLinuxPolicyRouting(interfaceName string, allowedIPs []string, endpoints []routeSpec) {
+	tunnelIndex := linuxLinkIndex(interfaceName)
+	removeLinuxSessionPolicyRoutes(tunnelIndex, allowedIPs)
 
 	linuxPolicyMu.Lock()
 	defer linuxPolicyMu.Unlock()
@@ -230,12 +232,21 @@ func removeLinuxPolicyRouting(_ string, allowedIPs []string) {
 		return
 	}
 	removeLinuxPolicyRules()
-	flushPolicyRoutingTable()
+	clearPolicyRoutingTable(tunnelIndex, endpoints)
+}
+
+// linuxLinkIndex is 0 for an interface that is gone, and the kernel took its routes along then.
+func linuxLinkIndex(interfaceName string) int {
+	link, err := netlink.LinkByName(interfaceName)
+	if err != nil {
+		return 0
+	}
+	return link.Attrs().Index
 }
 
 // removeLinuxSessionPolicyRoutes deletes a prefix only once this is the last
 // session still holding a reference to it.
-func removeLinuxSessionPolicyRoutes(allowedIPs []string) {
+func removeLinuxSessionPolicyRoutes(tunnelIndex int, allowedIPs []string) {
 	for _, prefix := range allowedIPs {
 		routePrefixes, _, err := normalizedRoutesForPrefix(prefix)
 		if err != nil {
@@ -246,10 +257,10 @@ func removeLinuxSessionPolicyRoutes(allowedIPs []string) {
 				continue
 			}
 			_, dst, parseErr := net.ParseCIDR(rp)
-			if parseErr != nil {
+			if parseErr != nil || tunnelIndex == 0 {
 				continue
 			}
-			_ = netlink.RouteDel(&netlink.Route{Dst: dst, Table: policyRoutingTable})
+			_ = netlink.RouteDel(&netlink.Route{LinkIndex: tunnelIndex, Dst: dst, Table: policyRoutingTable})
 		}
 	}
 }
@@ -371,23 +382,43 @@ func linuxPolicyRules() []*netlink.Rule {
 	}
 }
 
-// installLinuxPolicyRules adds the shared ip rules, plus an IPv6 blackhole
-// since AllowedIPs is v4-only and v6 must not silently bypass the tunnel.
-func installLinuxPolicyRules() error {
-	blackhole6 := &netlink.Route{
+// ipv6Blackhole keeps IPv6 from silently going round the tunnel: AllowedIPs is v4-only.
+func ipv6Blackhole() *netlink.Route {
+	return &netlink.Route{
 		Table: policyRoutingTable,
 		Dst:   &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)},
 		Type:  unix.RTN_UNREACHABLE,
 	}
-	if err := netlink.RouteAdd(blackhole6); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add ipv6 blackhole route: %w", err)
+}
+
+// installLinuxPolicyRules adds what is missing of the shared ip rules and the IPv6 blackhole, and
+// reports whether anything was.
+func installLinuxPolicyRules() (bool, error) {
+	added := false
+	if err := netlink.RouteAdd(ipv6Blackhole()); err == nil {
+		added = true
+	} else if !errors.Is(err, os.ErrExist) {
+		return added, fmt.Errorf("add ipv6 blackhole route: %w", err)
 	}
 	for _, rule := range linuxPolicyRules() {
-		if err := netlink.RuleAdd(rule); err != nil && !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("add ip rule %d: %w", rule.Priority, err)
+		if err := netlink.RuleAdd(rule); err == nil {
+			added = true
+		} else if !errors.Is(err, os.ErrExist) {
+			return added, fmt.Errorf("add ip rule %d: %w", rule.Priority, err)
 		}
 	}
-	return nil
+	return added, nil
+}
+
+// ensureLinuxPolicyRules puts back the shared rules another program removed, while a session needs
+// them: systemd-networkd drops every rule it did not make each time it sets a network card up.
+func ensureLinuxPolicyRules() (bool, error) {
+	linuxPolicyMu.Lock()
+	defer linuxPolicyMu.Unlock()
+	if linuxPolicyRefCount == 0 {
+		return false, nil
+	}
+	return installLinuxPolicyRules()
 }
 
 // removeLinuxPolicyRules removes the shared ip rules. Must only be called
@@ -398,9 +429,9 @@ func removeLinuxPolicyRules() {
 	}
 }
 
-// flushPolicyRoutingTable deletes every route in table 51820, v4 and v6,
-// once the last session releases it.
-func flushPolicyRoutingTable() {
+// clearPolicyRoutingTable takes our routes out of table 51820 once the last session releases it.
+// wg-quick uses that table too, and without its route another VPN's traffic leaves in the clear.
+func clearPolicyRoutingTable(tunnelIndex int, endpoints []routeSpec) {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
 		filter := &netlink.Route{Table: policyRoutingTable}
 		routes, err := netlink.RouteListFiltered(family, filter, netlink.RT_FILTER_TABLE)
@@ -408,12 +439,29 @@ func flushPolicyRoutingTable() {
 			continue
 		}
 		for i := range routes {
-			_ = netlink.RouteDel(&routes[i])
+			if ownPolicyRoute(routes[i], tunnelIndex, endpoints) {
+				_ = netlink.RouteDel(&routes[i])
+			}
 		}
 	}
 	linuxPolicyRouteMu.Lock()
 	linuxPolicyRouteRefs = map[string]int{}
 	linuxPolicyRouteMu.Unlock()
+}
+
+// ownPolicyRoute reports whether a route in table 51820 is ours: into our tunnel, to one of our
+// endpoints, or the IPv6 blackhole.
+func ownPolicyRoute(route netlink.Route, tunnelIndex int, endpoints []routeSpec) bool {
+	if tunnelIndex > 0 && route.LinkIndex == tunnelIndex {
+		return true
+	}
+	if isDefaultDst(route.Dst) {
+		return route.Type == unix.RTN_UNREACHABLE
+	}
+	ones, bits := route.Dst.Mask.Size()
+	return ones == bits && slices.ContainsFunc(endpoints, func(e routeSpec) bool {
+		return route.Dst.IP.Equal(net.ParseIP(e.destination))
+	})
 }
 
 type linuxGatewayInfo struct {
@@ -769,8 +817,15 @@ func linuxBypassGateway(tunnelIndex int) (linuxGatewayInfo, bool, error) {
 	if err != nil {
 		return linuxGatewayInfo{}, false, fmt.Errorf("list routes: %w", err)
 	}
+	gateway, found := pickBypassGateway(routes, tunnelIndex)
+	return gateway, found, nil
+}
 
+// pickBypassGateway takes the default route the host itself uses: the lowest metric, and the
+// kernel's own order between equals. A host with cable and Wi-Fi has two.
+func pickBypassGateway(routes []netlink.Route, tunnelIndex int) (linuxGatewayInfo, bool) {
 	var best linuxGatewayInfo
+	metric := 0
 	found := false
 	for _, route := range routes {
 		if !isDefaultDst(route.Dst) || route.LinkIndex == tunnelIndex || route.LinkIndex <= 0 {
@@ -779,17 +834,14 @@ func linuxBypassGateway(tunnelIndex int) (linuxGatewayInfo, bool, error) {
 		if route.Gw != nil && route.Gw.IsUnspecified() {
 			continue
 		}
-
-		candidate := linuxGatewayInfo{linkIndex: route.LinkIndex}
-		if route.Gw != nil {
-			candidate.gw = route.Gw
+		if found && route.Priority >= metric {
+			continue
 		}
-		if !found || candidate.linkIndex < best.linkIndex {
-			best = candidate
-			found = true
-		}
+		best = linuxGatewayInfo{linkIndex: route.LinkIndex, gw: route.Gw}
+		metric = route.Priority
+		found = true
 	}
-	return best, found, nil
+	return best, found
 }
 
 // gatewaysEqual compares two possibly-nil gateway addresses; nil means a
@@ -998,6 +1050,7 @@ func restoreOrphanedLinuxNetworkState() {
 	}
 
 	recovered := false
+	var endpoints []routeSpec
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
@@ -1027,14 +1080,15 @@ func restoreOrphanedLinuxNetworkState() {
 			ownership[routeOwnershipKey(route)] = routeOwnership{ownsMain: r.OwnsMain, ownsPolicy: r.OwnsPolicy}
 		}
 		removeLinuxEndpointRoutes(routes, ownership)
+		endpoints = append(endpoints, routes...)
 
 		_ = os.Remove(path)
 	}
 
-	// A fresh process owns no live sessions, so a full teardown of the
-	// shared rules/table is always correct here, independent of ref counts.
+	// A fresh process owns no live sessions, so the shared rules and our routes always go here,
+	// independent of ref counts. The dead tunnel took its own routes along.
 	if recovered {
 		removeLinuxPolicyRules()
-		flushPolicyRoutingTable()
+		clearPolicyRoutingTable(0, endpoints)
 	}
 }

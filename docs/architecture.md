@@ -525,6 +525,11 @@ connections to anywhere else off-tunnel. It is still an excluded destination,
 though, so connections other hosts open to it (a published or port-forwarded
 service, say) are forwarded and its replies pass.
 
+**A packet can be routed twice.** Another program's NAT rule or packet mark can
+turn a packet around after the `output` rules let it into the tunnel, so nftables
+judges it again by the interface it really leaves by. The iptables fallback
+doesn't: there such a rule still leads out.
+
 **At boot**, the lock has to be back before the network is. Windows installs
 boot-time twins of the persistent filters to cover the window before the Base
 Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
@@ -610,7 +615,7 @@ and the desktop app never bypass.
 | --- | --- | --- |
 | Windows | `IP_UNICAST_IF` on the physical interface | The daemon image (`ALE_APP_ID`), on any interface but the tunnel |
 | macOS | Opened by a root broker (`--split-egress-broker`) running under the `_pangeasplit` group, with `IP_BOUND_IF` | Traffic of that group, which has no members |
-| Linux | `SO_MARK 0x1ca6c`, which skips the tunnel's policy-routing rule | Packets carrying that mark |
+| Linux | `SO_MARK 0x100ca6c`, which skips the tunnel's policy-routing rule | Packets carrying that mark |
 
 On macOS, a socket pinned with `IP_BOUND_IF` has no route once the tunnel's
 `0.0.0.0/1` is installed: XNU's last-resort lookup of the unscoped default

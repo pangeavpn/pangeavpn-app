@@ -40,17 +40,19 @@ func TestApplyNFTScript_ReplacesInOneTransaction(t *testing.T) {
 }
 
 // The kernel gives a chain its policy only after its rules have replaced the old ones, so the rules
-// themselves have to end in a drop.
+// themselves have to end in a drop. Only the last look at what leaves may let the rest pass: that is
+// guests' traffic, which the forward chain has judged.
 func TestNFTChainsEndInADropOfTheirOwn(t *testing.T) {
+	want := map[string]string{"host_rules": "drop", "output": "goto host_rules", "forward": "drop", "leaving": "meta skuid != 4294967295 goto host_rules"}
 	for _, r := range []ksRules{lockRules(nil, "", false), lockRules([]string{"203.0.113.10"}, "wg-test", true),
 		splitRules([]string{"203.0.113.10"}, "wg-test", true, splitPermits{CIDRs: []string{"198.51.100.0/24"}, Egress: true})} {
-		chains := strings.Split(buildNFTRuleset(r), "\n  }\n")
-		if len(chains) != 3 {
-			t.Fatalf("%d chains, want output and forward", len(chains)-1)
+		ruleset := buildNFTRuleset(r)
+		if n := strings.Count(ruleset, "  chain "); n != len(want) {
+			t.Fatalf("%d chains, want %d:\n%s", n, len(want), ruleset)
 		}
-		for _, chain := range chains[:2] {
-			if !strings.HasSuffix(chain, "\n    drop") {
-				t.Errorf("a chain ends without a drop:\n%s", chain)
+		for chain, last := range want {
+			if body := nftChainBody(t, ruleset, chain); !strings.HasSuffix(body, "\n    "+last) {
+				t.Errorf("chain %s doesn't end in %q:\n%s", chain, last, body)
 			}
 		}
 	}
@@ -184,7 +186,7 @@ func TestBuildNFTRuleset_ForwardChainFollowsAllowLAN(t *testing.T) {
 // DNS or DoT port is a leak, while a tunnel-side resolver still passes via the tunnel.
 func TestBuildNFTRuleset_AllowLANStillBlocksResolversOnTheLAN(t *testing.T) {
 	ruleset := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", true))
-	for _, chain := range []string{"output", "forward"} {
+	for _, chain := range []string{"host_rules", "forward"} {
 		body := nftChainBody(t, ruleset, chain)
 		udpDrop := strings.Index(body, "udp dport { 53, 853 } drop")
 		tcpDrop := strings.Index(body, "tcp dport { 53, 853 } drop")
@@ -201,6 +203,29 @@ func TestBuildNFTRuleset_AllowLANStillBlocksResolversOnTheLAN(t *testing.T) {
 	without := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", false))
 	if strings.Contains(without, "dport { 53, 853 } drop") {
 		t.Fatalf("resolver drops emitted with allowLAN off and no split permits, where nothing but the tunnel is reachable anyway:\n%s", without)
+	}
+}
+
+// The host's own packets are judged by the same rules twice: on their way out, and once their
+// interface is final. A guest's must only meet the forward chain.
+func TestBuildNFTRuleset_JudgesTheHostsPacketsAgainAfterAReroute(t *testing.T) {
+	outer := []outerBridge{{Name: "br0", MAC: "02:00:00:00:00:01"}}
+	for want, r := range map[string]ksRules{
+		`meta oifkind "bridge" accept`:                      {Tunnel: "wg-test"},
+		`meta oifkind "bridge" oifname != { "br0" } accept`: {Tunnel: "wg-test", OuterBridges: outer},
+	} {
+		ruleset := buildNFTRuleset(r)
+		if output := nftChainBody(t, ruleset, "output"); nftLineIndex(output, "goto host_rules") < 0 || strings.Contains(output, "accept") {
+			t.Errorf("the output chain has rules of its own:\n%s", output)
+		}
+		if host := nftChainBody(t, ruleset, "host_rules"); !strings.HasSuffix(strings.TrimSpace(host), "drop") {
+			t.Errorf("the host's rules don't end in a drop:\n%s", host)
+		}
+		leaving := nftChainBody(t, ruleset, "leaving")
+		bridge, local, socket := nftLineIndex(leaving, want), nftLineIndex(leaving, "fib saddr type local goto host_rules"), nftLineIndex(leaving, "meta skuid != 4294967295 goto host_rules")
+		if bridge < 0 || local < bridge || socket < bridge || strings.Count(leaving, "accept") != 2 {
+			t.Errorf("want one accept for %q, then both kinds of host packets:\n%s", want, leaving)
+		}
 	}
 }
 
@@ -231,10 +256,10 @@ var splitBoth = splitPermits{Egress: true, CIDRs: []string{"198.51.100.0/24", "2
 func TestBuildNFTRuleset_SplitPermitsKeepResolversBehindTheTunnel(t *testing.T) {
 	for _, tunnel := range []string{"wg-test", ""} {
 		ruleset := buildNFTRuleset(splitRules([]string{"203.0.113.10"}, tunnel, false, splitBoth))
-		output := nftChainBody(t, ruleset, "output")
+		output := nftChainBody(t, ruleset, "host_rules")
 		forward := nftChainBody(t, ruleset, "forward")
 
-		for chain, body := range map[string]string{"output": output, "forward": forward} {
+		for chain, body := range map[string]string{"host_rules": output, "forward": forward} {
 			udpDrop := nftLineIndex(body, "udp dport { 53, 853 } drop")
 			tcpDrop := nftLineIndex(body, "tcp dport { 53, 853 } drop")
 			if udpDrop < 0 || tcpDrop < 0 {
@@ -255,7 +280,7 @@ func TestBuildNFTRuleset_SplitPermitsKeepResolversBehindTheTunnel(t *testing.T) 
 			}
 		}
 
-		mark := nftLineIndex(output, "meta nfproto ipv4 meta mark 0x1ca6c accept")
+		mark := nftLineIndex(output, "meta nfproto ipv4 meta mark 0x100ca6c accept")
 		if mark < 0 || mark < nftLineIndex(output, "tcp dport { 53, 853 } drop") {
 			t.Fatalf("tunnel %q: output chain must accept the IPv4-scoped egress mark after the drops:\n%s", tunnel, output)
 		}
@@ -290,7 +315,7 @@ func TestBuildNFTRuleset_ForwardChainAcceptsSplitRangesBothWays(t *testing.T) {
 					t.Errorf("tunnel %q: forward chain accepts by source alone: %q", tunnel, strings.TrimSpace(line))
 				}
 			}
-			if output := nftChainBody(t, ruleset, "output"); strings.Contains(output, "ip saddr") {
+			if output := nftChainBody(t, ruleset, "host_rules"); strings.Contains(output, "ip saddr") {
 				t.Fatalf("output chain accepts by source address:\n%s", output)
 			}
 		}
@@ -301,16 +326,16 @@ func TestBuildNFTRuleset_ForwardChainAcceptsSplitRangesBothWays(t *testing.T) {
 // the forward chain carries nothing extra: guests never hold the mark.
 func TestBuildNFTRuleset_EgressOnlyTouchesTheOutputChain(t *testing.T) {
 	ruleset := buildNFTRuleset(splitRules([]string{"203.0.113.10"}, "wg-test", false, splitPermits{Egress: true}))
-	output := nftChainBody(t, ruleset, "output")
+	output := nftChainBody(t, ruleset, "host_rules")
 	forward := nftChainBody(t, ruleset, "forward")
-	if nftLineIndex(output, "udp dport { 53, 853 } drop") < 0 || nftLineIndex(output, "meta nfproto ipv4 meta mark 0x1ca6c accept") < 0 {
+	if nftLineIndex(output, "udp dport { 53, 853 } drop") < 0 || nftLineIndex(output, "meta nfproto ipv4 meta mark 0x100ca6c accept") < 0 {
 		t.Fatalf("output chain lacks the drops or the mark accept:\n%s", output)
 	}
 	if strings.Contains(forward, "dport { 53, 853 }") || strings.Contains(forward, "mark") {
 		t.Fatalf("forward chain changed for egress alone:\n%s", forward)
 	}
 
-	cidrsOnly := nftChainBody(t, buildNFTRuleset(splitRules(nil, "wg-test", false, splitPermits{CIDRs: []string{"198.51.100.0/24"}})), "output")
+	cidrsOnly := nftChainBody(t, buildNFTRuleset(splitRules(nil, "wg-test", false, splitPermits{CIDRs: []string{"198.51.100.0/24"}})), "host_rules")
 	if strings.Contains(cidrsOnly, "meta mark") {
 		t.Fatalf("mark accepted without the egress permit:\n%s", cidrsOnly)
 	}
@@ -318,14 +343,14 @@ func TestBuildNFTRuleset_EgressOnlyTouchesTheOutputChain(t *testing.T) {
 
 // The full output order: endpoints, tunnel, drops, mark, LAN, split ranges.
 func TestBuildNFTRuleset_OutputOrderWithEverything(t *testing.T) {
-	output := nftChainBody(t, buildNFTRuleset(splitRules([]string{"203.0.113.10"}, "wg-test", true, splitBoth)), "output")
+	output := nftChainBody(t, buildNFTRuleset(splitRules([]string{"203.0.113.10"}, "wg-test", true, splitBoth)), "host_rules")
 	order := []string{
 		`oifname "lo" accept`,
 		"ip daddr 203.0.113.10 accept",
 		`meta nfproto ipv4 oifname "wg-test" accept`,
 		"udp dport { 53, 853 } drop",
 		"tcp dport { 53, 853 } drop",
-		"meta nfproto ipv4 meta mark 0x1ca6c accept",
+		"meta nfproto ipv4 meta mark 0x100ca6c accept",
 		"ip daddr 10.0.0.0/8 accept",
 		"ip daddr 100.64.0.0/10 accept",
 		"ip daddr 198.51.100.0/24 accept",

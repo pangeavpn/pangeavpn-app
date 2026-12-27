@@ -54,6 +54,21 @@ func TestLiveNFTReplacingTheRulesLetsNothingOut(t *testing.T) {
 		t.Fatalf("nothing leaves without the lock either (%v); the test would prove nothing", err)
 	}
 
+	// This one passes the output hook as loopback traffic, and another program's NAT rule then sends
+	// it out: only the look at where a packet leaves stops it.
+	mustRun(t, "ip", "link", "set", "lo", "up")
+	mustRun(t, "nft", "add table ip ksrace; add chain ip ksrace o { type nat hook output priority -100; }; add rule ip ksrace o udp dport 4000 dnat to 198.18.9.3:4001")
+	t.Cleanup(func() { mustRun(t, "nft", "delete", "table", "ip", "ksrace") })
+	turned, err := net.Dial("udp4", "198.18.9.1:4000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turned.Close()
+	before = sentBy(t, "ksrace0")
+	if _, err := turned.Write([]byte("x")); err != nil || sentBy(t, "ksrace0") == before {
+		t.Fatalf("the NAT rule doesn't send it out without the lock (%v); the test would prove nothing", err)
+	}
+
 	rules := ksRules{EndpointIPs: []string{"203.0.113.5"}, Tunnel: "pangeavpn0"}
 	if err := applyNFTRules(ctx, rules); err != nil {
 		t.Fatal(err)
@@ -61,7 +76,7 @@ func TestLiveNFTReplacingTheRulesLetsNothingOut(t *testing.T) {
 	var tried atomic.Int64
 	stop := make(chan struct{})
 	defer close(stop)
-	for range 2 {
+	for _, conn := range []net.Conn{conn, turned} {
 		go func() {
 			for {
 				select {

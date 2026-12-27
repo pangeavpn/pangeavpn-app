@@ -148,7 +148,7 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 	if len(parsed.dnsServers) > 0 {
 		override, backup, dnsErr := applyLinuxDNSServers(interfaceName, parsed.dnsServers)
 		if dnsErr != nil {
-			removeLinuxPolicyRouting(interfaceName, allowedIPs)
+			removeLinuxPolicyRouting(interfaceName, allowedIPs, endpointRoutes)
 			removeLinuxEndpointRoutes(endpointRoutes, routeOwnership)
 			closeDevice(dev)
 			m.removeSession(tunnelKey)
@@ -216,7 +216,7 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 
 	// Remove policy routing (ip rules + custom table routes), scoped so a
 	// still-running second session keeps its own share.
-	removeLinuxPolicyRouting(interfaceName, session.linuxAllowedIPs)
+	removeLinuxPolicyRouting(interfaceName, session.linuxAllowedIPs, session.endpointRoutes)
 
 	// Remove endpoint routes we own.
 	var ownership map[string]routeOwnership
@@ -234,6 +234,19 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 	clearLinuxSessionState(tunnelKey)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard stopped for %s (%s)", profile.TunnelName, interfaceName))
+	return nil
+}
+
+// keepPolicyRules runs on every health tick. Without the rules apps are routed to the network
+// card, where only the lock stops them, and the tunnel itself still tests as healthy.
+func (m *wireGuardGoManager) keepPolicyRules() error {
+	restored, err := ensureLinuxPolicyRules()
+	if restored {
+		m.logs.Add(state.LogWarn, state.SourceWireGuard, "another program had removed the rules that send apps into the tunnel; put them back")
+	}
+	if err != nil {
+		return fmt.Errorf("keep the policy rules: %w", err)
+	}
 	return nil
 }
 

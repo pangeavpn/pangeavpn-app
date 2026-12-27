@@ -192,7 +192,7 @@ func TestApplyAllowedIPs_LinuxLiveMovesTable51820InPlace(t *testing.T) {
 	storeLinuxExtra(key, &linuxSessionExtra{})
 	t.Cleanup(func() {
 		takeLinuxExtra(key)
-		removeLinuxPolicyRouting(name, session.linuxAllowedIPs)
+		removeLinuxPolicyRouting(name, session.linuxAllowedIPs, nil)
 	})
 
 	if got, want := table51820IPv4(t, link.Attrs().Index), []string{"0.0.0.0/1", "128.0.0.0/1"}; !slices.Equal(got, want) {
@@ -237,7 +237,7 @@ func TestApplyAllowedIPs_LinuxLiveMovesTable51820InPlace(t *testing.T) {
 		t.Fatalf("table after undo = %v, want %v", got, back)
 	}
 
-	removeLinuxPolicyRouting(name, session.linuxAllowedIPs)
+	removeLinuxPolicyRouting(name, session.linuxAllowedIPs, nil)
 	session.linuxAllowedIPs = nil
 	if got := table51820IPv4(t, link.Attrs().Index); len(got) != 0 {
 		t.Fatalf("teardown left %v in table 51820", got)

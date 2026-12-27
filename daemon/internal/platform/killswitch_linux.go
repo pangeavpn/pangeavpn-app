@@ -38,6 +38,7 @@ var (
 	iptApply     = applyIPTablesRules
 	iptRemove    = removeIPTablesRules
 	nftLive      = nftTableLive
+	nftRules     = listNFTTable
 	iptLive      = iptablesLockLive
 	iptIntact    = iptablesLockIntact
 	outerBridges = bridgesLeadingOutside
@@ -48,8 +49,10 @@ type linuxKillSwitch struct {
 	active   bool
 	useNFT   bool // true = nftables, false = iptables
 	allowLAN bool
-	// bridges is what the last nft render took for leading off the host.
+	// bridges is what the last nft render took for leading off the host, and loaded how nft listed
+	// the table right after it, "" when it could not.
 	bridges []outerBridge
+	loaded  string
 	// clearing: a Clear was asked for since the last Enable, so a failed one
 	// must not have Reassert put the lock back.
 	clearing bool
@@ -120,6 +123,9 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 		}
 	}
 	ks.useNFT, ks.bridges = useNFT, rules.OuterBridges
+	if useNFT {
+		ks.loaded, _ = nftRules(ctx)
+	}
 
 	// Both backends have to pass a packet, so what the other one still holds from before would
 	// keep to its old permits. The new lock is complete by now.
@@ -203,6 +209,7 @@ func (ks *linuxKillSwitch) render(ctx context.Context, r ksRules) error {
 			return fmt.Errorf("(nft): %w", err)
 		}
 		ks.bridges = r.OuterBridges
+		ks.loaded, _ = nftRules(ctx)
 		return nil
 	}
 	if err := iptApply(ctx, r); err != nil {
@@ -282,7 +289,10 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	defer cancel()
 	held, current := false, true
 	if ks.useNFT {
-		held, current = nftLive(probeCtx), slices.Equal(ks.bridges, outerBridges())
+		// Whole means as loaded: a table that was emptied, or got a rule of someone else's, is there too.
+		now, live := nftRules(probeCtx)
+		held = live && (now == ks.loaded || ks.loaded == "")
+		current = ks.loaded != "" && slices.Equal(ks.bridges, outerBridges())
 	} else {
 		held = iptIntact(probeCtx)
 	}
@@ -376,7 +386,13 @@ func (ks *linuxKillSwitch) lockLive() bool {
 }
 
 func nftTableLive(ctx context.Context) bool {
-	return exec.CommandContext(ctx, "nft", "list", "table", nftFamily, nftTableName).Run() == nil
+	_, live := listNFTTable(ctx)
+	return live
+}
+
+func listNFTTable(ctx context.Context) (rules string, live bool) {
+	out, err := exec.CommandContext(ctx, "nft", "list", "table", nftFamily, nftTableName).Output()
+	return string(out), err == nil
 }
 
 func hasNFT(ctx context.Context) bool {
