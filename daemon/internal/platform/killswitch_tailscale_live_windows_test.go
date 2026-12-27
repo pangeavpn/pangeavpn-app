@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
-	"os"
 	"testing"
 	"time"
 
@@ -20,14 +19,9 @@ import (
 // nothing else, though it holds the best default route, as under a Tailscale exit node. Without a
 // tunnel, nothing at all.
 func TestLiveWFPTailscaleAdapterCarriesOnlyTheTailnet(t *testing.T) {
-	if os.Getenv("PANGEA_LIVE_LOCK") != "1" {
-		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
-	}
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("needs admin")
-	}
+	requireLive(t)
 	if TailscaleLUID() != 0 {
-		t.Skip("Tailscale itself is running here")
+		t.Fatal("Tailscale itself is running here")
 	}
 	isolateStateDir(t)
 	dev, err := tun.CreateTUNWithRequestedGUID("Tailscale", &tailscaleAdapterGUID, 1280)

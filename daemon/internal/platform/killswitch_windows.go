@@ -744,12 +744,13 @@ func (ks *windowsKillSwitch) disarm() error {
 
 	if held { // over another handle the numbers may have become somebody else's
 		for name, ids := range map[string][]uint64{
-			"endpoint": ks.endpointFilterIds,
-			"lan":      ks.lanFilterIds,
-			"tunnel":   ks.tunnelFilterIds,
-			"stale":    ks.staleFilterIds,
-			"forward":  append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId),
-			"split":    slices.Concat(ks.splitEgressFilterIds, ks.splitCIDRFilterIds, ks.daemonEgressFilterIds, ks.forwardSplitFilterIds),
+			"endpoint":  ks.endpointFilterIds,
+			"lan":       ks.lanFilterIds,
+			"tunnel":    ks.tunnelFilterIds,
+			"stale":     ks.staleFilterIds,
+			"forward":   append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId),
+			"Tailscale": ks.tailscaleFilterIds,
+			"split":     slices.Concat(ks.splitEgressFilterIds, ks.splitCIDRFilterIds, ks.daemonEgressFilterIds, ks.forwardSplitFilterIds),
 		} {
 			for _, id := range ids {
 				if id == 0 {

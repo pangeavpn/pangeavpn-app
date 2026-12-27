@@ -153,6 +153,19 @@ func TestWindowsTailscaleIsBlockedWithoutATunnel(t *testing.T) {
 	}
 	h.assertTailscalePermits(0)
 	stays("a tunnel that could not be permitted", 0)
+
+	h.bfe.failAdd = nil
+	h.tunnelUp()
+	stays("another tunnel", 77)
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	h.bfe.failAdd = func(name string) bool { return name == blockIPv6 }
+	if _, err := h.ks.Reassert(t.Context()); err == nil || len(h.bfe.withPrefix(tailscalePermitName)) != 4 {
+		t.Fatalf("Reassert = %v with a block refused; the rest of the test would prove nothing", err)
+	}
+	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.assertTailscalePermits(0)
 }
 
 // A rebuilt lock sweeps every permit, so the one tracked for the same adapter is no longer there.

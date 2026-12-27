@@ -102,7 +102,7 @@ func TestStartWindows_LiveAnchorsTailscaleInTheTunnel(t *testing.T) {
 		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
 	}
 	if tailscaleAdapter() != 0 {
-		t.Skip("Tailscale itself is running here")
+		t.Fatal("Tailscale itself is running here")
 	}
 	nic := interfaceFor(t, "9.9.9.9")
 	guid, err := windows.GUIDFromString("{37217669-42da-4657-a55b-0d995d328250}")
