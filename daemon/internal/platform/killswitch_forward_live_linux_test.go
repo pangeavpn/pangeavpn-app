@@ -210,6 +210,9 @@ func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
 	// The uplink moves into a bridge.
 	mustRun(t, "ip", "link", "add", "ksfbr0", "type", "bridge")
 	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "ksfbr0").Run() })
+	if _, err := os.Stat("/sys/class/net/ksfbr0"); err != nil {
+		t.Fatal("/sys shows another namespace's interfaces, and the lock finds bridges there: run under unshare -mn with sysfs mounted anew")
+	}
 	mustRun(t, "ip", "addr", "flush", "dev", "ksfe0")
 	mustRun(t, "ip", "link", "set", "ksfe0", "master", "ksfbr0")
 	mustRun(t, "ip", "addr", "add", "198.18.0.1/24", "dev", "ksfbr0")
