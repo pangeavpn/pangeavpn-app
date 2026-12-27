@@ -4022,29 +4022,16 @@ func (s *Service) reconcilePersistedKillSwitch(ctx context.Context) platform.Kil
 		}
 	}
 	s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("re-applying kill switch left by the previous process (lockdown=%v)", persisted.Locked))
-	var enableErr error
-	for attempt := 1; attempt <= startupLockReapplyAttempts; attempt++ {
-		if enableErr = s.killSwitch.Enable(ctx, endpoints, persisted.AllowLAN, persisted.Locked); enableErr == nil {
-			return persisted
+	if err := enableWithRetries(ctx, s.killSwitch, endpoints, persisted.AllowLAN, persisted.Locked); err != nil {
+		// Active asks the system, so this says what is true rather than what should be.
+		holds := "nothing holds the lock now"
+		if s.killSwitch.Active() {
+			holds = "the rules it left still hold"
 		}
-		if attempt == startupLockReapplyAttempts {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			attempt = startupLockReapplyAttempts
-		case <-time.After(startupLockReapplyDelay):
-		}
+		s.logs.Add(state.LogError, state.SourceDaemon, fmt.Sprintf("kill switch re-apply failed after %d attempts; %s: %v", startupLockAttempts, holds, err))
 	}
-	s.logs.Add(state.LogError, state.SourceDaemon, fmt.Sprintf("kill switch re-apply failed after %d attempts; persistent rules, where the platform has them, still hold: %v", startupLockReapplyAttempts, enableErr))
 	return persisted
 }
-
-// The Base Filtering Engine and nftables can both be late at boot.
-const (
-	startupLockReapplyAttempts = 3
-	startupLockReapplyDelay    = 2 * time.Second
-)
 
 // recoverRecordedSession hands the session the previous process was running to
 // the retry loop, or holds the lock in ERROR when nothing can be redialled.

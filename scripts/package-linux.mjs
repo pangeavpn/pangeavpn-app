@@ -213,12 +213,13 @@ export const ELECTRON_LEFTOVERS = ["locales", "resources/app.asar.unpacked", "sw
 // The units scripts/install-linux.sh writes, with the daemon at the
 // package's path. A lock the last session left must be back before any
 // interface is configured; the daemon itself starts too late for that, so a
-// oneshot re-applies it first.
+// oneshot re-applies it first. After any firewall service, as those may start by
+// emptying the kernel's rules; one that isn't installed is ignored.
 export function bootLockUnit() {
   return `[Unit]
 Description=PangeaVPN kill switch (boot re-arm)
 DefaultDependencies=no
-After=local-fs.target
+After=local-fs.target nftables.service netfilter-persistent.service iptables.service ip6tables.service ufw.service firewalld.service
 Wants=network-pre.target
 Before=network-pre.target shutdown.target
 Conflicts=shutdown.target

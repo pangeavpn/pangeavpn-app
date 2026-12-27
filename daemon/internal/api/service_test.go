@@ -697,6 +697,7 @@ type fakeKillSwitch struct {
 	dropTunnelCount int
 	releaseCount    int
 	enableErr       error
+	enableFailures  int // that many calls fail before one succeeds
 	updateErr       error
 	clearErr        error
 	releaseErr      error
@@ -782,6 +783,9 @@ func (f *fakeKillSwitch) Enable(_ context.Context, endpoints []string, allowLAN 
 	f.enableLocked = locked
 	if f.enableErr != nil {
 		return f.enableErr
+	}
+	if f.enableCount <= f.enableFailures {
+		return errors.New("not yet")
 	}
 	f.active = true
 	return nil

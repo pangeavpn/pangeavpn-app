@@ -122,6 +122,7 @@ test("the units start the daemon the package installs, with its state in /etc/pa
   }
   assert.match(bootLockUnit(), /--arm-boot-lock$/m);
   assert.match(bootLockUnit(), /^Before=network-pre\.target/m);
+  assert.match(bootLockUnit(), /^After=.* nftables\.service netfilter-persistent\.service /m);
   assert.match(daemonUnit(), /^After=network-online\.target pangea-killswitch-boot\.service$/m);
 });
 
