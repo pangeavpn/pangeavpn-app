@@ -128,7 +128,7 @@ func TestBuildNFTRuleset_ForwardChainPermitsTunnelBothWays(t *testing.T) {
 func TestBuildNFTRuleset_ForwardChainWithoutTunnelPermitsNoEgress(t *testing.T) {
 	ruleset := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "", false))
 	forward := nftChainBody(t, ruleset, "forward")
-	if strings.Contains(forward, "oifname") && !strings.Contains(forward, `oifkind`) {
+	if strings.Contains(strings.ReplaceAll(forward, `oifname "tailscale0"`, ""), "oifname") {
 		t.Fatalf("forward chain names an egress interface with no tunnel up:\n%s", forward)
 	}
 	if strings.Contains(forward, `oifname ""`) {
@@ -177,7 +177,7 @@ func TestBuildNFTRuleset_ForwardChainFollowsAllowLAN(t *testing.T) {
 		t.Fatalf("forward chain lacks the LAN permit with allowLAN on:\n%s", with)
 	}
 	without := nftChainBody(t, buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", false)), "forward")
-	if strings.Contains(without, "192.168.0.0/16") {
+	if strings.Contains(without, "    ip daddr 192.168.0.0/16") {
 		t.Fatalf("forward chain permits the LAN with allowLAN off:\n%s", without)
 	}
 }

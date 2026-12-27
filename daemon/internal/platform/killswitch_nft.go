@@ -134,6 +134,7 @@ func writeNFTForwardChain(b *strings.Builder, r ksRules, cidrs []string) {
 	fmt.Fprintf(b, "    type filter hook forward priority 0; policy drop;\n")
 	fmt.Fprintf(b, "\n")
 	writeNFTBridgeRules(b, r.OuterBridges)
+	writeNFTTailscale(b) // or an excluded range would take guests into a Tailscale exit node
 
 	if tunnelInterface != "" {
 		fmt.Fprintf(b, "    meta nfproto ipv4 oifname \"%s\" accept\n", tunnelInterface)

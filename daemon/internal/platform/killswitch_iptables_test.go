@@ -729,7 +729,7 @@ func TestIPTablesForwardPlan_PermitsTunnelBothWaysAndNothingElse(t *testing.T) {
 			t.Errorf("forward chain lacks %q:\n%s", want, rules)
 		}
 	}
-	if strings.Contains(rules, "-d ") {
+	if strings.Contains(strings.Replace(rules, iptTailnetRules[0], "", 1), "-d ") {
 		t.Errorf("forward chain permits a destination with allowLAN off:\n%s", rules)
 	}
 	if !strings.HasSuffix(rules, "-j DROP") {
@@ -766,7 +766,7 @@ func TestIPTablesForwardPlan_WithoutTunnelHasNoInterfaceAccept(t *testing.T) {
 	model := newIPTablesModel()
 	model.runHook(iptablesForwardPlan(iptFwdChainName, ipt6FwdChainName, lockRules(nil, "", false)), "FORWARD", false)
 	for _, rule := range model.liveHookChain("FORWARD", "iptables") {
-		if strings.HasPrefix(rule, "-o ") || strings.HasPrefix(rule, "-i ") {
+		if (strings.HasPrefix(rule, "-o ") || strings.HasPrefix(rule, "-i ")) && !slices.Contains(iptTailnetRules, rule) {
 			t.Fatalf("forward chain names an interface with no tunnel up: %q", rule)
 		}
 	}
@@ -919,7 +919,7 @@ func TestIPTablesForwardPlan_SplitOrderAndReplies(t *testing.T) {
 	for _, tunnel := range []string{"wg-test", ""} {
 		r := splitRules([]string{"203.0.113.5"}, tunnel, false, splitBoth)
 		model := splitIPTablesModel(r)
-		want := []string{"-m physdev --physdev-is-bridged -j ACCEPT"}
+		want := append([]string{"-m physdev --physdev-is-bridged -j ACCEPT"}, iptTailnetRules...)
 		if tunnel != "" {
 			want = append(want, "-o "+tunnel+" -j ACCEPT", "-i "+tunnel+" -j ACCEPT")
 		}

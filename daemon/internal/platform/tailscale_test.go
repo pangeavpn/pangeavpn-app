@@ -2,6 +2,7 @@ package platform
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -35,45 +36,47 @@ func TestTailscaleMayCarry(t *testing.T) {
 	}
 }
 
-// Order matters both ways: its resolver answers on port 53, and an endpoint must not match first.
+// iptTailnetRules is what both iptables chains hold for Tailscale's interface.
+var iptTailnetRules = []string{
+	"-o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT",
+	"-o tailscale0 -j DROP",
+}
+
+// Order matters both ways: its resolver answers on port 53, and an endpoint or an excluded range
+// must not match first. Guests are held to the same: the chain that judges them says so too.
 func TestLinuxLocksSettleTailscaleBeforeEverythingElse(t *testing.T) {
 	r := splitRules([]string{"203.0.113.5"}, "wg-test", true, splitBoth)
 	model := splitIPTablesModel(r)
-	backends := map[string]struct {
-		chain              string
-		accept, drop, next string
-		dns                string
-	}{
-		"nft": {
-			chain:  buildNFTRuleset(r),
-			accept: `oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept`,
-			drop:   `oifname "tailscale0" drop`,
-			next:   "ip daddr 203.0.113.5 accept",
-			dns:    "udp dport { 53, 853 } drop",
-		},
-		"iptables": {
-			chain:  strings.Join(model.liveChain("PANGEAVPN_KS"), "\n"),
-			accept: "-o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT",
-			drop:   "-o tailscale0 -j DROP",
-			next:   "-d 203.0.113.5 -j ACCEPT",
-			dns:    "-p udp --dport 53 -j DROP",
-		},
+	nft := buildNFTRuleset(r)
+	nftRules := []string{
+		`oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept`,
+		`oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept`,
+		`oifname "tailscale0" drop`,
 	}
-	for name, b := range backends {
+	for _, c := range []struct {
+		name, chain string
+		order       []string
+	}{
+		{"nft host", nftChainBody(t, nft, "host_rules"), append(slices.Clone(nftRules), "ip daddr 203.0.113.5 accept", "udp dport { 53, 853 } drop", "ip daddr 198.51.100.0/24 accept")},
+		{"nft guests", nftChainBody(t, nft, "forward"), append(slices.Clone(nftRules), `oifname "wg-test" accept`, "udp dport { 53, 853 } drop", "ip daddr 198.51.100.0/24 accept")},
+		{"iptables host", strings.Join(model.liveChain("PANGEAVPN_KS"), "\n"), append(slices.Clone(iptTailnetRules), "-d 203.0.113.5 -j ACCEPT", "-p udp --dport 53 -j DROP", "-d 198.51.100.0/24 -j ACCEPT")},
+		{"iptables guests", strings.Join(model.liveHookChain("FORWARD", "iptables"), "\n"), append(slices.Clone(iptTailnetRules), "-o wg-test -j ACCEPT", "-p udp --dport 53 -j DROP", "-d 198.51.100.0/24 -j ACCEPT")},
+	} {
 		last := -1
-		for _, rule := range []string{b.accept, b.drop, b.next, b.dns} {
-			at := strings.Index(b.chain, rule)
+		for _, rule := range c.order {
+			at := strings.Index(c.chain, rule)
 			if at <= last {
-				t.Fatalf("%s: %q at %d, want after %d:\n%s", name, rule, at, last, b.chain)
+				t.Fatalf("%s: %q at %d, want after %d:\n%s", c.name, rule, at, last, c.chain)
 			}
 			last = at
 		}
 	}
-	if !strings.Contains(backends["nft"].chain, `oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept`) {
-		t.Errorf("nft lacks the IPv6 tailnet accept:\n%s", backends["nft"].chain)
-	}
-	v6 := strings.Join(model.chains[model.v6Live()], "\n")
-	if want := "-o lo -j ACCEPT\n-o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT\n-j DROP"; v6 != want {
-		t.Errorf("IPv6 chain:\n%s\nwant:\n%s", v6, want)
+	for first, got := range map[string]string{
+		"-o lo -j ACCEPT": strings.Join(model.chains[model.v6Live()], "\n"),
+		"-m physdev --physdev-is-bridged -j ACCEPT": strings.Join(model.liveHookChain("FORWARD", "ip6tables"), "\n"),
+	} {
+		if want := first + "\n-o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT\n-j DROP"; got != want {
+			t.Errorf("IPv6 chain:\n%s\nwant:\n%s", got, want)
+		}
 	}
 }
