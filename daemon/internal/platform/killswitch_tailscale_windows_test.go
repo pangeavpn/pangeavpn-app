@@ -66,6 +66,14 @@ func (h *windowsSplitHarness) assertTailscalePermits(luid uint64) {
 	}
 }
 
+// tunnelUp has the service bring a tunnel up under the lock.
+func (h *windowsSplitHarness) tunnelUp() {
+	h.t.Helper()
+	if err := h.ks.Update(h.t.Context(), TunnelRef{Name: "wg0", WindowsLUID: 0x5001}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 func TestWindowsLockFollowsTheTailscaleAdapter(t *testing.T) {
 	h := newWindowsSplitHarness(t)
 	h.ks.FollowTailscale()
@@ -75,6 +83,7 @@ func TestWindowsLockFollowsTheTailscaleAdapter(t *testing.T) {
 
 	h.tailscale = 77
 	h.arm([]string{"203.0.113.5"}, false)
+	h.tunnelUp()
 	h.assertTailscalePermits(77)
 
 	ops := len(h.bfe.ops)
@@ -104,11 +113,54 @@ func TestWindowsLockFollowsTheTailscaleAdapter(t *testing.T) {
 	h.assertTailscalePermits(0)
 }
 
+// With no tunnel, what goes into Tailscale's adapter can come out of the network card: under Allow
+// LAN, to a peer that is on the LAN too. The lookups of a tailnet with its own resolver did.
+func TestWindowsTailscaleIsBlockedWithoutATunnel(t *testing.T) {
+	h := newReassertHarness(t)
+	h.tailscale = 77
+	stays := func(after string, luid uint64) {
+		t.Helper()
+		h.ks.FollowTailscale()
+		if _, err := h.ks.Reassert(t.Context()); err != nil {
+			t.Fatalf("%s: %v", after, err)
+		}
+		if h.ks.tailscaleLUID != luid {
+			t.Fatalf("%s: adapter %d permitted, want %d", after, h.ks.tailscaleLUID, luid)
+		}
+		h.assertTailscalePermits(luid)
+	}
+	h.arm([]string{"203.0.113.5"}, true)
+	stays("a lock before the first tunnel", 0)
+	h.tunnelUp()
+	h.assertTailscalePermits(77) // at once, not a tick later
+	stays("a tunnel", 77)
+
+	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.assertTailscalePermits(0)
+	stays("its end", 0)
+	h.arm([]string{"203.0.113.9"}, true)
+	stays("a re-arm", 0)
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
+	stays("a rebuild", 0)
+	h.tunnelUp()
+	stays("the next tunnel", 77)
+
+	h.bfe.failAdd = func(name string) bool { return name == tunnelName }
+	if err := h.ks.Update(t.Context(), TunnelRef{Name: "wg0", WindowsLUID: 0x5002}); err == nil {
+		t.Fatal("Update reported success with the tunnel's permit refused")
+	}
+	h.assertTailscalePermits(0)
+	stays("a tunnel that could not be permitted", 0)
+}
+
 // A rebuilt lock sweeps every permit, so the one tracked for the same adapter is no longer there.
 func TestWindowsFreshArmPutsTheTailscalePermitsBack(t *testing.T) {
 	h := newWindowsSplitHarness(t)
 	h.tailscale = 77
 	h.arm([]string{"203.0.113.5"}, false)
+	h.tunnelUp()
 	for id, f := range h.bfe.installed {
 		if f.key == pangeaBlockAllOutboundV4FilterKey {
 			delete(h.bfe.installed, id)
@@ -124,6 +176,7 @@ func TestWindowsLockHoldsWhenTailscaleCannotBePermitted(t *testing.T) {
 	refuse := true
 	h.bfe.failAdd = func(name string) bool { return refuse && strings.HasPrefix(name, tailscalePermitName+" IPv6") }
 	h.arm([]string{"203.0.113.5"}, false)
+	h.tunnelUp()
 	if !h.ks.active || h.bfe.byKey(pangeaBlockAllOutboundV4FilterKey) == nil {
 		t.Fatal("the lock is not armed")
 	}
@@ -150,6 +203,7 @@ func TestWindowsLockHoldsWhenTailscaleCannotBePermitted(t *testing.T) {
 func TestWindowsRefusedTailscalePermitLeavesNothingBehind(t *testing.T) {
 	h := newWindowsSplitHarness(t)
 	h.arm([]string{"203.0.113.5"}, false)
+	h.tunnelUp()
 	before := len(h.bfe.installed)
 	h.bfe.commitLimit = 2
 	refused := tailscalePermitName + " IPv6 Inbound"

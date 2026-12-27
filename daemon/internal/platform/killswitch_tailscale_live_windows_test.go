@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -16,7 +17,8 @@ import (
 )
 
 // The real BFE must let tailnet and private destinations into an adapter with Tailscale's GUID and
-// nothing else, though it holds the best default route, as under a Tailscale exit node.
+// nothing else, though it holds the best default route, as under a Tailscale exit node. Without a
+// tunnel, nothing at all.
 func TestLiveWFPTailscaleAdapterCarriesOnlyTheTailnet(t *testing.T) {
 	if os.Getenv("PANGEA_LIVE_LOCK") != "1" {
 		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
@@ -116,16 +118,31 @@ func TestLiveWFPTailscaleAdapterCarriesOnlyTheTailnet(t *testing.T) {
 			t.Errorf("clear: %v", err)
 		}
 	}()
+	refused := func(state string, dsts ...string) {
+		t.Helper()
+		for _, dst := range dsts {
+			if arrives(dst, time.Second) {
+				t.Errorf("%s: %s left through Tailscale's adapter", state, dst)
+			}
+		}
+	}
+	refused("no tunnel yet", append(allowed, blocked...)...)
+	// The permit names an adapter by number only, so one that isn't there will do for the tunnel.
+	if err := ks.Update(t.Context(), TunnelRef{Name: "PangeaVPN", WindowsLUID: 0x35_0000_fe00_0000}); err != nil {
+		t.Fatal(err)
+	}
 	for _, dst := range allowed {
 		if !arrives(dst, 3*time.Second) {
 			t.Errorf("%s blocked on Tailscale's adapter", dst)
 		}
 	}
-	for _, dst := range blocked {
-		if arrives(dst, time.Second) {
-			t.Errorf("%s left through Tailscale's adapter", dst)
-		}
+	refused("with a tunnel", blocked...)
+	if err := ks.(interface {
+		DropTunnelPermit(context.Context) error
+	}).DropTunnelPermit(t.Context()); err != nil {
+		t.Fatal(err)
 	}
+	refused("the tunnel gone", append(allowed, blocked...)...)
 }
 
 // udpDestination reads "address:port" off a UDP packet without extension headers, "" off any other.

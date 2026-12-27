@@ -691,7 +691,7 @@ interface, where the lock drops them too.
 - **Into Tailscale's interface** the lock permits only tailnet addresses
   (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the private ranges its subnet
   routers offer. The MagicDNS resolver is one of those addresses, so port 53 is
-  open there.
+  open there. On Windows the permit comes and goes with the tunnel's.
 - **Out of Tailscale** everything goes through our tunnel, never around it.
   Its packets reach Tailscale's servers and peers from the VPN's address, and no
   permit is opened on the physical interface. Tailscale still tells both this
@@ -738,8 +738,9 @@ Limits:
   Tailscale's interface, so choosing one can block the internet until it is turned
   off, but never takes the VPN's place. On Windows the addresses the lock permits
   everywhere are the exception: excluded ranges, the VPN server and the hub.
-- Under Lockdown with no tunnel up, the tailnet is unreachable. On Windows, Allow
-  LAN can still let Tailscale reach peers on the same network.
+- With the lock on and no tunnel up, the tailnet is unreachable. On Windows, Allow
+  LAN opens tailnet addresses on every interface, Tailscale's included, so peers
+  on the same network can still be reached, but not for DNS (ports 53 and 853).
 - Guests (WSL2, Docker) reach the tailnet only with Allow LAN on, and the machine
   can't serve as a subnet router or exit node itself. On Windows it can: Tailscale
   does that with ordinary sockets, so what it serves leaves through our tunnel, or

@@ -86,7 +86,7 @@ type windowsKillSwitch struct {
 	forwardSplitCIDRs []string
 
 	// tailscaleFilterIds permit the user's Tailscale adapter, tailscaleLUID; both zero without
-	// one. tailscaleWarned is the last failure told, so the health loop doesn't repeat it.
+	// one or without a tunnel. tailscaleWarned is the last failure told, so the health loop doesn't repeat it.
 	tailscaleFilterIds []uint64
 	tailscaleLUID      uint64
 	tailscaleWarned    string
@@ -585,6 +585,7 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 		return fmt.Errorf("kill switch update: permit tunnel interface: %w", err)
 	}
 	ks.reconcileForward()
+	ks.followTailscale()
 
 	// A failed reload must not clobber Active/Locked with the zero value, so
 	// skip the save rather than risk reporting a live lock as cleared.
@@ -620,13 +621,15 @@ func (ks *windowsKillSwitch) restoreTunnelPermit() (ok bool) {
 	return true
 }
 
-// takeTunnelIds gives up the tunnel's permits, for the caller to delete. ks.mu held.
+// takeTunnelIds gives up the tunnel's permits, for the caller to delete, and Tailscale's, which
+// followTailscale gives only while there is a tunnel. ks.mu held.
 func (ks *windowsKillSwitch) takeTunnelIds() []uint64 {
-	ids := ks.tunnelFilterIds
+	ids := slices.Concat(ks.tunnelFilterIds, ks.tailscaleFilterIds)
 	if ks.forwardTunnelFilterId != 0 {
 		ids = append(ids, ks.forwardTunnelFilterId)
 	}
 	ks.tunnelFilterIds, ks.forwardTunnelFilterId = nil, 0
+	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
 	return ids
 }
 
@@ -829,12 +832,16 @@ func (ks *windowsKillSwitch) FollowTailscale() {
 }
 
 // followTailscale is FollowTailscale's body, run with ks.mu held. A failure leaves Tailscale
-// blocked and the lock as it was.
+// blocked and the lock as it was. Without a tunnel it stays blocked too: Allow LAN lets Tailscale's
+// own packets out to a peer on the LAN, and in some tailnets every lookup goes that way.
 func (ks *windowsKillSwitch) followTailscale() {
 	if !ks.active || ks.engine == nil {
 		return
 	}
-	luid := tailscaleAdapter()
+	var luid uint64
+	if len(ks.tunnelFilterIds) > 0 {
+		luid = tailscaleAdapter()
+	}
 	if luid == ks.tailscaleLUID {
 		return
 	}
