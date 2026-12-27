@@ -48,7 +48,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true # or only the last command's failure counts
           go test ./internal/nicpin/ -run Live -count=1 -v
-          go test ./internal/platform/ -run LiveWFPDaemonEgress -count=1 -v
+          go test ./internal/platform/ -run LiveWFP -count=1 -v
 
       - name: Live tests (Linux, root in a scratch netns)
         if: runner.os == 'Linux'
