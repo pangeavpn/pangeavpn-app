@@ -47,16 +47,18 @@ type windowsKillSwitch struct {
 	// Tunnel permit IDs a previous Update failed to delete; Clear retries them
 	// so a reassigned LUID can't inherit a stale permit.
 	staleTunnelFilterIds []uint64
-	// tunnelLUID is the device Update last permitted; the egress permit excludes it.
+	// tunnelLUID is the device of the last Update; the egress permit excludes it.
 	tunnelLUID uint64
 
 	// Forward-layer permits mirroring the ALE ones: the tunnel by interface
 	// index, the LAN ranges under Allow LAN.
 	forwardTunnelFilterId uint64
 	forwardLANFilterIds   []uint64
-	// forwardLock is cleared when a forward permit fails and the forward blocks
-	// are dropped again, so guests are never worse off than with no forward filtering.
-	forwardLock bool
+	// forwardLAN is what the forward LAN IDs permit; it trails lastAllowLAN after a
+	// failed swap until reconcileForward retries it.
+	forwardLAN bool
+	// forwardWarned is the last forward failure told, so a retry doesn't repeat it.
+	forwardWarned string
 	// bootTimeFailed stops retrying the best-effort boot-time twins every arm.
 	bootTimeFailed bool
 
@@ -182,7 +184,6 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 			// Lock is intact, but a departing server's permit survives until Clear.
 			KillSwitchWarn("kill switch re-arm could not retire stale permits (%s)", strings.Join(staleDeletes, "; "))
 		}
-		ks.swapForwardLANPermits(allowLAN)
 		ks.reconcileSplit()
 
 		prev.Active = true // the load above may have failed; rules are live
@@ -242,7 +243,7 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	ks.tunnelFilterIds = nil
 	ks.staleTunnelFilterIds = nil
 	ks.forwardTunnelFilterId = 0
-	ks.forwardLANFilterIds = nil
+	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
 	// ...and every split permit, so these IDs are the whole split set now.
 	ks.splitEgressFilterIds = ids.splitEgress
 	ks.splitCIDRFilterIds = ids.splitCIDR
@@ -251,9 +252,7 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	ks.appliedSplit = split.applied()
 	// The forward blocks are in the persistent set just installed; the permits
 	// that keep guests usable are best-effort on top of them.
-	ks.forwardLock = true
-	ks.swapForwardLANPermits(allowLAN)
-	ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs)
+	ks.reconcileForward()
 	ks.installBootTimeLock()
 	return nil
 }
@@ -460,13 +459,13 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 
 	// Without a permit scoped to the tunnel interface LUID, block-all-outbound
 	// drops every app socket at the ALE_AUTH_CONNECT layer despite a live handshake.
+	ks.tunnelLUID = luid
 	filterIds, err := ks.engine.addPermitTunnelInterface(luid)
 	ks.tunnelFilterIds = filterIds
 	if err != nil {
 		return fmt.Errorf("kill switch update: permit tunnel interface: %w", err)
 	}
-	ks.tunnelLUID = luid
-	ks.permitForwardingToTunnel(luid)
+	ks.reconcileForward()
 
 	// A failed reload must not clobber Active/Locked with the zero value, so
 	// skip the save rather than risk reporting a live lock as cleared.
@@ -638,8 +637,8 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.staleTunnelFilterIds = nil
 	ks.tunnelLUID = 0
 	ks.forwardTunnelFilterId = 0
-	ks.forwardLANFilterIds = nil
-	ks.forwardLock = false
+	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
+	ks.forwardWarned = ""
 	ks.appliedSplit = splitPermits{}
 	ks.splitEgressFilterIds = nil
 	ks.splitCIDRFilterIds = nil
@@ -680,75 +679,66 @@ func (ks *windowsKillSwitch) persistentLockLive() bool {
 	return live
 }
 
-// permitForwardingToTunnel lets guest traffic the host forwards leave through
-// the tunnel. On failure the forward blocks come down again (dropForwardLock).
-func (ks *windowsKillSwitch) permitForwardingToTunnel(luid uint64) {
-	if !ks.forwardLock {
-		return
+// reconcileForward brings the forward permits in line with the host's: the tunnel, the LAN ranges
+// and the split ranges. What fails stays blocked for guests, as the forward blocks never come
+// down for it, and is tried again on the next arm or Update.
+func (ks *windowsKillSwitch) reconcileForward() {
+	var errs []error
+	if ks.tunnelLUID != 0 && ks.forwardTunnelFilterId == 0 {
+		errs = append(errs, ks.permitForwardingToTunnel(ks.tunnelLUID))
 	}
+	if ks.forwardLAN != ks.lastAllowLAN {
+		errs = append(errs, ks.swapForwardLANPermits(ks.lastAllowLAN))
+	}
+	if !slices.Equal(ks.forwardSplitCIDRs, ks.appliedSplit.CIDRs) {
+		errs = append(errs, ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs))
+	}
+	note := ""
+	if err := errors.Join(errs...); err != nil {
+		note = err.Error()
+	}
+	if note != "" && note != ks.forwardWarned {
+		KillSwitchWarn("kill switch: WSL2/Hyper-V guests cannot follow the host's permits (%s); what they forward stays blocked there", note)
+	}
+	ks.forwardWarned = note
+}
+
+// permitForwardingToTunnel lets guest traffic the host forwards leave through the tunnel.
+func (ks *windowsKillSwitch) permitForwardingToTunnel(luid uint64) error {
 	index, err := interfaceIndexForLUID(luid)
 	if err != nil {
-		ks.dropForwardLock(fmt.Errorf("interface index for LUID %d: %w", luid, err))
-		return
+		return fmt.Errorf("interface index for LUID %d: %w", luid, err)
 	}
 	id, err := ks.engine.addPermitForwardToInterface(index)
 	if err != nil {
-		ks.dropForwardLock(fmt.Errorf("permit forwarding to tunnel: %w", err))
-		return
+		return fmt.Errorf("permit forwarding to tunnel: %w", err)
 	}
 	ks.forwardTunnelFilterId = id
+	return nil
 }
 
 // swapForwardLANPermits mirrors the ALE LAN permits at the forward layer in a
 // transaction of their own, so a failure there cannot take the main lock down.
-func (ks *windowsKillSwitch) swapForwardLANPermits(allowLAN bool) {
-	if !ks.forwardLock {
-		return
-	}
-	var ids []uint64
-	err := ks.engine.transact(func(func(func() error) error) error {
-		ids = make([]uint64, 0, len(LANAllowPrefixes))
-		if allowLAN {
-			for _, cidr := range LANAllowPrefixes {
-				id, err := ks.engine.addPermitForwardIPv4Subnet(cidr)
-				if err != nil {
-					return fmt.Errorf("permit forwarding to LAN %s: %w", cidr, err)
-				}
-				ids = append(ids, id)
-			}
+func (ks *windowsKillSwitch) swapForwardLANPermits(allowLAN bool) error {
+	ids, err := ks.swapFilters(ks.forwardLANFilterIds, func() ([]uint64, error) {
+		ids := make([]uint64, 0, len(LANAllowPrefixes))
+		if !allowLAN {
+			return ids, nil
 		}
-		for _, id := range ks.forwardLANFilterIds {
-			if err := ks.engine.deleteFilter(id); err != nil {
-				KillSwitchWarn("kill switch could not retire forward LAN permit %d: %v", id, err)
+		for _, cidr := range LANAllowPrefixes {
+			id, err := ks.engine.addPermitForwardIPv4Subnet(cidr)
+			if err != nil {
+				return ids, fmt.Errorf("permit forwarding to LAN %s: %w", cidr, err)
 			}
+			ids = append(ids, id)
 		}
-		return nil
+		return ids, nil
 	})
 	if err != nil {
-		ks.dropForwardLock(err)
-		return
+		return err
 	}
-	ks.forwardLANFilterIds = ids
-}
-
-// dropForwardLock returns the forward layers to unfiltered when a permit cannot
-// be installed: a block with no way through would cut every guest off.
-func (ks *windowsKillSwitch) dropForwardLock(cause error) {
-	KillSwitchWarn("kill switch: forwarded-traffic lock disabled on this host (%v); WSL2/Hyper-V guests are not covered", cause)
-	ks.forwardLock = false
-	for _, key := range []windows.GUID{pangeaBlockForwardV4FilterKey, pangeaBlockForwardV6FilterKey} {
-		if err := ks.engine.deleteFilterByKey(key); err != nil {
-			KillSwitchWarn("kill switch: could not remove forward block %v: %v", key, err)
-		}
-	}
-	for _, id := range slices.Concat(ks.forwardLANFilterIds, ks.forwardSplitFilterIds, []uint64{ks.forwardTunnelFilterId}) {
-		if id != 0 {
-			_ = ks.engine.deleteFilter(id)
-		}
-	}
-	ks.forwardLANFilterIds = nil
-	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
-	ks.forwardTunnelFilterId = 0
+	ks.forwardLANFilterIds, ks.forwardLAN = ids, allowLAN
+	return nil
 }
 
 // installBootTimeLock adds boot-time twins of the persistent set so the lock
@@ -757,7 +747,7 @@ func (ks *windowsKillSwitch) installBootTimeLock() {
 	if ks.bootTimeFailed {
 		return
 	}
-	if err := installBootTimeTwins(ks.engine, ks.forwardLock); err != nil {
+	if err := installBootTimeTwins(ks.engine); err != nil {
 		ks.bootTimeFailed = true
 		KillSwitchWarn("kill switch: boot-time filters not installed (%v); the lock starts when BFE does", err)
 	}
@@ -765,7 +755,7 @@ func (ks *windowsKillSwitch) installBootTimeLock() {
 
 // installBootTimeTwins replaces the previous build's boot-time set by key in
 // one transaction, the same way installWindowsLock treats the persistent set.
-func installBootTimeTwins(engine *wfpEngine, includeForward bool) error {
+func installBootTimeTwins(engine *wfpEngine) error {
 	view := engine.bootTimeView()
 	return engine.transact(func(unit func(func() error) error) error {
 		for _, step := range persistentLockFilters {
@@ -773,9 +763,6 @@ func installBootTimeTwins(engine *wfpEngine, includeForward bool) error {
 				bootKey, _ := bootTimeVariant(step.key, 0)
 				if err := engine.deleteFilterByKey(bootKey); err != nil {
 					return fmt.Errorf("retire boot-time filter %v: %w", bootKey, err)
-				}
-				if !includeForward && strings.HasPrefix(step.name, "block forward") {
-					return nil
 				}
 				if _, err := step.add(view); err != nil {
 					return fmt.Errorf("%s (boot-time): %w", step.name, err)
@@ -883,10 +870,8 @@ func (ks *windowsKillSwitch) applySplit(want splitPermits) error {
 			errs = append(errs, err)
 		}
 	}
-	// Mirrors what the host lock permits, never more; also retries a failed forward swap.
-	if ks.forwardLock && !slices.Equal(ks.forwardSplitCIDRs, ks.appliedSplit.CIDRs) {
-		ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs)
-	}
+	// Mirrors what the host lock permits, never more.
+	ks.reconcileForward()
 	return errors.Join(errs...)
 }
 
@@ -980,15 +965,8 @@ func (ks *windowsKillSwitch) swapSplitCIDRs(cidrs []string) error {
 }
 
 // swapForwardSplitPermits mirrors the split ranges at the forward layer in their
-// own transaction: on failure guests just can't reach them; the forward lock stays.
-func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) {
-	if !ks.forwardLock {
-		return
-	}
-	if len(cidrs) == 0 && len(ks.forwardSplitFilterIds) == 0 {
-		ks.forwardSplitCIDRs = nil
-		return
-	}
+// own transaction: on failure guests just can't reach them.
+func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) error {
 	ids, err := ks.swapFilters(ks.forwardSplitFilterIds, func() ([]uint64, error) {
 		ids := make([]uint64, 0, len(cidrs))
 		for _, cidr := range cidrs {
@@ -1001,11 +979,11 @@ func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) {
 		return ids, nil
 	})
 	if err != nil {
-		KillSwitchWarn("kill switch: guests cannot follow the split-tunnel ranges (%v); the forwarded-traffic lock stays", err)
-		return
+		return err
 	}
 	ks.forwardSplitFilterIds = ids
 	ks.forwardSplitCIDRs = slices.Clone(cidrs)
+	return nil
 }
 
 // swapFilters adds the new filters and retires old in one transaction, new in
