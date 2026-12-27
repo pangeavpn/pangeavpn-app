@@ -28,6 +28,7 @@ type fakeCondition struct {
 	kind  wtFwpDataType
 	value uint64
 	addr  wtFwpV4AddrAndMask
+	addr6 wtFwpV6AddrAndMask
 	blob  string
 }
 
@@ -161,6 +162,8 @@ func decodeFakeConditions(filter *wtFwpmFilter0) []fakeCondition {
 			fc.value = *(*uint64)(ptr)
 		case cFWP_V4_ADDR_MASK:
 			fc.addr = *(*wtFwpV4AddrAndMask)(ptr)
+		case cFWP_V6_ADDR_MASK:
+			fc.addr6 = *(*wtFwpV6AddrAndMask)(ptr)
 		case cFWP_BYTE_BLOB_TYPE:
 			blob := (*wtFwpByteBlob)(ptr)
 			fc.blob = string(unsafe.Slice(blob.data, blob.size))
@@ -272,6 +275,8 @@ type windowsSplitHarness struct {
 	freed    int
 	appIDErr error
 	warnings []string
+	// tailscale is the LUID of the user's Tailscale adapter, 0 for none.
+	tailscale uint64
 }
 
 func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
@@ -279,10 +284,12 @@ func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
 	isolateStateDir(t)
 	h := &windowsSplitHarness{t: t, bfe: newFakeBFE(), ks: &windowsKillSwitch{}}
 
-	prevOpen, prevAppID, prevImage, prevIndex, prevWarn := openWFPEngine, wfpAppID, splitEgressImage, interfaceIndexForLUID, KillSwitchWarnf
+	prevOpen, prevAppID, prevImage, prevIndex, prevWarn, prevTailscale := openWFPEngine, wfpAppID, splitEgressImage, interfaceIndexForLUID, KillSwitchWarnf, tailscaleAdapter
 	t.Cleanup(func() {
 		openWFPEngine, wfpAppID, splitEgressImage, interfaceIndexForLUID, KillSwitchWarnf = prevOpen, prevAppID, prevImage, prevIndex, prevWarn
+		tailscaleAdapter = prevTailscale
 	})
+	tailscaleAdapter = func() uint64 { return h.tailscale }
 	openWFPEngine = func() (*wfpEngine, error) {
 		h.opened++
 		return &wfpEngine{handle: 1, calls: h.bfe}, nil

@@ -9,7 +9,7 @@ import (
 // Tailscale's own interface, and what that sends must leave through our tunnel. The lock
 // permits the first half here; package wg routes the second.
 
-// TailscaleInterface is the name tailscaled gives its device on Linux.
+// TailscaleInterface is the name tailscaled gives its device on Linux; see TailscaleLUID for Windows.
 const TailscaleInterface = "tailscale0"
 
 // tailscaleDestinations is all the lock lets into Tailscale's interface: tailnet addresses,

@@ -907,6 +907,68 @@ func (e *wfpEngine) addPermitTunnelInterface(luid uint64) ([]uint64, error) {
 	return ids, nil
 }
 
+// addPermitTailscale lets tailscaleDestinations through the adapter of the user's own Tailscale
+// app, both ways. It outweighs the DNS block, as Tailscale's resolver answers there. BFE matches
+// any one of several conditions on the same field.
+func (e *wfpEngine) addPermitTailscale(luid uint64) ([]uint64, error) {
+	values := &struct {
+		luid uint64
+		v4   []wtFwpV4AddrAndMask
+		v6   wtFwpV6AddrAndMask
+	}{
+		luid: luid,
+		v4:   make([]wtFwpV4AddrAndMask, len(tailscaleDestinations)),
+		v6:   wtFwpV6AddrAndMask{addr: tailscaleDestinationV6.Addr().As16(), prefixLength: uint8(tailscaleDestinationV6.Bits())},
+	}
+	// The conditions hold bare addresses, which a stack move would leave behind.
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	pin.Pin(values)
+	pin.Pin(&values.v4[0])
+
+	adapter := wtFwpmFilterCondition0{
+		fieldKey:       cFWPM_CONDITION_IP_LOCAL_INTERFACE,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: uintptr(unsafe.Pointer(&values.luid))},
+	}
+	remote := func(kind wtFwpDataType, value unsafe.Pointer) wtFwpmFilterCondition0 {
+		return wtFwpmFilterCondition0{
+			fieldKey:       cFWPM_CONDITION_IP_REMOTE_ADDRESS,
+			matchType:      cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{_type: kind, value: uintptr(value)},
+		}
+	}
+
+	v4 := []wtFwpmFilterCondition0{adapter}
+	for i, dst := range tailscaleDestinations {
+		addrMask, err := parseV4CIDRAddrMask(dst.String())
+		if err != nil {
+			return nil, err
+		}
+		values.v4[i] = addrMask
+		v4 = append(v4, remote(cFWP_V4_ADDR_MASK, unsafe.Pointer(&values.v4[i])))
+	}
+	ids, err := e.addALEPermitPair("PangeaVPN Allow Tailscale", weightTrustedPermit, v4)
+	if err != nil {
+		return ids, err
+	}
+	v6 := []wtFwpmFilterCondition0{adapter, remote(cFWP_V6_ADDR_MASK, unsafe.Pointer(&values.v6))}
+	for _, l := range []struct {
+		layer windows.GUID
+		name  string
+	}{
+		{cFWPM_LAYER_ALE_AUTH_CONNECT_V6, "PangeaVPN Allow Tailscale IPv6"},
+		{cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, "PangeaVPN Allow Tailscale IPv6 Inbound"},
+	} {
+		id, err := e.addFilter(l.layer, l.name, weightTrustedPermit, cFWP_ACTION_PERMIT, v6)
+		if err != nil {
+			return ids, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 func (e *wfpEngine) addBlockAllOutboundV6() (uint64, error) {
 	return e.addFilterKeyed(cFWPM_LAYER_ALE_AUTH_CONNECT_V6, pangeaBlockAllOutboundV6FilterKey, "PangeaVPN Block All Outbound IPv6", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, nil)
 }

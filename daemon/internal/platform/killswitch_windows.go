@@ -25,6 +25,7 @@ func init() {
 var (
 	_ SplitTunnelPermitter  = (*windowsKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*windowsKillSwitch)(nil)
+	_ TailscaleFollower     = (*windowsKillSwitch)(nil)
 )
 
 type windowsKillSwitch struct {
@@ -74,13 +75,20 @@ type windowsKillSwitch struct {
 	// forwardSplitCIDRs is what the forward split IDs permit; it trails appliedSplit
 	// after a failed forward swap until applySplit retries it.
 	forwardSplitCIDRs []string
+
+	// tailscaleFilterIds permit the user's Tailscale adapter, tailscaleLUID; both zero without
+	// one. tailscaleWarned is the last failure told, so the health loop doesn't repeat it.
+	tailscaleFilterIds []uint64
+	tailscaleLUID      uint64
+	tailscaleWarned    string
 }
 
 // openWFPEngine is replaced by tests so they can never reach the real BFE.
 var openWFPEngine = wfpOpen
 
-// Seams for tests: the image the egress permit names, and the LUID to index lookup.
+// Seams for tests: the image the egress permit names, the LUID to index lookup and Tailscale's adapter.
 var (
+	tailscaleAdapter      = TailscaleLUID
 	splitEgressImage      = os.Executable
 	interfaceIndexForLUID = func(luid uint64) (uint32, error) {
 		row, err := winipcfg.LUID(luid).Interface()
@@ -251,6 +259,8 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	ks.swapForwardLANPermits(allowLAN)
 	ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs)
 	ks.installBootTimeLock()
+	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
+	ks.followTailscale()
 	return nil
 }
 
@@ -641,11 +651,45 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.splitCIDRFilterIds = nil
 	ks.daemonEgressFilterIds = nil
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
+	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
 
 	if err := removeKillSwitchState(); err != nil {
 		return fmt.Errorf("kill switch clear: remove state: %w", err)
 	}
 	return nil
+}
+
+// FollowTailscale moves the lock's Tailscale permits to the adapter there is now.
+func (ks *windowsKillSwitch) FollowTailscale() {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	ks.followTailscale()
+}
+
+// followTailscale is FollowTailscale's body, run with ks.mu held. A failure leaves Tailscale
+// blocked and the lock as it was.
+func (ks *windowsKillSwitch) followTailscale() {
+	if !ks.active || ks.engine == nil {
+		return
+	}
+	luid := tailscaleAdapter()
+	if luid == ks.tailscaleLUID {
+		return
+	}
+	ids, err := ks.swapFilters(ks.tailscaleFilterIds, func() ([]uint64, error) {
+		if luid == 0 {
+			return nil, nil
+		}
+		return ks.engine.addPermitTailscale(luid)
+	})
+	if err != nil {
+		if note := err.Error(); note != ks.tailscaleWarned {
+			ks.tailscaleWarned = note
+			KillSwitchWarn("kill switch: Tailscale's adapter could not be permitted: %v", err)
+		}
+		return
+	}
+	ks.tailscaleFilterIds, ks.tailscaleLUID, ks.tailscaleWarned = ids, luid, ""
 }
 
 func (ks *windowsKillSwitch) Active() bool {

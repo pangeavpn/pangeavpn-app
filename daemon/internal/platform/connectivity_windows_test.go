@@ -45,6 +45,8 @@ func TestPhysicalDefaultRoute_OnlyATunnelDefaultIsNoRoute(t *testing.T) {
 	rows := []windowsRoute{
 		{name: "pangeavpn", up: true, gateway: netip.MustParseAddr("0.0.0.0"), metric: 1},
 		{name: "wg-other", up: true, gateway: netip.MustParseAddr("10.9.0.1"), metric: 1},
+		// What a Tailscale exit node installs.
+		{name: "Tailscale", up: true, gateway: netip.MustParseAddr("100.100.100.100"), metric: 0},
 	}
 	if _, _, err := physicalDefaultRoute(rows); !errors.Is(err, ErrNoDefaultRoute) {
 		t.Fatalf("err = %v, want ErrNoDefaultRoute", err)

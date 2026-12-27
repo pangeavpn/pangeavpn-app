@@ -3027,6 +3027,9 @@ func (s *Service) reassertKillSwitch(ctx context.Context) {
 func (s *Service) runHealthCheck(ctx context.Context) {
 	// Ahead of every hold, and for an idle Lockdown lock too.
 	s.reassertKillSwitch(ctx)
+	if follower, ok := s.killSwitch.(platform.TailscaleFollower); ok {
+		follower.FollowTailscale()
+	}
 	if s.healthHeld() {
 		return
 	}

@@ -668,6 +668,8 @@ func bestWindowsDefaultRoute(family winipcfg.AddressFamily, excludeLUIDs map[uin
 
 	var best windowsDefaultRoute
 	bestFound := false
+	// A Tailscale exit node puts a default on its adapter, with a gateway and the lowest metric.
+	tailscale := winipcfg.LUID(tailscaleAdapter())
 
 	for i := range table {
 		row := table[i]
@@ -676,7 +678,7 @@ func bestWindowsDefaultRoute(family winipcfg.AddressFamily, excludeLUIDs map[uin
 		if !prefix.IsValid() || prefix.Bits() != 0 {
 			continue
 		}
-		if _, excluded := excludeLUIDs[uint64(row.InterfaceLUID)]; excluded || row.Loopback {
+		if _, excluded := excludeLUIDs[uint64(row.InterfaceLUID)]; excluded || row.Loopback || row.InterfaceLUID == tailscale {
 			continue
 		}
 

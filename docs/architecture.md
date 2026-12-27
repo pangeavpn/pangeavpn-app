@@ -667,13 +667,25 @@ interface, where the lock drops them too.
 | Platform | Finding the interface | Carrying Tailscale's own packets |
 | --- | --- | --- |
 | Linux | By name, `tailscale0` | An ip rule at 1290, ahead of Tailscale's, sends its mark (`0x80000/0xff0000`) to table `51820` |
+| Windows | By its fixed adapter GUID, looked up on each health tick because the LUID changes when Tailscale restarts | Tailscale binds to whichever interface has the cheapest `0.0.0.0/0`, so the tunnel gets that route |
+
+On Windows the tunnel already has that route when nothing is carved out of
+`AllowedIPs`. With Allow LAN (the default) or excluded ranges it doesn't, so while
+Tailscale runs the daemon adds one, the anchor. The carved-out ranges reached the
+gateway through the default route until then, so each first gets a side route of
+its own. Side routes carry route metric 51820, which loses to any other route for
+the same range and lets a restarted daemon find and remove them. They go in before
+the anchor and come out after it, and if one can't be added there is no anchor:
+Tailscale then stays blocked, and the VPN is unaffected.
 
 Limits:
 
 - A Tailscale exit node can't be used beside the VPN. No public address may enter
-  Tailscale's interface, so choosing one blocks the internet until it is turned
-  off, rather than taking the VPN's place.
+  Tailscale's interface, so choosing one can block the internet until it is turned
+  off, but never takes the VPN's place.
 - Under Lockdown with no tunnel up, the tailnet is unreachable.
+- Guests (WSL2, Docker) can't reach the tailnet while the lock is on, and the
+  machine can't serve as a subnet router or exit node itself.
 - macOS isn't covered yet: Tailscale stops there while the VPN is up.
 
 ## State machine and health

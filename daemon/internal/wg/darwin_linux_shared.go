@@ -65,6 +65,12 @@ type tunnelSession struct {
 	linuxAllowedIPs  []string            // Linux: for policy routing cleanup
 	windowsLUID      uint64              // Windows
 	windowsRoutes    []windowsRouteSpec  // Windows endpoint bypass routes
+
+	// Windows: what the tunnel routes, and whether routes for Tailscale may be on the host beside
+	// it; see tailscale_windows.go. tailscaleNote is the last problem logged about them.
+	windowsAllowedIPs []string
+	besideTailscale   bool
+	tailscaleNote     string
 }
 
 type routeSpec struct {
@@ -488,6 +494,8 @@ func (m *wireGuardGoManager) EnsureEndpointRoutes(ctx context.Context, profile s
 		return false, nil
 	}
 
+	// Kept out of the result: trouble with Tailscale must never read as trouble with the tunnel.
+	m.followTailscale(session, excludeLUIDs)
 	return ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
 }
 

@@ -53,6 +53,12 @@ type Reasserter interface {
 	Reassert(ctx context.Context) (restored bool, err error)
 }
 
+// TailscaleFollower is a lock that permits the user's own Tailscale adapter by an identity that
+// changes, so it has to look again now and then. Without an armed lock it does nothing.
+type TailscaleFollower interface {
+	FollowTailscale()
+}
+
 // TunnelRef scopes a permit to an adapter: Name is what pf/nftables match on;
 // WindowsLUID avoids a by-name lookup racing a rebuild that reuses the name.
 type TunnelRef struct {
