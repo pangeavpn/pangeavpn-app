@@ -717,15 +717,23 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.clearing = true
 	var errs []string
 
-	// A restarted daemon inherits no handle to the filters the previous
-	// process left live, so open a fresh engine rather than skip the teardown.
-	engine, ownsEngine := ks.engine, false
-	if engine == nil {
+	// None is held after a restart of the daemon or a failed rebuild, and one from before the filter
+	// engine restarted is dead: with it, every Clear would fail.
+	engine := ks.engine
+	if engine != nil {
+		if _, err := engine.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey); err != nil {
+			_ = engine.close()
+			engine = nil
+		}
+	}
+	held := engine != nil
+	if !held {
+		ks.engine = nil
 		opened, err := openWFPEngine()
 		if err != nil {
 			return fmt.Errorf("kill switch clear: %w", err)
 		}
-		engine, ownsEngine = opened, true
+		engine = opened
 	}
 
 	// Sweep the whole sublayer first: engine-keyed permits from a dead daemon
@@ -734,37 +742,23 @@ func (ks *windowsKillSwitch) disarm() error {
 		errs = append(errs, fmt.Sprintf("sublayer sweep: %v", err))
 	}
 
-	for _, id := range ks.endpointFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("endpoint permit %d: %v", id, err))
-		}
-	}
-	for _, id := range ks.lanFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("lan permit %d: %v", id, err))
-		}
-	}
-	for _, id := range ks.tunnelFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("tunnel permit %d: %v", id, err))
-		}
-	}
-	for _, id := range ks.staleFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("stale permit %d: %v", id, err))
-		}
-	}
-	for _, id := range append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId) {
-		if id == 0 {
-			continue
-		}
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("forward permit %d: %v", id, err))
-		}
-	}
-	for _, id := range slices.Concat(ks.splitEgressFilterIds, ks.splitCIDRFilterIds, ks.daemonEgressFilterIds, ks.forwardSplitFilterIds) {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("split permit %d: %v", id, err))
+	if held { // over another handle the numbers may have become somebody else's
+		for name, ids := range map[string][]uint64{
+			"endpoint": ks.endpointFilterIds,
+			"lan":      ks.lanFilterIds,
+			"tunnel":   ks.tunnelFilterIds,
+			"stale":    ks.staleFilterIds,
+			"forward":  append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId),
+			"split":    slices.Concat(ks.splitEgressFilterIds, ks.splitCIDRFilterIds, ks.daemonEgressFilterIds, ks.forwardSplitFilterIds),
+		} {
+			for _, id := range ids {
+				if id == 0 {
+					continue
+				}
+				if err := engine.deleteFilter(id); err != nil {
+					errs = append(errs, fmt.Sprintf("%s permit %d: %v", name, id, err))
+				}
+			}
 		}
 	}
 	for _, key := range pangeaPersistentFilterKeys {
@@ -784,9 +778,8 @@ func (ks *windowsKillSwitch) disarm() error {
 
 	if err := engine.close(); err != nil {
 		errs = append(errs, fmt.Sprintf("engine close: %v", err))
-	} else if !ownsEngine {
-		ks.engine = nil
 	}
+	ks.engine = nil
 	if ks.probe != nil {
 		_ = ks.probe.close()
 		ks.probe = nil
@@ -1018,8 +1011,8 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 
 	// Also with the lock down for now, or its rebuild would permit the LUID again.
 	ks.tunnelLUID = 0
-	if !ks.active || ks.engine == nil {
-		return nil
+	if ks.engine == nil {
+		return ks.dropTunnelPermitUnheld()
 	}
 	ks.retire(ks.takeTunnelIds())
 	if err := ks.retireStale(); err != nil {
@@ -1027,6 +1020,28 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 	}
 	if _, err := updateTunnelInterfaceState(""); err != nil {
 		KillSwitchWarn("kill switch drop tunnel: state reload failed, leaving persisted state untouched: %v", err)
+	}
+	return nil
+}
+
+// dropTunnelPermitUnheld is DropTunnelPermit while a failed rebuild has left this process without a
+// handle: the permits outlive that, and it is the adapter that is about to go. ks.mu held.
+func (ks *windowsKillSwitch) dropTunnelPermitUnheld() error {
+	ids := ks.takeTunnelIds()
+	if len(ids) == 0 {
+		return nil
+	}
+	engine, err := openWFPEngine()
+	if err == nil {
+		// Only what is ours: an engine that has restarted may have given the numbers to others.
+		_, err = engine.deleteFiltersInSublayer(pangeaVPNSublayerKey, func(f *wtFwpmFilter0) bool {
+			return isEphemeralFilter(f) && slices.Contains(ids, f.filterID)
+		})
+		_ = engine.close()
+	}
+	if err != nil {
+		ks.tunnelFilterIds = ids // for the next try; a rebuild sweeps them anyway
+		return fmt.Errorf("kill switch drop tunnel: %w", err)
 	}
 	return nil
 }

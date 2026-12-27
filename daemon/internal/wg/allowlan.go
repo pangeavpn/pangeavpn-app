@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -327,6 +328,51 @@ func TransformWGConfigInclude(configText string, include []netip.Prefix) (string
 	if len(include4) == 0 {
 		return configText, nil
 	}
+	return addAllowedIPv4(configText, func(v4 []netip.Prefix) []netip.Prefix {
+		return reinclude(v4, include4)[len(v4):]
+	})
+}
+
+// TransformWGConfigHostRoutes gives each IPv4 host the peers' AllowedIPs already cover a /32 of its
+// own, which a less specific route of another adapter cannot beat. The peer that has the host keeps it.
+func TransformWGConfigHostRoutes(configText string, hosts []netip.Addr) (string, error) {
+	var all []netip.Prefix
+	if _, err := addAllowedIPv4(configText, func(v4 []netip.Prefix) []netip.Prefix {
+		all = append(all, v4...)
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	routes := map[netip.Prefix][]netip.Prefix{} // by the narrowest entry that covers them
+	for _, host := range hosts {
+		if host = host.Unmap(); !host.Is4() {
+			continue
+		}
+		best := netip.Prefix{}
+		for _, p := range all {
+			if p.Contains(host) && (!best.IsValid() || p.Bits() > best.Bits()) {
+				best = p
+			}
+		}
+		route := netip.PrefixFrom(host, host.BitLen())
+		if best.IsValid() && best != route && !slices.Contains(routes[best], route) {
+			routes[best] = append(routes[best], route)
+		}
+	}
+	if len(routes) == 0 {
+		return configText, nil
+	}
+	return addAllowedIPv4(configText, func(v4 []netip.Prefix) (added []netip.Prefix) {
+		for _, p := range v4 {
+			added = append(added, routes[p]...)
+			delete(routes, p)
+		}
+		return added
+	})
+}
+
+// addAllowedIPv4 appends to every [Peer] AllowedIPs line that has IPv4 entries what add returns for them.
+func addAllowedIPv4(configText string, add func(v4 []netip.Prefix) []netip.Prefix) (string, error) {
 	scanner := bufio.NewScanner(strings.NewReader(configText))
 	scanner.Buffer(make([]byte, 0, 1024), 1024*1024)
 	var out []string
@@ -344,27 +390,23 @@ func TransformWGConfigInclude(configText string, include []netip.Prefix) (string
 			out = append(out, rawLine)
 			continue
 		}
-		var entries []netip.Prefix
+		var v4 []netip.Prefix
 		var parts []string
 		for _, part := range splitCSV(value) {
 			prefix, err := parseAllowedIPEntry(part)
 			if err != nil {
 				return "", fmt.Errorf("invalid AllowedIPs entry %q: %w", part, err)
 			}
-			entries = append(entries, prefix.Masked())
-			parts = append(parts, prefix.String())
-		}
-		var v4 []netip.Prefix
-		for _, p := range entries {
-			if p.Addr().Is4() {
-				v4 = append(v4, p)
+			if prefix.Addr().Is4() {
+				v4 = append(v4, prefix.Masked())
 			}
+			parts = append(parts, prefix.String())
 		}
 		if len(v4) == 0 {
 			out = append(out, rawLine)
 			continue
 		}
-		for _, added := range reinclude(v4, include4)[len(v4):] {
+		for _, added := range add(v4) {
 			parts = append(parts, added.String())
 		}
 		out = append(out, "AllowedIPs = "+strings.Join(parts, ", "))

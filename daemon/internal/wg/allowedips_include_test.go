@@ -35,3 +35,23 @@ func TestTransformWGConfigInclude(t *testing.T) {
 		t.Fatal("want an error for an unparseable AllowedIPs entry")
 	}
 }
+
+func TestTransformWGConfigHostRoutes(t *testing.T) {
+	hosts := []netip.Addr{netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("9.9.9.9"), netip.MustParseAddr("10.64.0.1"), netip.MustParseAddr("fd00::1")}
+	for _, tc := range []struct{ name, config, want string }{
+		{"one wide route", "[Peer]\nAllowedIPs = 0.0.0.0/0, ::/0\n", "[Peer]\nAllowedIPs = 0.0.0.0/0, ::/0, 10.64.0.1/32, 9.9.9.9/32\n"},
+		{"already there", "[Peer]\nAllowedIPs = 0.0.0.0/0, 10.64.0.1/32, 9.9.9.9/32\n", "[Peer]\nAllowedIPs = 0.0.0.0/0, 10.64.0.1/32, 9.9.9.9/32\n"},
+		{"not the tunnel's", "[Peer]\nAllowedIPs = 172.16.0.0/12\n", "[Peer]\nAllowedIPs = 172.16.0.0/12\n"},
+		{"the narrowest peer has it",
+			"[Peer]\nAllowedIPs = 0.0.0.0/0\n[Peer]\nAllowedIPs = 10.64.0.0/24\n",
+			"[Peer]\nAllowedIPs = 0.0.0.0/0, 9.9.9.9/32\n[Peer]\nAllowedIPs = 10.64.0.0/24, 10.64.0.1/32\n"},
+	} {
+		got, err := TransformWGConfigHostRoutes(tc.config, hosts)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: got %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+	if _, err := TransformWGConfigHostRoutes("[Peer]\nAllowedIPs = nonsense\n", hosts); err == nil {
+		t.Error("want an error for an unparseable AllowedIPs entry")
+	}
+}

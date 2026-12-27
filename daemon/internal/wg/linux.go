@@ -226,7 +226,7 @@ func (m *wireGuardGoManager) stopLinux(ctx context.Context, profile state.WireGu
 	removeLinuxEndpointRoutes(session.endpointRoutes, ownership)
 
 	// Close the WireGuard device (also closes TUN).
-	closeDevice(session.device)
+	m.closeSession(session)
 
 	// The TUN device removal should also remove the interface, but ensure cleanup.
 	_ = deleteLinuxInterface(interfaceName)

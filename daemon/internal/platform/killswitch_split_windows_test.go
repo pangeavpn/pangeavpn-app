@@ -5,6 +5,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +65,8 @@ type fakeBFE struct {
 
 	// unreachable is a BFE whose service has stopped: a handle to it answers nothing.
 	unreachable bool
+	// restarts makes the handles from before the last one dead. 0 is another program's.
+	restarts int
 
 	ops        []string
 	failAdd    func(name string) bool
@@ -74,9 +77,29 @@ func newFakeBFE() *fakeBFE {
 	return &fakeBFE{installed: map[uint64]*fakeFilter{}}
 }
 
-func (b *fakeBFE) engineClose(windows.Handle) uintptr { return 0 }
+// restart is BFE's service stopping and starting: only the lasting filters are there again.
+func (b *fakeBFE) restart() {
+	b.restarts++
+	maps.DeleteFunc(b.installed, func(_ uint64, f *fakeFilter) bool {
+		return f.flags&(cFWPM_FILTER_FLAG_PERSISTENT|cFWPM_FILTER_FLAG_BOOTTIME) == 0
+	})
+}
 
-func (b *fakeBFE) transactionBegin(windows.Handle) uintptr {
+func (b *fakeBFE) dead(h windows.Handle) bool {
+	return h != 0 && (b.unreachable || h != windows.Handle(1+b.restarts))
+}
+
+func (b *fakeBFE) engineClose(h windows.Handle) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
+	return 0
+}
+
+func (b *fakeBFE) transactionBegin(h windows.Handle) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
 	if b.inTxn {
 		return uintptr(fwpETxnInProgress)
 	}
@@ -113,7 +136,10 @@ func (b *fakeBFE) transactionAbort(windows.Handle) uintptr {
 	return 0
 }
 
-func (b *fakeBFE) subLayerAdd(windows.Handle, *wtFwpmSublayer0) uintptr {
+func (b *fakeBFE) subLayerAdd(h windows.Handle, _ *wtFwpmSublayer0) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
 	if b.sublayer {
 		return uintptr(fwpEAlreadyExists)
 	}
@@ -121,7 +147,10 @@ func (b *fakeBFE) subLayerAdd(windows.Handle, *wtFwpmSublayer0) uintptr {
 	return 0
 }
 
-func (b *fakeBFE) subLayerDeleteByKey(windows.Handle, *windows.GUID) uintptr {
+func (b *fakeBFE) subLayerDeleteByKey(h windows.Handle, _ *windows.GUID) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
 	if !b.sublayer {
 		return uintptr(fwpESublayerNotFound)
 	}
@@ -134,7 +163,10 @@ func (b *fakeBFE) subLayerDeleteByKey(windows.Handle, *windows.GUID) uintptr {
 	return 0
 }
 
-func (b *fakeBFE) filterAdd(_ windows.Handle, filter *wtFwpmFilter0, id *uint64) uintptr {
+func (b *fakeBFE) filterAdd(h windows.Handle, filter *wtFwpmFilter0, id *uint64) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
 	name := windows.UTF16PtrToString(filter.displayData.name)
 	if b.failAdd != nil && b.failAdd(name) {
 		return uintptr(windows.ERROR_ACCESS_DENIED)
@@ -197,7 +229,10 @@ func (b *fakeBFE) remove(f *fakeFilter) uintptr {
 	return 0
 }
 
-func (b *fakeBFE) filterDeleteByID(_ windows.Handle, id uint64) uintptr {
+func (b *fakeBFE) filterDeleteByID(h windows.Handle, id uint64) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
 	f, ok := b.installed[id]
 	if !ok {
 		return uintptr(fwpEFilterNotFound)
@@ -205,7 +240,10 @@ func (b *fakeBFE) filterDeleteByID(_ windows.Handle, id uint64) uintptr {
 	return b.remove(f)
 }
 
-func (b *fakeBFE) filterDeleteByKey(_ windows.Handle, key *windows.GUID) uintptr {
+func (b *fakeBFE) filterDeleteByKey(h windows.Handle, key *windows.GUID) uintptr {
+	if b.dead(h) {
+		return uintptr(rpcSServerUnavailable)
+	}
 	f := b.byKey(*key)
 	if f == nil {
 		return uintptr(fwpEFilterNotFound)
@@ -213,8 +251,8 @@ func (b *fakeBFE) filterDeleteByKey(_ windows.Handle, key *windows.GUID) uintptr
 	return b.remove(f)
 }
 
-func (b *fakeBFE) filterExistsByKey(_ windows.Handle, key *windows.GUID) (bool, uintptr) {
-	if b.unreachable {
+func (b *fakeBFE) filterExistsByKey(h windows.Handle, key *windows.GUID) (bool, uintptr) {
+	if b.dead(h) {
 		return false, uintptr(rpcSServerUnavailable)
 	}
 	if b.byKey(*key) == nil {
@@ -223,7 +261,10 @@ func (b *fakeBFE) filterExistsByKey(_ windows.Handle, key *windows.GUID) (bool, 
 	return true, 0
 }
 
-func (b *fakeBFE) filters(windows.Handle) ([]wtFwpmFilter0, error) {
+func (b *fakeBFE) filters(h windows.Handle) ([]wtFwpmFilter0, error) {
+	if b.dead(h) {
+		return nil, windows.Errno(rpcSServerUnavailable)
+	}
 	out := make([]wtFwpmFilter0, 0, len(b.installed))
 	for _, f := range b.installed {
 		out = append(out, wtFwpmFilter0{filterID: f.id, subLayerKey: f.sublayer, flags: f.flags})
@@ -313,7 +354,7 @@ func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
 		if h.bfe.unreachable {
 			return nil, errors.New("BFE is not running")
 		}
-		return &wfpEngine{handle: 1, calls: h.bfe}, nil
+		return &wfpEngine{handle: windows.Handle(1 + h.bfe.restarts), calls: h.bfe}, nil
 	}
 	splitEgressImage = func() (string, error) { return fakeDaemonImage, nil }
 	wfpAppID = func(path string) (*wtFwpByteBlob, func(), error) {

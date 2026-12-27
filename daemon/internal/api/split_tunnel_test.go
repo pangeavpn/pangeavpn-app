@@ -741,8 +741,39 @@ func TestWireGuardProfileFor_SplitKeepsResolversAndAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lanOnly.ConfigText != want {
-		t.Errorf("Allow LAN without ranges changed output:\n%s\nwant\n%s", lanOnly.ConfigText, want)
+	if got := strings.Replace(lanOnly.ConfigText, ", 198.51.100.53/32", "", 1); got != want {
+		t.Errorf("Allow LAN without ranges changed more than the resolver's route:\n%s\nwant\n%s", lanOnly.ConfigText, want)
+	}
+}
+
+// Another VPN's route to a range that holds a resolver beats the tunnel's wide one, so the lookups
+// would go there. A route of their own keeps them, whatever else is carved out.
+func TestWireGuardProfileFor_ResolversGetARouteOfTheirOwn(t *testing.T) {
+	resolvers := []string{"10.64.0.1", "10.99.0.1", "198.51.100.53"}
+	for _, allowed := range []string{"0.0.0.0/0", "0.0.0.0/3, 32.0.0.0/3, 64.0.0.0/2, 128.0.0.0/1", "0.0.0.0/1, 128.0.0.0/1, 10.64.0.1/32"} {
+		for _, allowLAN := range []bool{false, true} {
+			for _, split := range [][]netip.Prefix{nil, {netip.MustParsePrefix("203.0.113.0/24")}} {
+				profile := testProfile()
+				profile.WireGuard.ConfigText = "[Interface]\nPrivateKey = YWJjZGVmZw==\nAddress = 10.66.0.2/32\nDNS = 10.64.0.1\n\n[Peer]\nPublicKey = eHl6MTIzNDU=\nEndpoint = 10.0.0.1:51820\nAllowedIPs = " + allowed + "\n"
+				profile.WireGuard.DNS = resolvers[1:]
+				wgp, err := wireGuardProfileFor(profile, allowLAN, split)
+				if err != nil {
+					t.Fatal(err)
+				}
+				routes := allowedIPv4(t, wgp.ConfigText)
+				for _, r := range resolvers {
+					want, n := netip.MustParsePrefix(r+"/32"), 0
+					for _, p := range routes {
+						if p == want {
+							n++
+						}
+					}
+					if n != 1 {
+						t.Errorf("AllowedIPs %s, Allow LAN %v, split %v: %d routes for %s, want one, in %v", allowed, allowLAN, split, n, r, routes)
+					}
+				}
+			}
+		}
 	}
 }
 

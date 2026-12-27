@@ -626,19 +626,12 @@ func (s *Service) splitTick() {
 // carveAllowedIPs subtracts the LAN set (allowLAN) and the split ranges from the
 // AllowedIPs; resolvers and the tunnel's own address stay routed through it.
 func carveAllowedIPs(wireGuardProfile state.WireGuardProfile, allowLAN bool, splitCIDRs []netip.Prefix) (string, error) {
-	text := wireGuardProfile.ConfigText
-	if len(splitCIDRs) == 0 {
-		if !allowLAN {
-			return text, nil
-		}
-		return wg.TransformWGConfigExcludeLAN(text)
-	}
 	var v4, v6 []netip.Prefix
 	if allowLAN {
 		v4, v6 = wg.LANExcludePrefixes(), wg.LANExcludePrefixesV6()
 	}
 	v4 = append(v4, splitCIDRs...)
-	return wg.TransformWGConfigExclude(text, v4, v6, resolverPrefixes(wireGuardProfile))
+	return wg.TransformWGConfigExclude(wireGuardProfile.ConfigText, v4, v6, resolverPrefixes(wireGuardProfile))
 }
 
 func resolverPrefixes(wireGuardProfile state.WireGuardProfile) []netip.Prefix {
