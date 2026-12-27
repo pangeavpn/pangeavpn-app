@@ -158,6 +158,7 @@ const serverRotateBtn = document.getElementById("serverRotateBtn") as HTMLButton
 const heroPq = document.getElementById("heroPq") as HTMLElement;
 const heroSplit = document.getElementById("heroSplit") as HTMLElement;
 const heroInspect = document.getElementById("heroInspect") as HTMLElement;
+const heroTailscaleDns = document.getElementById("heroTailscaleDns") as HTMLElement;
 const heroServerLabel = document.getElementById("heroServerLabel") as HTMLElement;
 const multihopBtn = document.getElementById("multihopBtn") as HTMLButtonElement;
 const multihopEntryPop = document.getElementById("multihopEntryPop") as HTMLElement;
@@ -4523,6 +4524,7 @@ function renderStatus(status: StatusResponse): void {
   heroPq.hidden = !(connected && wg.postQuantum === true);
   heroSplit.hidden = !splitChipVisible(connected, status);
   syncInspectedNotice(connected ? interceptorOf(status) : "", connected);
+  syncTailscaleDnsNotice(connected && status.tailscaleDns === true, status.state === "DISCONNECTED");
   syncSplitStatus(status);
   renderSessionClock();
 
@@ -4586,6 +4588,23 @@ function syncInspectedNotice(issuer: string, connected: boolean): void {
     }
   } else if (!connected) {
     inspectNoticeShownFor = null;
+  }
+}
+
+let tailscaleDnsNoticeShown = false;
+let dismissTailscaleDnsNotice: (() => void) | null = null;
+
+/** The user's own Tailscale may answer DNS in place of the VPN, but never silently: a chip while it
+ *  does, and a toast the first time each session, which goes early when it stops. */
+function syncTailscaleDnsNotice(active: boolean, sessionOver: boolean): void {
+  heroTailscaleDns.hidden = !active;
+  if (active && !tailscaleDnsNoticeShown) {
+    tailscaleDnsNoticeShown = true;
+    dismissTailscaleDnsNotice = showToast(t("hero.tailscaleDns"), 12000, "info");
+  } else if (!active) {
+    dismissTailscaleDnsNotice?.();
+    dismissTailscaleDnsNotice = null;
+    if (sessionOver) tailscaleDnsNoticeShown = false;
   }
 }
 
@@ -4846,13 +4865,14 @@ function startConnectionProgressMessages(): () => void {
   return cleanup;
 }
 
-/** tone: false for an error, true for a success, "notice" for something the user should know. */
-function showToast(message: string, durationMs = 5000, tone: boolean | "notice" = false): void {
+/** tone: false for an error, true for a success, "notice" for something the user should know, "info"
+ *  for something that is as they set it up. Returns what takes the toast away early. */
+function showToast(message: string, durationMs = 5000, tone: boolean | "notice" | "info" = false): () => void {
   const container = document.getElementById("toastContainer");
-  if (!container) return;
+  if (!container) return () => {};
 
   const toast = document.createElement("div");
-  toast.className = tone === "notice" ? "toast toast-notice" : tone ? "toast toast-success" : "toast";
+  toast.className = typeof tone === "string" ? `toast toast-${tone}` : tone ? "toast toast-success" : "toast";
   toast.textContent = message;
   container.appendChild(toast);
 
@@ -4893,6 +4913,7 @@ function showToast(message: string, durationMs = 5000, tone: boolean | "notice" 
 
   const autoTimer = window.setTimeout(dismiss, durationMs);
   document.addEventListener("pointermove", trackPointer);
+  return dismiss;
 }
 
 function updateBusyIndicator(): void {

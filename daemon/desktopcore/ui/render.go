@@ -98,6 +98,9 @@ type stateF struct {
 	// "" is null: syncInspectedNotice only ever compares it with a non-empty issuer.
 	inspectNoticeShownFor string
 
+	tailscaleDnsNoticeShown   bool
+	dismissTailscaleDnsNotice func()
+
 	currentAccent      string
 	currentRegionStyle string
 
@@ -128,6 +131,8 @@ func (p *Presenter) moduleF() {
 	p.connectedSince = nil
 	p.offlineResolutionPending = false
 	p.inspectNoticeShownFor = ""
+	p.tailscaleDnsNoticeShown = false
+	p.dismissTailscaleDnsNotice = nil
 	p.currentAccent = view.ResolveAccent(nil)
 	p.currentRegionStyle = view.ResolveRegionStyle(nil)
 	p.clearActiveConnectionMessages = nil
@@ -452,6 +457,7 @@ func (p *Presenter) renderStatus(status *StatusResponse) {
 		issuer = interceptorOf(status)
 	}
 	p.syncInspectedNotice(issuer, connected)
+	p.syncTailscaleDnsNotice(connected && isTrue(status.TailscaleDNS), status.State == "DISCONNECTED")
 	p.syncSplitStatus(status)
 	p.renderSessionClock()
 
@@ -513,6 +519,25 @@ func (p *Presenter) syncInspectedNotice(issuer string, connected bool) {
 		}
 	} else if !connected {
 		p.inspectNoticeShownFor = ""
+	}
+}
+
+// syncTailscaleDnsNotice: the user's own Tailscale may answer DNS in place of
+// the VPN, but never silently: a chip while it does, and a toast the first
+// time each session, which goes early when it stops.
+func (p *Presenter) syncTailscaleDnsNotice(active, sessionOver bool) {
+	p.heroTailscaleDns.SetHidden(!active)
+	if active && !p.tailscaleDnsNoticeShown {
+		p.tailscaleDnsNoticeShown = true
+		p.dismissTailscaleDnsNotice = p.showToast(p.t("hero.tailscaleDns"), 12000, "info")
+	} else if !active {
+		if p.dismissTailscaleDnsNotice != nil {
+			p.dismissTailscaleDnsNotice()
+		}
+		p.dismissTailscaleDnsNotice = nil
+		if sessionOver {
+			p.tailscaleDnsNoticeShown = false
+		}
 	}
 }
 
@@ -805,17 +830,20 @@ func (p *Presenter) startConnectionProgressMessages() func() {
 }
 
 // showToast. tone: false for an error, true for a success, "notice" for
-// something the user should know.
-func (p *Presenter) showToast(message string, durationMs float64, tone any) {
+// something the user should know, "info" for something that is as they set it
+// up. Returns what takes the toast away early.
+func (p *Presenter) showToast(message string, durationMs float64, tone any) func() {
 	container := p.byID("toastContainer")
 	if container == nil {
-		return
+		return func() {}
 	}
 
 	toast := p.create("div")
 	switch tone {
 	case "notice":
 		toast.SetClassName("toast toast-notice")
+	case "info":
+		toast.SetClassName("toast toast-info")
 	case true:
 		toast.SetClassName("toast toast-success")
 	default:
@@ -872,6 +900,7 @@ func (p *Presenter) showToast(message string, durationMs float64, tone any) {
 
 	autoTimer = p.setTimeout(dismiss, durationMs)
 	removeTrackPointer = p.doc.Root.Listen("pointermove", trackPointer)
+	return dismiss
 }
 
 func (p *Presenter) updateBusyIndicator() {

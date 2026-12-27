@@ -199,6 +199,18 @@ func TestInspectedStatus(t *testing.T) {
 	}
 }
 
+// ?tsdns=1: a session beside a Tailscale network that overrides DNS servers.
+func TestTailscaleDNSStatus(t *testing.T) {
+	for q, want := range map[string]bool{
+		"state=CONNECTED&tsdns=1": true, "tsdns=1": false, "state=CONNECTING&tsdns=1": false, "state=CONNECTED": false,
+	} {
+		_, bus := newPreview(t, q)
+		if got := invoke(t, bus, bridge.ChGetStatus); strings.Contains(got, `"tailscaleDns":true`) != want || strings.Contains(got, "tailscaleDns") != want {
+			t.Errorf("%s: %s", q, got)
+		}
+	}
+}
+
 func TestServers(t *testing.T) {
 	_, bus := newPreview(t, "")
 	want := `[{"id":"us-east-1","name":"New Jersey","region":"us-east","country":"US","load":20,"reality":true,"multihop":true},` +
