@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func sendUDP6(t *testing.T, dst string) error {
@@ -168,4 +170,77 @@ func sentPackets(t *testing.T, iface string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// What tailscaled sends to a router to have a port opened must not leave, whatever opened the LAN,
+// or it publishes the user's real address. Its packets to a peer in the house must.
+func TestLiveTailscaleGetsNoPortMapping(t *testing.T) {
+	requireScratchNetns(t)
+	const nic, router = "kspm0", "192.168.50.1"
+	mustRun(t, "ip", "link", "add", nic, "type", "dummy")
+	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", nic).Run() })
+	mustRun(t, "ip", "addr", "add", "192.168.50.2/24", "dev", nic)
+	mustRun(t, "ip", "link", "set", nic, "addrgenmode", "none", "up") // sends nothing by itself
+	mustRun(t, "ip", "route", "add", "default", "via", router, "dev", nic)
+
+	sent := func(network, dst string, mark int) int {
+		t.Helper()
+		before := sentPackets(t, nic)
+		dialer := net.Dialer{Timeout: 300 * time.Millisecond, Control: func(_, _ string, c syscall.RawConn) error {
+			var err error
+			if ctlErr := c.Control(func(fd uintptr) { err = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_MARK, mark) }); ctlErr != nil {
+				return ctlErr
+			}
+			return err
+		}}
+		if conn, err := dialer.Dial(network, dst); err == nil {
+			_, _ = conn.Write([]byte("x"))
+			_ = conn.Close()
+		}
+		return sentPackets(t, nic) - before
+	}
+	const tailscale, app = 0x80000, 0
+	questions := [][2]string{{"udp4", router + ":5351"}, {"udp4", router + ":1900"}, {"udp4", "239.255.255.250:1900"}, {"tcp4", router + ":5000"}}
+	for _, q := range questions {
+		if sent(q[0], q[1], tailscale) == 0 {
+			t.Fatalf("%v doesn't leave without the lock either: the test proves nothing", q)
+		}
+	}
+
+	ctx := context.Background()
+	for _, b := range []struct {
+		name   string
+		apply  func(context.Context, ksRules) error
+		remove func(context.Context) error
+	}{
+		{"nft", applyNFTRules, removeNFTRules},
+		{"iptables", applyIPTablesRules, removeIPTablesRules},
+	} {
+		if _, err := exec.LookPath(b.name); err != nil {
+			t.Logf("no %s", b.name)
+			continue
+		}
+		for name, r := range map[string]ksRules{
+			"allow LAN": lockRules([]string{"203.0.113.5"}, "wg-test", true),
+			"ranges":    splitRules([]string{"203.0.113.5"}, "wg-test", false, splitPermits{CIDRs: []string{"192.168.0.0/16", "239.0.0.0/8"}}),
+		} {
+			t.Run(b.name+", "+name, func(t *testing.T) {
+				t.Cleanup(func() { _ = b.remove(ctx) })
+				if err := b.apply(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+				for _, q := range questions {
+					if n := sent(q[0], q[1], tailscale); n > 0 {
+						t.Errorf("Tailscale sent %d packets to %v", n, q)
+					}
+					if sent(q[0], q[1], app) == 0 {
+						t.Errorf("an app of the user can't reach %v", q)
+					}
+				}
+				if sent("udp4", "192.168.50.9:41641", tailscale) == 0 {
+					t.Error("Tailscale can't reach a peer in the house directly")
+				}
+			})
+		}
+	}
 }

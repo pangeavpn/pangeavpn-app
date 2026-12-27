@@ -336,7 +336,7 @@ func TestBuildNFTRuleset_EgressOnlyTouchesTheOutputChain(t *testing.T) {
 	}
 
 	cidrsOnly := nftChainBody(t, buildNFTRuleset(splitRules(nil, "wg-test", false, splitPermits{CIDRs: []string{"198.51.100.0/24"}})), "host_rules")
-	if strings.Contains(cidrsOnly, "meta mark") {
+	if strings.Contains(cidrsOnly, splitEgressMark) {
 		t.Fatalf("mark accepted without the egress permit:\n%s", cidrsOnly)
 	}
 }
@@ -350,6 +350,8 @@ func TestBuildNFTRuleset_OutputOrderWithEverything(t *testing.T) {
 		`meta nfproto ipv4 oifname "wg-test" accept`,
 		"udp dport { 53, 853 } drop",
 		"tcp dport { 53, 853 } drop",
+		nftLANFromTailscale + " udp dport { 1900, 5351 } drop",
+		nftLANFromTailscale + " meta l4proto tcp drop",
 		"meta nfproto ipv4 meta mark 0x100ca6c accept",
 		"ip daddr 10.0.0.0/8 accept",
 		"ip daddr 100.64.0.0/10 accept",

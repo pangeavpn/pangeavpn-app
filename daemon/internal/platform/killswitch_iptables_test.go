@@ -858,6 +858,12 @@ var iptResolverDrops = []string{
 	"-p tcp --dport 853 -j DROP",
 }
 
+var iptPortMappingDrops = []string{
+	"-d " + strings.Join(LANAllowPrefixes, ",") + " -m mark --mark 0x80000/0xff0000 -p udp --dport 1900 -j DROP",
+	"-d " + strings.Join(LANAllowPrefixes, ",") + " -m mark --mark 0x80000/0xff0000 -p udp --dport 5351 -j DROP",
+	"-d " + strings.Join(LANAllowPrefixes, ",") + " -m mark --mark 0x80000/0xff0000 -p tcp -j DROP",
+}
+
 func splitIPTablesModel(r ksRules) *iptablesModel {
 	model := newIPTablesModel()
 	model.run(iptablesApplyPlan(iptChainName, ipt6ChainName, r), false)
@@ -890,6 +896,7 @@ func TestIPTablesApplyPlan_SplitOutputOrder(t *testing.T) {
 				want = append(want, "-o "+tc.tunnel+" -j ACCEPT")
 			}
 			want = append(want, iptResolverDrops...)
+			want = append(want, iptPortMappingDrops...)
 			want = append(want, "-m mark --mark 0x100ca6c -j ACCEPT")
 			if tc.allowLAN {
 				for _, cidr := range LANAllowPrefixes {
@@ -965,7 +972,7 @@ func TestIPTablesPlans_EgressOnly(t *testing.T) {
 	}
 
 	ranges := splitIPTablesModel(splitRules([]string{"203.0.113.5"}, "wg-test", false, splitPermits{CIDRs: []string{"198.51.100.0/24"}}))
-	if strings.Contains(strings.Join(ranges.liveChain("PANGEAVPN_KS"), "\n"), "mark") {
+	if strings.Contains(strings.Join(ranges.liveChain("PANGEAVPN_KS"), "\n"), splitEgressMark) {
 		t.Fatal("mark accepted without the egress permit")
 	}
 }

@@ -156,6 +156,9 @@ func iptablesApplyPlan(staging, staging6 string, r ksRules) []iptablesCommand {
 	if r.AllowLAN || len(cidrs) > 0 || r.Split.Egress || len(daemonIPs) > 0 {
 		plan = append(plan, iptablesResolverDrops(staging)...)
 	}
+	if r.AllowLAN || len(cidrs) > 0 {
+		plan = append(plan, iptablesPortMappingDrops(staging)...)
+	}
 	if r.Split.Egress {
 		plan = append(plan, ipt4("allow split egress", "-A", staging, "-m", "mark", "--mark", splitEgressMark, "-j", "ACCEPT"))
 	}
@@ -552,4 +555,17 @@ func iptablesResolverDrops(chain string) []iptablesCommand {
 		}
 	}
 	return drops
+}
+
+// iptablesPortMappingDrops is writeNFTPortMappingDrops. A kernel without xt_mark must still arm.
+func iptablesPortMappingDrops(chain string) []iptablesCommand {
+	drop := func(match ...string) iptablesCommand {
+		args := []string{"-A", chain, "-d", strings.Join(LANAllowPrefixes, ","), "-m", "mark", "--mark", tailscaleMark + "/" + tailscaleMarkMask}
+		return ipt4Optional(append(append(args, match...), "-j", "DROP")...)
+	}
+	drops := make([]iptablesCommand, 0, len(portMappingPorts)+1)
+	for _, port := range portMappingPorts {
+		drops = append(drops, drop("-p", "udp", "--dport", port))
+	}
+	return append(drops, drop("-p", "tcp"))
 }

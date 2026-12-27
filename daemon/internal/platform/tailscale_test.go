@@ -80,3 +80,37 @@ func TestLinuxLocksSettleTailscaleBeforeEverythingElse(t *testing.T) {
 		}
 	}
 }
+
+const nftLANFromTailscale = "meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 }"
+
+// Wherever the lock opens the LAN, by Allow LAN or an excluded range, Tailscale must not get to ask
+// the router for a port mapping there: it would publish the user's real address.
+func TestLinuxLocksKeepTailscaleFromPortMappings(t *testing.T) {
+	for name, r := range map[string]ksRules{
+		"allow LAN": lockRules([]string{"203.0.113.5"}, "wg-test", true),
+		"ranges":    splitRules([]string{"203.0.113.5"}, "wg-test", false, splitPermits{CIDRs: []string{"192.168.0.0/16"}}),
+		"no tunnel": lockRules([]string{"203.0.113.5"}, "", true),
+	} {
+		nft := nftChainBody(t, buildNFTRuleset(r), "host_rules")
+		ipt := strings.Join(splitIPTablesModel(r).liveChain("PANGEAVPN_KS"), "\n")
+		nftLAN, iptLAN := strings.Index(nft, "ip daddr 192.168.0.0/16 accept"), strings.Index(ipt, "-d 192.168.0.0/16 -j ACCEPT")
+		if nftLAN < 0 || iptLAN < 0 {
+			t.Fatalf("%s: the LAN isn't open, so the case proves nothing", name)
+		}
+		for _, rule := range []string{nftLANFromTailscale + " udp dport { 1900, 5351 } drop", nftLANFromTailscale + " meta l4proto tcp drop"} {
+			if at := strings.Index(nft, rule); at < 0 || at > nftLAN {
+				t.Errorf("%s: %q must come before the LAN accept:\n%s", name, rule, nft)
+			}
+		}
+		for _, rule := range iptPortMappingDrops {
+			if at := strings.Index(ipt, rule); at < 0 || at > iptLAN {
+				t.Errorf("%s: %q must come before the LAN accept:\n%s", name, rule, ipt)
+			}
+		}
+	}
+	for _, cmd := range iptablesPortMappingDrops("X") {
+		if !cmd.BestEffort {
+			t.Errorf("%v is mandatory, so a kernel without xt_mark could not arm", cmd.Args)
+		}
+	}
+}

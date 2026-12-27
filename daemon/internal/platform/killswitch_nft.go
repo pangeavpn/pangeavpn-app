@@ -56,6 +56,9 @@ func buildNFTRuleset(r ksRules) string {
 	if r.AllowLAN || len(cidrs) > 0 || r.Split.Egress || len(daemonIPs) > 0 {
 		writeNFTResolverDrops(&b)
 	}
+	if r.AllowLAN || len(cidrs) > 0 {
+		writeNFTPortMappingDrops(&b)
+	}
 	if r.Split.Egress {
 		fmt.Fprintf(&b, "    meta nfproto ipv4 meta mark %s accept\n", splitEgressMark)
 	}
@@ -120,6 +123,13 @@ func writeNFTLeavingChain(b *strings.Builder, outer []outerBridge) {
 func writeNFTResolverDrops(b *strings.Builder) {
 	fmt.Fprintf(b, "    udp dport { 53, 853 } drop\n")
 	fmt.Fprintf(b, "    tcp dport { 53, 853 } drop\n")
+}
+
+// writeNFTPortMappingDrops keeps Tailscale from asking the router for a port mapping; see portMappingPorts.
+func writeNFTPortMappingDrops(b *strings.Builder) {
+	match := fmt.Sprintf("meta mark & %s == %s ip daddr { %s }", tailscaleMarkMask, tailscaleMark, strings.Join(LANAllowPrefixes, ", "))
+	fmt.Fprintf(b, "    %s udp dport { %s } drop\n", match, strings.Join(portMappingPorts, ", "))
+	fmt.Fprintf(b, "    %s meta l4proto tcp drop\n", match)
 }
 
 // outerBridge is a bridge with a way off this host: a network card is one of its ports, or the
