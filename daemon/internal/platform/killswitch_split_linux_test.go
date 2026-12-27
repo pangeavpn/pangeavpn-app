@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type linuxRender struct {
@@ -313,6 +314,49 @@ func TestLinuxReassertComparesWithWhatWasLoaded(t *testing.T) {
 			t.Fatalf("step %d (%s): restored=%v err=%v renders=%d", i, step.listed, restored, err, len(h.renders)-before)
 		}
 	}
+}
+
+// Cancelling a connect kills nft or iptables, perhaps after the kernel took the rules. What they
+// leave has to go by a context of its own; the caller's is dead by then.
+func TestLinuxEnableCleansUpAfterACancel(t *testing.T) {
+	for _, backend := range []string{"nft", "iptables"} {
+		t.Run(backend, func(t *testing.T) {
+			h := newLinuxSplitHarness(t, backend == "nft")
+			ctx, cancel := context.WithCancel(t.Context())
+			held := false
+			h.ks.liveAt, h.ks.live = time.Now(), false // a poll just before found no lock
+			load := func(context.Context, ksRules) error { held = true; cancel(); return errors.New("signal: killed") }
+			remove := func(ctx context.Context) error {
+				if ctx.Err() == nil {
+					held = false
+				}
+				return ctx.Err()
+			}
+			nftApply, iptApply, nftRemove, iptRemove = load, load, remove, remove
+			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err == nil {
+				t.Fatal("Enable succeeded")
+			}
+			if held {
+				t.Error("the rules of a cancelled attempt stayed")
+			}
+			if !h.ks.liveAt.IsZero() {
+				t.Error("Active still answers from before the attempt")
+			}
+		})
+	}
+	t.Run("cancelled before it looked", func(t *testing.T) {
+		h := newLinuxSplitHarness(t, true)
+		h.nftHeld = true // which a dead context can't find out
+		nftLive = func(ctx context.Context) bool { return ctx.Err() == nil }
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := h.ks.Enable(ctx, nil, false, false); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Enable: %v", err)
+		}
+		if len(h.renders)+len(h.removed) > 0 {
+			t.Fatalf("touched the lock that was there: %v %v", h.renders, h.removed)
+		}
+	})
 }
 
 // A load the kernel refuses must cost a restarted daemon nothing: what it found there still holds.

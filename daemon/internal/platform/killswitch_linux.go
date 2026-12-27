@@ -71,6 +71,8 @@ type linuxKillSwitch struct {
 const (
 	liveProbeTTL     = 1500 * time.Millisecond
 	liveProbeTimeout = 3 * time.Second
+	// lockCleanupGrace is for taking down what a failed Enable loaded.
+	lockCleanupGrace = 5 * time.Second
 )
 
 func (ks *linuxKillSwitch) Enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
@@ -101,7 +103,24 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	// A lock the previous process or the boot unit left is as good as one of our own: a load that
 	// fails leaves it standing, so there is nothing to undo.
 	nftHeld, iptHeld := nftLive(ctx), iptLive(ctx)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("kill switch enable: %w", err) // asked with a dead context, they always say no
+	}
 	keep := ks.active || nftHeld || iptHeld
+	// A cancelled connect kills the program that loads the rules, maybe after the kernel took them.
+	undo := func(remove func(context.Context) error) {
+		if keep {
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), lockCleanupGrace)
+		defer cancel()
+		if err := remove(cleanupCtx); err != nil {
+			KillSwitchWarn("kill switch enable: rules of a failed attempt may still be loaded: %v", err)
+		}
+		ks.probeMu.Lock()
+		ks.liveAt = time.Time{}
+		ks.probeMu.Unlock()
+	}
 
 	// Re-apply unconditionally rather than trusting in-memory state: an
 	// external actor can remove the live rules without this process knowing.
@@ -110,15 +129,16 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	if nftAvailable(ctx) {
 		if err := nftApply(ctx, rules); err == nil {
 			useNFT = true
-		} else if !keep {
-			_ = nftRemove(ctx)
+		} else {
+			undo(nftRemove)
+			if ctx.Err() != nil {
+				return fmt.Errorf("kill switch enable (nft): %w", err)
+			}
 		}
 	}
 	if !useNFT {
 		if err := iptApply(ctx, rules); err != nil {
-			if !keep {
-				_ = iptRemove(ctx)
-			}
+			undo(iptRemove)
 			return fmt.Errorf("kill switch enable (iptables): %w", err)
 		}
 	}

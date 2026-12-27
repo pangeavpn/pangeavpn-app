@@ -4,8 +4,13 @@ package platform
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The table of a lock that another program emptied, or edited, is still there. The next health tick
@@ -49,5 +54,44 @@ func TestLiveNFTReassertPutsTamperedRulesBack(t *testing.T) {
 			continue
 		}
 		whole(disturb)
+	}
+}
+
+// The user cancels the first connect after the kernel took the rules, but before nft is done.
+func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
+	requireScratchNetns(t)
+	nft, err := exec.LookPath("nft")
+	if err != nil {
+		t.Skip("no nft")
+	}
+	isolateStateDir(t)
+	ks := &linuxKillSwitch{}
+	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+
+	dir := t.TempDir()
+	slow := fmt.Sprintf("#!/bin/sh\n%s \"$@\" || exit\n[ \"$1\" = -f ] && exec sleep 20\nexit 0\n", nft)
+	if err := os.WriteFile(filepath.Join(dir, "nft"), []byte(slow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failed := make(chan error, 1)
+	go func() { failed <- ks.Enable(ctx, []string{"203.0.113.5"}, false, false) }()
+	for deadline := time.Now().Add(15 * time.Second); !nftTableLive(context.Background()); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the rules never landed")
+		}
+	}
+	cancel()
+	if err := <-failed; err == nil {
+		t.Fatal("Enable succeeded")
+	}
+	if nftTableLive(context.Background()) {
+		t.Error("the cancelled lock is still in the kernel")
+	}
+	if ks.Active() {
+		t.Error("the lock counts as on")
 	}
 }
