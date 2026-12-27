@@ -515,7 +515,9 @@ rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
 the tunnel interface; nftables and iptables carry a `forward` chain beside
 `output`. Frames bridged between containers on the same bridge keep working.
 VMs bridged straight onto the physical NIC sit below the host stack, and no
-platform can cover them. Guests may reach [excluded ranges](#split-tunnelling)
+platform can cover them. WSL2 in mirrored mode (`networkingMode=mirrored`) isn't
+covered either, as far as we know: it shares the host's addresses instead of
+being forwarded, and the lock has never been tested with it. Guests may reach [excluded ranges](#split-tunnelling)
 too. On Linux the `forward` chain lets traffic from an excluded range through
 only as the reply to a connection a guest opened (conntrack's reply direction).
 A guest whose own subnet lies inside an excluded range therefore can't open
@@ -663,8 +665,9 @@ interface, where the lock drops them too.
   routers offer. The MagicDNS resolver is one of those addresses, so port 53 is
   open there.
 - **Out of Tailscale** everything goes through our tunnel, never around it.
-  Tailscale's servers and peers see the VPN's address, and no permit is opened on
-  the physical interface.
+  Its packets reach Tailscale's servers and peers from the VPN's address, and no
+  permit is opened on the physical interface. Tailscale still tells both this
+  machine's own addresses, a public IPv6 one or a mapped router port included.
 
 | Platform | Finding the interface | Carrying Tailscale's own packets |
 | --- | --- | --- |
@@ -674,9 +677,10 @@ interface, where the lock drops them too.
 
 On Windows the tunnel already has that route when nothing is carved out of
 `AllowedIPs`. With Allow LAN (the default) or excluded ranges it doesn't, so while
-Tailscale runs the daemon adds one, the anchor. The carved-out ranges reached the
-gateway through the default route until then, so each first gets a side route of
-its own. Side routes carry route metric 51820, which loses to any other route for
+Tailscale runs the daemon adds one, the anchor. A carved-out range that only the
+default route served until then first gets a side route to the gateway. One that
+another route serves (the LAN's own, a Tailscale subnet route, another VPN) is left
+to it. Side routes carry route metric 51820, which loses to any other route for
 the same range and lets a restarted daemon find and remove them. They go in before
 the anchor and come out after it, and if one can't be added there is no anchor:
 Tailscale then stays blocked, and the VPN is unaffected.
@@ -696,10 +700,16 @@ Limits:
 
 - A Tailscale exit node can't be used beside the VPN. No public address may enter
   Tailscale's interface, so choosing one can block the internet until it is turned
-  off, but never takes the VPN's place.
-- Under Lockdown with no tunnel up, the tailnet is unreachable.
-- Guests (WSL2, Docker) can't reach the tailnet while the lock is on, and the
-  machine can't serve as a subnet router or exit node itself.
+  off, but never takes the VPN's place. On Windows the addresses the lock permits
+  everywhere are the exception: excluded ranges, the VPN server and the hub.
+- Under Lockdown with no tunnel up, the tailnet is unreachable. On Windows, Allow
+  LAN can still let Tailscale reach peers on the same network.
+- Guests (WSL2, Docker) reach the tailnet only with Allow LAN on, and the machine
+  can't serve as a subnet router or exit node itself. On Windows it can: Tailscale
+  does that with ordinary sockets, so what it serves leaves through our tunnel, or
+  for the LAN with Allow LAN on.
+- With "Override local DNS" on in the tailnet, its nameservers answer every lookup
+  that goes to MagicDNS, not only those for the tailnet.
 - On macOS, steering applies to any program that ties a socket to the physical
   interface, not only Tailscale: while Tailscale runs, such traffic goes through
   the tunnel instead of being dropped.
