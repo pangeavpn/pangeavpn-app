@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -53,46 +54,99 @@ func TestWindowsLockHoldsWithoutTheQuietFilters(t *testing.T) {
 	}
 }
 
-// Under the lock, local programs must still be refused by a closed port on loopback, not left waiting.
+// refusal is what a program on this machine hears from a closed port on loopback.
+func refusal(t *testing.T, network, addr string) error {
+	t.Helper()
+	if network == "tcp" {
+		conn, err := net.DialTimeout(network, addr, 5*time.Second)
+		if err == nil {
+			conn.Close()
+		}
+		return err
+	}
+	conn, err := net.Dial(network, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	raw, err := conn.(*net.UDPConn).SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sioUDPConnReset = 0x9800000C // Go turns this off, and with it the news of a "port unreachable"
+	on, n := uint32(1), uint32(0)
+	ctlErr := raw.Control(func(fd uintptr) {
+		err = windows.WSAIoctl(windows.Handle(fd), sioUDPConnReset, (*byte)(unsafe.Pointer(&on)), 4, nil, 0, &n, nil, 0)
+	})
+	if err := errors.Join(ctlErr, err); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte("x")); err != nil {
+		return err
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err = conn.Read(make([]byte, 1))
+	return err
+}
+
+// The real BFE must take these filters, and local programs must still be refused, not left waiting.
 func TestLiveWFPLoopbackStillRefuses(t *testing.T) {
 	requireLive(t)
 	isolateStateDir(t)
-	ks := NewKillSwitch()
-	if err := ks.Enable(t.Context(), []string{"198.51.100.5"}, false, false); err != nil {
-		t.Fatal(err)
+	check := func(state string) {
+		t.Helper()
+		for _, d := range []struct {
+			network, addr string
+			want          error
+		}{
+			{"tcp", "127.0.0.1:9", windows.WSAECONNREFUSED}, {"tcp", "[::1]:9", windows.WSAECONNREFUSED},
+			{"udp", "127.0.0.1:9", windows.WSAECONNRESET}, {"udp", "[::1]:9", windows.WSAECONNRESET},
+		} {
+			if err := refusal(t, d.network, d.addr); !errors.Is(err, d.want) {
+				t.Errorf("%s: %s to %s: %v, want a refusal", state, d.network, d.addr, err)
+			}
+		}
 	}
+	check("no lock")
+
+	warn := KillSwitchWarnf
+	defer func() { KillSwitchWarnf = warn }()
+	KillSwitchWarnf = func(format string, args ...any) { t.Errorf("warned: "+format, args...) }
+	ks := NewKillSwitch()
 	defer func() {
 		if err := ks.Clear(t.Context()); err != nil {
 			t.Errorf("clear: %v", err)
 		}
 	}()
+	if err := ks.Enable(t.Context(), []string{"198.51.100.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	check("locked")
+}
+
+// Every filter of the lock itself must be there after a restart of Windows, and while it starts.
+// The list that netsh prints leaves out the blocks, so ask the engine.
+func TestLiveWFPLockOutlivesARestart(t *testing.T) {
+	requireLive(t)
+	isolateStateDir(t)
+	ks := NewKillSwitch()
+	defer func() {
+		if err := ks.Clear(t.Context()); err != nil {
+			t.Errorf("clear: %v", err)
+		}
+	}()
+	if err := ks.Enable(t.Context(), []string{"198.51.100.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
 	engine, err := wfpOpen()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer engine.close()
-	ids, err := engine.sublayerFilterIds(pangeaVPNSublayerKey, func(f *wtFwpmFilter0) bool { return f.action._type == cFWP_ACTION_CALLOUT_TERMINATING })
-	if err != nil || len(ids) != 2 {
-		t.Errorf("the filter engine holds %d silent-drop filters (%v), want 2", len(ids), err)
-	}
-	for _, addr := range []string{"127.0.0.1:9", "[::1]:9"} {
-		if conn, err := net.DialTimeout("tcp", addr, 5*time.Second); err == nil {
-			conn.Close()
-			t.Errorf("something listens on %s", addr)
-		} else if !errors.Is(err, windows.WSAECONNREFUSED) {
-			t.Errorf("tcp to %s: %v, want a refusal", addr, err)
+	for name, flag := range map[string]wtFwpmFilterFlags{"lasting": cFWPM_FILTER_FLAG_PERSISTENT, "boot-time": cFWPM_FILTER_FLAG_BOOTTIME} {
+		ids, err := engine.sublayerFilterIds(pangeaVPNSublayerKey, func(f *wtFwpmFilter0) bool { return f.flags&flag != 0 })
+		if err != nil || len(ids) != len(persistentLockFilters) {
+			t.Errorf("%d %s filters (%v), want %d", len(ids), name, err, len(persistentLockFilters))
 		}
-		conn, err := net.Dial("udp", addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := conn.Write([]byte("x")); err != nil {
-			t.Fatal(err)
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, windows.WSAECONNRESET) {
-			t.Errorf("udp to %s: %v, want a refusal", addr, err)
-		}
-		conn.Close()
 	}
 }
