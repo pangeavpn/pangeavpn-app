@@ -104,6 +104,36 @@ func TestDarwinDefaultGateway_TieBreakIsStable(t *testing.T) {
 	}
 }
 
+// TestDarwinDefaultGateway_PrefersTheMainNetwork: Wi-Fi beside a cable keeps a default of its own.
+// The tunnel must not be moved to it, whatever number its interface has.
+func TestDarwinDefaultGateway_PrefersTheMainNetwork(t *testing.T) {
+	wifi := darwinRouteEntry{destination: addr("0.0.0.0"), gateway: addr("192.168.1.1"), ifIndex: 4, viaGateway: true, scoped: true}
+	cable := darwinRouteEntry{destination: addr("0.0.0.0"), gateway: addr("10.0.0.1"), ifIndex: 9, viaGateway: true}
+	for _, entries := range [][]darwinRouteEntry{{wifi, cable}, {cable, wifi}} {
+		if got, ok := darwinDefaultGateway(entries, tunnelIfIndex); !ok || got != cable.gateway {
+			t.Errorf("gateway = %s, %v; want %s", got, ok, cable.gateway)
+		}
+	}
+	// Another VPN's tunnel can hold the main default, without a gateway.
+	if got, ok := darwinDefaultGateway([]darwinRouteEntry{wifi}, tunnelIfIndex); !ok || got != wifi.gateway {
+		t.Errorf("gateway = %s, %v; want %s", got, ok, wifi.gateway)
+	}
+}
+
+func TestDarwinHostRoute_PrefersTheUnscopedOne(t *testing.T) {
+	endpoint := addr("203.0.113.9")
+	pin := darwinRouteEntry{destination: endpoint, gateway: addr("192.168.1.1"), ifIndex: 4, host: true, viaGateway: true, scoped: true}
+	ours := darwinRouteEntry{destination: endpoint, gateway: addr("10.0.0.1"), ifIndex: 9, host: true, viaGateway: true}
+	for _, entries := range [][]darwinRouteEntry{{pin, ours}, {ours, pin}} {
+		if got, ok := darwinHostRoute(entries, endpoint); !ok || got != ours {
+			t.Errorf("route = %+v, %v; want %+v", got, ok, ours)
+		}
+	}
+	if got, ok := darwinHostRoute([]darwinRouteEntry{pin}, endpoint); !ok || got != pin {
+		t.Errorf("route = %+v, %v; want %+v", got, ok, pin)
+	}
+}
+
 func TestEndpointRouteNeedsRepair(t *testing.T) {
 	gateway := addr("192.168.1.1")
 	endpoint := addr("203.0.113.9")

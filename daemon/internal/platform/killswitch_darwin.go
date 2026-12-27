@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -57,6 +58,8 @@ var (
 	pfRemoveAnchor = removePFAnchor
 	pfFlushSplit   = func(ctx context.Context) error { return flushPFAnchor(ctx, pfSplitAnchorPath) }
 	splitEgressGID = SplitEgressGroupID
+
+	tunnelAddresses = interfaceAddresses
 )
 
 // pfSplitError is a split-anchor failure behind a main lock already loaded and verified live.
@@ -207,7 +210,7 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 		}
 	}
 
-	if err := ks.render(ctx, ksRules{EndpointIPs: ips, Tunnel: tunnelInterface, AllowLAN: allowLAN, Split: ks.split}); err != nil {
+	if err := ks.render(ctx, ksRules{EndpointIPs: ips, Tunnel: tunnelInterface, TunnelAddrs: prev.TunnelAddresses, AllowLAN: allowLAN, Split: ks.split}); err != nil {
 		var splitErr *pfSplitError
 		if !errors.As(err, &splitErr) {
 			// The caller's ctx is often the one that just died; cleanup gets its own.
@@ -219,7 +222,7 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 					_ = pfRemoveAnchor(cleanupCtx)
 				}
 				ks.pfSplit = splitPermits{}
-			} else if rbErr := ks.render(cleanupCtx, ksRules{EndpointIPs: prev.EndpointIPs, Tunnel: prev.TunnelInterface, AllowLAN: prev.AllowLAN, Split: ks.split}); rbErr != nil {
+			} else if rbErr := ks.render(cleanupCtx, ksRules{EndpointIPs: prev.EndpointIPs, Tunnel: prev.TunnelInterface, TunnelAddrs: prev.TunnelAddresses, AllowLAN: prev.AllowLAN, Split: ks.split}); rbErr != nil {
 				KillSwitchWarn("kill switch enable: rollback to previous ruleset failed: %v", rbErr)
 			}
 			return fmt.Errorf("kill switch enable: %w", err)
@@ -282,7 +285,8 @@ func (ks *darwinKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error 
 		return fmt.Errorf("kill switch update: load state: %w", err)
 	}
 
-	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: tunnelInterface, AllowLAN: allowLAN, Split: ks.split}); err != nil {
+	addrs := tunnelAddresses(tunnelInterface)
+	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: tunnelInterface, TunnelAddrs: addrs, AllowLAN: allowLAN, Split: ks.split}); err != nil {
 		var splitErr *pfSplitError
 		if !errors.As(err, &splitErr) {
 			return fmt.Errorf("kill switch update: %w", err)
@@ -291,6 +295,7 @@ func (ks *darwinKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error 
 	}
 
 	st.TunnelInterface = tunnelInterface
+	st.TunnelAddresses = addrs
 	if err := saveKillSwitchState(st); err != nil {
 		return fmt.Errorf("kill switch update: save state: %w", err)
 	}
@@ -406,7 +411,7 @@ func (ks *darwinKillSwitch) setSplit(ctx context.Context, next splitPermits) err
 		ks.split = narrowedSplit(ks.pfSplit, next)
 		return fmt.Errorf("kill switch split permits: load state: %w", err)
 	}
-	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, AllowLAN: allowLAN, Split: next}); err != nil {
+	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, TunnelAddrs: st.TunnelAddresses, AllowLAN: allowLAN, Split: next}); err != nil {
 		ks.split = narrowedSplit(ks.pfSplit, next)
 		return fmt.Errorf("kill switch split permits: %w", err)
 	}
@@ -733,11 +738,30 @@ func (ks *darwinKillSwitch) DropTunnelPermit(ctx context.Context) error {
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, AllowLAN: allowLAN, Split: ks.split}); err != nil {
 		return fmt.Errorf("kill switch drop tunnel: %w", err)
 	}
-	st.TunnelInterface = ""
+	st.TunnelInterface, st.TunnelAddresses = "", nil
 	if err := saveKillSwitchState(st); err != nil {
 		return fmt.Errorf("kill switch drop tunnel: save state: %w", err)
 	}
 	return nil
+}
+
+// interfaceAddresses lists name's addresses, without those that only reach the link itself.
+func interfaceAddresses(name string) []string {
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return nil
+	}
+	list, err := iface.Addrs()
+	if err != nil {
+		return nil
+	}
+	var addrs []string
+	for _, a := range list {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLinkLocalUnicast() {
+			addrs = append(addrs, n.IP.String())
+		}
+	}
+	return addrs
 }
 
 // flushPFStates ends the flows pf tracked before the lock landed: with pf already
