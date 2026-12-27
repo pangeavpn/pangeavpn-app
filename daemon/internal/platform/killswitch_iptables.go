@@ -256,44 +256,86 @@ func iptablesLockLive(ctx context.Context) bool {
 	return ok && chain != ""
 }
 
-// iptablesLockIntact: both families and both hooks, each with our chain ahead of every other rule.
-// Docker, libvirt and Tailscale put theirs first when they start, and what those accept never
-// reaches ours.
-func iptablesLockIntact(ctx context.Context) bool {
-	for _, half := range []struct{ binary, hook, chain, alternate string }{
-		{"iptables", "OUTPUT", iptChainName, iptChainNameAlt},
-		{"iptables", "FORWARD", iptFwdChainName, iptFwdChainNameAlt},
-		{"ip6tables", "OUTPUT", ipt6ChainName, ipt6ChainNameAlt},
-		{"ip6tables", "FORWARD", ipt6FwdChainName, ipt6FwdChainNameAlt},
-	} {
-		hook, err := readIPTables(ctx, half.binary, withWait([]string{"-S", half.hook})...)
-		if err != nil {
-			return false
-		}
-		chain := iptablesFirstJump(hook, half.hook)
-		if chain != half.chain && chain != half.alternate {
-			return false
-		}
-		rules, err := readIPTables(ctx, half.binary, withWait([]string{"-S", chain})...)
-		if err != nil || !strings.HasSuffix(strings.TrimSpace(rules), "-A "+chain+" -j DROP") {
-			return false
-		}
-	}
-	return true
+// iptablesHalves are the places where the lock is hooked up, each with the two names its chain goes by.
+var iptablesHalves = []struct{ binary, hook, chain, alternate string }{
+	{"iptables", "OUTPUT", iptChainName, iptChainNameAlt},
+	{"iptables", "FORWARD", iptFwdChainName, iptFwdChainNameAlt},
+	{"ip6tables", "OUTPUT", ipt6ChainName, ipt6ChainNameAlt},
+	{"ip6tables", "FORWARD", ipt6FwdChainName, ipt6FwdChainNameAlt},
 }
 
-// iptablesFirstJump names the chain that the first rule of hook sends every packet to, or "".
-func iptablesFirstJump(rules, hook string) string {
-	for line := range strings.Lines(rules) {
-		if rule, ok := strings.CutPrefix(strings.TrimSpace(line), "-A "+hook+" "); ok {
-			chain, unconditional := strings.CutPrefix(rule, "-j ")
-			if !unconditional || strings.Contains(chain, " ") {
-				return ""
+// iptablesLockRules lists the lock as iptables prints it, for comparing with what the same program
+// printed right after the load: no two versions, nor the legacy and the nft one, print a rule alike.
+// whole: in both families and at both hooks every packet meets our chain ahead of any other rule, and
+// none gets past its last one. Docker, libvirt and Tailscale put theirs first when they start, and
+// what those accept never reaches ours.
+func iptablesLockRules(ctx context.Context) (rules string, whole bool) {
+	var b strings.Builder
+	tables := map[string]iptablesTable{}
+	for _, half := range iptablesHalves {
+		table, listed := tables[half.binary]
+		if !listed {
+			var err error
+			if table, err = listIPTables(ctx, half.binary); err != nil {
+				return "", false
 			}
-			return chain
+			tables[half.binary] = table
+		}
+		if len(table[half.hook]) == 0 {
+			return "", false
+		}
+		jump := table[half.hook][0]
+		chain := strings.TrimPrefix(jump, "-j ")
+		if jump == chain || (chain != half.chain && chain != half.alternate) {
+			return "", false
+		}
+		if len(table[chain]) == 0 || table[chain][len(table[chain])-1] != "-j DROP" {
+			return "", false
+		}
+		fmt.Fprintf(&b, "%s %s %s\n%s\n", half.binary, half.hook, chain, strings.Join(table[chain], "\n"))
+	}
+	return b.String(), true
+}
+
+// iptablesTable is a family's filter table: the rules of each chain, in order.
+type iptablesTable map[string][]string
+
+// listIPTables reads a family's filter table in one look, or else, when another program has put
+// something into it that iptables can't show, only our two hooks and the chains of ours they lead to.
+func listIPTables(ctx context.Context, binary string) (iptablesTable, error) {
+	table := iptablesTable{}
+	if rules, err := readIPTables(ctx, binary, withWait([]string{"-S"})...); err == nil {
+		table.add(rules)
+		return table, nil
+	}
+	for _, half := range iptablesHalves {
+		if half.binary != binary {
+			continue
+		}
+		rules, err := readIPTables(ctx, binary, withWait([]string{"-S", half.hook})...)
+		if err != nil {
+			return nil, err
+		}
+		table.add(rules)
+		for _, chain := range []string{half.chain, half.alternate} {
+			if !slices.Contains(table[half.hook], "-j "+chain) {
+				continue
+			}
+			if rules, err := readIPTables(ctx, binary, withWait([]string{"-S", chain})...); err == nil {
+				table.add(rules)
+			}
 		}
 	}
-	return ""
+	return table, nil
+}
+
+func (t iptablesTable) add(rules string) {
+	for line := range strings.Lines(rules) {
+		if rule, ok := strings.CutPrefix(strings.TrimSpace(line), "-A "); ok {
+			chain, rule, _ := strings.Cut(rule, " ")
+			t[chain] = append(t[chain], rule)
+		}
+	}
 }
 
 // Refuses rather than guesses when the live chain is unknown: guessing "nothing

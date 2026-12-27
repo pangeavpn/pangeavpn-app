@@ -27,7 +27,7 @@ type linuxSplitHarness struct {
 	removeErr error
 	// What the kernel is said to hold, and which backends were swept.
 	nftHeld, iptHeld bool
-	nftListed        string
+	listed           string // by either program
 	bridges          []outerBridge
 	removed          []string
 }
@@ -38,10 +38,10 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	h := &linuxSplitHarness{t: t, ks: &linuxKillSwitch{}, nft: nft}
 
 	prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove := nftAvailable, nftApply, nftRemove, iptApply, iptRemove
-	prevNFTLive, prevNFTRules, prevIPTLive, prevIntact, prevBridges := nftLive, nftRules, iptLive, iptIntact, outerBridges
+	prevNFTLive, prevNFTRules, prevIPTLive, prevIPTRules, prevBridges := nftLive, nftRules, iptLive, iptRules, outerBridges
 	t.Cleanup(func() {
 		nftAvailable, nftApply, nftRemove, iptApply, iptRemove = prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove
-		nftLive, nftRules, iptLive, iptIntact, outerBridges = prevNFTLive, prevNFTRules, prevIPTLive, prevIntact, prevBridges
+		nftLive, nftRules, iptLive, iptRules, outerBridges = prevNFTLive, prevNFTRules, prevIPTLive, prevIPTRules, prevBridges
 	})
 	record := func(backend string, r ksRules, fail *int) error {
 		r.EndpointIPs = slices.Clone(r.EndpointIPs)
@@ -59,10 +59,10 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	nftRemove = func(context.Context) error { h.removed = append(h.removed, "nft"); return h.removeErr }
 	iptRemove = func(context.Context) error { h.removed = append(h.removed, "iptables"); return nil }
 	nftLive = func(context.Context) bool { return h.nftHeld }
-	h.nftListed = "as loaded"
-	nftRules = func(ctx context.Context) (string, bool) { return h.nftListed, nftLive(ctx) }
+	h.listed = "as loaded"
+	nftRules = func(ctx context.Context) (string, bool) { return h.listed, nftLive(ctx) }
 	iptLive = func(context.Context) bool { return h.iptHeld }
-	iptIntact = iptLive
+	iptRules = func(ctx context.Context) (string, bool) { return h.listed, iptLive(ctx) }
 	outerBridges = func() []outerBridge { return h.bridges }
 	return h
 }
@@ -251,7 +251,7 @@ func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
 			ctx := t.Context()
 			live := true
 			nftLive = func(context.Context) bool { return live }
-			iptIntact = nftLive
+			iptLive = nftLive
 
 			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
 				t.Fatal(err)
@@ -291,28 +291,32 @@ func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
 	}
 }
 
-// Rules that differ from what was loaded are replaced. When nft could not list them right after the
+// Rules that differ from what was loaded are replaced. When they could not be listed right after the
 // load there is nothing to compare with: they are loaded once more, but nobody is blamed for it.
 func TestLinuxReassertComparesWithWhatWasLoaded(t *testing.T) {
-	h := newLinuxSplitHarness(t, true)
-	h.nftHeld = true
-	ctx := t.Context()
-	h.nftListed = ""
-	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
-		t.Fatal(err)
-	}
-	h.nftListed = "as loaded"
-	for i, step := range []struct {
-		listed   string
-		renders  int
-		restored bool
-	}{{"as loaded", 1, false}, {"as loaded", 0, false}, {"emptied", 1, true}} {
-		h.nftListed = step.listed
-		before := len(h.renders)
-		restored, err := h.ks.Reassert(ctx)
-		if err != nil || restored != step.restored || len(h.renders)-before != step.renders {
-			t.Fatalf("step %d (%s): restored=%v err=%v renders=%d", i, step.listed, restored, err, len(h.renders)-before)
-		}
+	for _, backend := range []string{"nft", "iptables"} {
+		t.Run(backend, func(t *testing.T) {
+			h := newLinuxSplitHarness(t, backend == "nft")
+			h.nftHeld, h.iptHeld = backend == "nft", backend == "iptables"
+			ctx := t.Context()
+			h.listed = ""
+			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+				t.Fatal(err)
+			}
+			h.listed = "as loaded"
+			for i, step := range []struct {
+				listed   string
+				renders  int
+				restored bool
+			}{{"as loaded", 1, false}, {"as loaded", 0, false}, {"changed", 1, true}} {
+				h.listed = step.listed
+				before := len(h.renders)
+				restored, err := h.ks.Reassert(ctx)
+				if err != nil || restored != step.restored || len(h.renders)-before != step.renders {
+					t.Fatalf("step %d (%s): restored=%v err=%v renders=%d", i, step.listed, restored, err, len(h.renders)-before)
+				}
+			}
+		})
 	}
 }
 

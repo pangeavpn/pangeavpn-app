@@ -40,7 +40,7 @@ var (
 	nftLive      = nftTableLive
 	nftRules     = listNFTTable
 	iptLive      = iptablesLockLive
-	iptIntact    = iptablesLockIntact
+	iptRules     = iptablesLockRules
 	outerBridges = bridgesLeadingOutside
 )
 
@@ -49,8 +49,8 @@ type linuxKillSwitch struct {
 	active   bool
 	useNFT   bool // true = nftables, false = iptables
 	allowLAN bool
-	// bridges is what the last nft render took for leading off the host, and loaded how nft listed
-	// the table right after it, "" when it could not.
+	// bridges is what the last nft render took for leading off the host, and loaded how nft or
+	// iptables listed the lock right after the last render, "" when it could not.
 	bridges []outerBridge
 	loaded  string
 	// clearing: a Clear was asked for since the last Enable, so a failed one
@@ -143,9 +143,7 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 		}
 	}
 	ks.useNFT, ks.bridges = useNFT, rules.OuterBridges
-	if useNFT {
-		ks.loaded, _ = nftRules(ctx)
-	}
+	ks.loaded, _ = ks.liveRules(ctx)
 
 	// Both backends have to pass a packet, so what the other one still holds from before would
 	// keep to its old permits. The new lock is complete by now.
@@ -229,13 +227,20 @@ func (ks *linuxKillSwitch) render(ctx context.Context, r ksRules) error {
 			return fmt.Errorf("(nft): %w", err)
 		}
 		ks.bridges = r.OuterBridges
-		ks.loaded, _ = nftRules(ctx)
-		return nil
-	}
-	if err := iptApply(ctx, r); err != nil {
+	} else if err := iptApply(ctx, r); err != nil {
 		return fmt.Errorf("(iptables): %w", err)
 	}
+	ks.loaded, _ = ks.liveRules(ctx)
 	return nil
+}
+
+// liveRules lists the lock as the armed backend has it; not whole is one that is gone, or that iptables
+// shows a way past. ks.mu held.
+func (ks *linuxKillSwitch) liveRules(ctx context.Context) (rules string, whole bool) {
+	if ks.useNFT {
+		return nftRules(ctx)
+	}
+	return iptRules(ctx)
 }
 
 func (ks *linuxKillSwitch) Clear(ctx context.Context) error {
@@ -307,15 +312,10 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, liveProbeTimeout)
 	defer cancel()
-	held, current := false, true
-	if ks.useNFT {
-		// Whole means as loaded: a table that was emptied, or got a rule of someone else's, is there too.
-		now, live := nftRules(probeCtx)
-		held = live && (now == ks.loaded || ks.loaded == "")
-		current = ks.loaded != "" && slices.Equal(ks.bridges, outerBridges())
-	} else {
-		held = iptIntact(probeCtx)
-	}
+	// Held means as loaded: a lock that was emptied, or got a rule of someone else's, is there too.
+	now, whole := ks.liveRules(probeCtx)
+	held := whole && (now == ks.loaded || ks.loaded == "")
+	current := ks.loaded != "" && (!ks.useNFT || slices.Equal(ks.bridges, outerBridges()))
 	if held && current {
 		return false, nil
 	}
