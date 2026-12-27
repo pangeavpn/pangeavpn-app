@@ -23,7 +23,8 @@ port of the TypeScript module it names in its header.
 [Local API](#local-daemon-api) · [Control plane](#remote-control-plane) ·
 [Connection lifecycle](#connection-lifecycle) · [Data plane](#data-plane) ·
 [Kill switch](#kill-switch-and-lockdown) ·
-[Split tunnelling](#split-tunnelling) · [Health](#state-machine-and-health) ·
+[Split tunnelling](#split-tunnelling) ·
+[Beside Tailscale](#beside-tailscale) · [Health](#state-machine-and-health) ·
 [Process models](#process-models) · [Runtime data](#runtime-data) ·
 [Source map](#source-map)
 
@@ -646,6 +647,34 @@ Limits of this version:
   possible: a translocated macOS bundle only counts on Gatekeeper's own
   read-only mount, and on Linux a process in another mount namespace only
   matches when its image is the excluded file itself, by inode.
+
+## Beside Tailscale
+
+A user's own Tailscale app keeps working while the VPN is up, with nothing to
+set. It has two halves, and both need help. Apps reach the tailnet through
+Tailscale's interface, which the lock would drop. Tailscale's own encrypted
+packets avoid every other tunnel on purpose, so they'd leave by the physical
+interface, where the lock drops them too.
+
+- **Into Tailscale's interface** the lock permits only tailnet addresses
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the private ranges its subnet
+  routers offer. The MagicDNS resolver is one of those addresses, so port 53 is
+  open there.
+- **Out of Tailscale** everything goes through our tunnel, never around it.
+  Tailscale's servers and peers see the VPN's address, and no permit is opened on
+  the physical interface.
+
+| Platform | Finding the interface | Carrying Tailscale's own packets |
+| --- | --- | --- |
+| Linux | By name, `tailscale0` | An ip rule at 1290, ahead of Tailscale's, sends its mark (`0x80000/0xff0000`) to table `51820` |
+
+Limits:
+
+- A Tailscale exit node can't be used beside the VPN. No public address may enter
+  Tailscale's interface, so choosing one blocks the internet until it is turned
+  off, rather than taking the VPN's place.
+- Under Lockdown with no tunnel up, the tailnet is unreachable.
+- macOS isn't covered yet: Tailscale stops there while the VPN is up.
 
 ## State machine and health
 

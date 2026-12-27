@@ -11,8 +11,10 @@ import (
 func TestBuildNFTRuleset_IPv4Only(t *testing.T) {
 	rules := buildNFTRuleset(lockRules([]string{"203.0.113.10", "2001:db8::10"}, "wg-test", false))
 
-	if strings.Contains(rules, "ip6 daddr") {
-		t.Fatalf("unexpected IPv6 endpoint allow in nft ruleset:\n%s", rules)
+	for _, line := range strings.Split(rules, "\n") {
+		if strings.Contains(line, "ip6 daddr") && !strings.Contains(line, `oifname "tailscale0"`) {
+			t.Fatalf("unexpected IPv6 allow in nft ruleset:\n%s", rules)
+		}
 	}
 	if strings.Contains(rules, "2001:db8::10") {
 		t.Fatalf("unexpected IPv6 endpoint in nft ruleset:\n%s", rules)
@@ -40,11 +42,11 @@ func TestApplyNFTScript_ReplacesInOneTransaction(t *testing.T) {
 // Turning Allow LAN off must actually drop the LAN accepts from the ruleset.
 func TestBuildNFTRuleset_AllowLANIsNotSticky(t *testing.T) {
 	with := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", true))
-	if !strings.Contains(with, "192.168.0.0/16") {
+	if !strings.Contains(with, "ip daddr 192.168.0.0/16 accept") {
 		t.Fatalf("LAN permit missing when allowLAN is on:\n%s", with)
 	}
 	without := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", false))
-	if strings.Contains(without, "192.168.0.0/16") {
+	if strings.Contains(without, "ip daddr 192.168.0.0/16 accept") {
 		t.Fatalf("LAN permit present when allowLAN is off:\n%s", without)
 	}
 }

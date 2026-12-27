@@ -55,7 +55,9 @@ jobs:
         run: |
           go test -c -o "$RUNNER_TEMP/platform.test" ./internal/platform/
           go test -c -o "$RUNNER_TEMP/nicpin.test" ./internal/nicpin/
-          sudo unshare -n "$RUNNER_TEMP/platform.test" -test.run 'LiveDaemonEgress|LiveNFT|LiveIPTables' -test.v
+          go test -c -o "$RUNNER_TEMP/wg.test" ./internal/wg/
+          sudo unshare -n "$RUNNER_TEMP/platform.test" -test.run 'LiveDaemonEgress|LiveNFT|LiveIPTables|LiveTailscale' -test.v
+          sudo unshare -n env PANGEA_WG_NETNS_TEST=1 "$RUNNER_TEMP/wg.test" -test.run '_Live' -test.v
           sudo mkdir -p /var/run/netns
           sudo unshare -n env PANGEA_LIVE_PIN=1 "$RUNNER_TEMP/nicpin.test" -test.run Live -test.v
           # Again on the iptables fallback, as on a host without nft.

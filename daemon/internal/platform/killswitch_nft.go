@@ -30,6 +30,8 @@ func buildNFTRuleset(r ksRules) string {
 	// arbitrary remote host on udp/67, and to IPv4 only.
 	fmt.Fprintf(&b, "    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept\n")
 
+	writeNFTTailscale(&b)
+
 	// Allow traffic to endpoint IPs.
 	for _, ip := range r.EndpointIPs {
 		if strings.Contains(ip, ":") {
@@ -72,6 +74,14 @@ func buildNFTRuleset(r ksRules) string {
 	fmt.Fprintf(&b, "}\n")
 
 	return b.String()
+}
+
+// writeNFTTailscale settles everything bound for Tailscale's interface, ahead of the endpoint
+// and resolver rules: its own resolver answers there, and our endpoints must never go there.
+func writeNFTTailscale(b *strings.Builder) {
+	fmt.Fprintf(b, "    oifname \"%s\" ip daddr { %s } accept\n", TailscaleInterface, tailscaleDestinationList(", "))
+	fmt.Fprintf(b, "    oifname \"%s\" ip6 daddr %s accept\n", TailscaleInterface, tailscaleDestinationV6)
+	fmt.Fprintf(b, "    oifname \"%s\" drop\n", TailscaleInterface)
 }
 
 // writeNFTResolverDrops keeps lookups behind the tunnel once anything else may

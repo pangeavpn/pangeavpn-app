@@ -277,7 +277,7 @@ func TestIPTablesApplyPlan_ReArmReplacesEndpoints(t *testing.T) {
 func TestIPTablesApplyPlan_AllowLANCanBeTurnedOff(t *testing.T) {
 	model := newIPTablesModel()
 	model.run(iptablesApplyPlan(iptChainName, ipt6ChainName, lockRules([]string{"203.0.113.5"}, "wg-test", true)), false)
-	if !strings.Contains(strings.Join(model.liveChain("PANGEAVPN_KS"), "\n"), "192.168.0.0/16") {
+	if !strings.Contains(strings.Join(model.liveChain("PANGEAVPN_KS"), "\n"), "-d 192.168.0.0/16 -j ACCEPT") {
 		t.Fatal("LAN permit missing when allowLAN is on")
 	}
 
@@ -286,7 +286,7 @@ func TestIPTablesApplyPlan_AllowLANCanBeTurnedOff(t *testing.T) {
 		iptables6StagingChain(model.v6Live()),
 		lockRules([]string{"203.0.113.5"}, "wg-test", false),
 	), false)
-	if strings.Contains(strings.Join(model.liveChain("PANGEAVPN_KS"), "\n"), "192.168.0.0/16") {
+	if strings.Contains(strings.Join(model.liveChain("PANGEAVPN_KS"), "\n"), "-d 192.168.0.0/16 -j ACCEPT") {
 		t.Fatal("LAN permit survived allowLAN being turned off")
 	}
 }
@@ -819,6 +819,8 @@ func TestIPTablesApplyPlan_SplitOutputOrder(t *testing.T) {
 			want := []string{
 				"-o lo -j ACCEPT",
 				"-p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT",
+				"-o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT",
+				"-o tailscale0 -j DROP",
 				"-d 203.0.113.5 -j ACCEPT",
 			}
 			if tc.tunnel != "" {

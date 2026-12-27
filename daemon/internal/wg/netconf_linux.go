@@ -32,6 +32,11 @@ const (
 	policyRulePriority = 32764
 	// suppressRulePriority for the suppress_prefixlength rule on main table.
 	suppressRulePriority = 32765
+	// Tailscale marks its own packets and sends them round every tunnel by rules from 5210 up
+	// (1310 on OpenWrt). A rule ahead of those carries them through ours, where the lock lets them out.
+	tailscaleRulePriority        = 1290
+	tailscaleFwmark       uint32 = 0x80000
+	tailscaleFwmask       uint32 = 0xff0000
 )
 
 // Interface configuration via netlink.
@@ -338,31 +343,37 @@ func decrementLinuxPolicyRouteRef(prefix string) bool {
 	return false
 }
 
+// linuxPolicyRules are the ip rules every session shares, in install order. Both families
+// send Tailscale's packets to our table: its IPv6 half only holds the blackhole.
+func linuxPolicyRules() []*netlink.Rule {
+	mark := func(family, priority int, mark, mask uint32, invert bool) *netlink.Rule {
+		rule := netlink.NewRule()
+		rule.Family = family
+		rule.Priority = priority
+		rule.Mark = mark
+		rule.Mask = &mask
+		rule.Invert = invert
+		rule.Table = policyRoutingTable
+		return rule
+	}
+	suppress := netlink.NewRule()
+	suppress.Family = unix.AF_INET
+	suppress.Priority = suppressRulePriority
+	suppress.Table = unix.RT_TABLE_MAIN
+	suppress.SuppressPrefixlen = 0
+
+	return []*netlink.Rule{
+		mark(unix.AF_INET, policyRulePriority, policyRoutingFwmark, policyRoutingFwmark, true),
+		suppress,
+		mark(unix.AF_INET6, policyRulePriority, policyRoutingFwmark, policyRoutingFwmark, true),
+		mark(unix.AF_INET, tailscaleRulePriority, tailscaleFwmark, tailscaleFwmask, false),
+		mark(unix.AF_INET6, tailscaleRulePriority, tailscaleFwmark, tailscaleFwmask, false),
+	}
+}
+
 // installLinuxPolicyRules adds the shared ip rules, plus an IPv6 blackhole
 // since AllowedIPs is v4-only and v6 must not silently bypass the tunnel.
 func installLinuxPolicyRules() error {
-	fwmask := uint32(policyRoutingFwmark)
-
-	notRule := netlink.NewRule()
-	notRule.Invert = true
-	notRule.Mark = policyRoutingFwmark
-	notRule.Mask = &fwmask
-	notRule.Table = policyRoutingTable
-	notRule.Priority = policyRulePriority
-	notRule.Family = unix.AF_INET
-	if err := netlink.RuleAdd(notRule); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add fwmark ip rule: %w", err)
-	}
-
-	suppressRule := netlink.NewRule()
-	suppressRule.Table = unix.RT_TABLE_MAIN
-	suppressRule.SuppressPrefixlen = 0
-	suppressRule.Priority = suppressRulePriority
-	suppressRule.Family = unix.AF_INET
-	if err := netlink.RuleAdd(suppressRule); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add suppress ip rule: %w", err)
-	}
-
 	blackhole6 := &netlink.Route{
 		Table: policyRoutingTable,
 		Dst:   &net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)},
@@ -371,50 +382,20 @@ func installLinuxPolicyRules() error {
 	if err := netlink.RouteAdd(blackhole6); err != nil && !errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("add ipv6 blackhole route: %w", err)
 	}
-
-	notRule6 := netlink.NewRule()
-	notRule6.Invert = true
-	notRule6.Mark = policyRoutingFwmark
-	notRule6.Mask = &fwmask
-	notRule6.Table = policyRoutingTable
-	notRule6.Priority = policyRulePriority
-	notRule6.Family = unix.AF_INET6
-	if err := netlink.RuleAdd(notRule6); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("add ipv6 fwmark ip rule: %w", err)
+	for _, rule := range linuxPolicyRules() {
+		if err := netlink.RuleAdd(rule); err != nil && !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("add ip rule %d: %w", rule.Priority, err)
+		}
 	}
-
 	return nil
 }
 
 // removeLinuxPolicyRules removes the shared ip rules. Must only be called
 // once no session still relies on them.
 func removeLinuxPolicyRules() {
-	fwmask := uint32(policyRoutingFwmark)
-
-	notRule := netlink.NewRule()
-	notRule.Invert = true
-	notRule.Mark = policyRoutingFwmark
-	notRule.Mask = &fwmask
-	notRule.Table = policyRoutingTable
-	notRule.Priority = policyRulePriority
-	notRule.Family = unix.AF_INET
-	_ = netlink.RuleDel(notRule)
-
-	suppressRule := netlink.NewRule()
-	suppressRule.Table = unix.RT_TABLE_MAIN
-	suppressRule.SuppressPrefixlen = 0
-	suppressRule.Priority = suppressRulePriority
-	suppressRule.Family = unix.AF_INET
-	_ = netlink.RuleDel(suppressRule)
-
-	notRule6 := netlink.NewRule()
-	notRule6.Invert = true
-	notRule6.Mark = policyRoutingFwmark
-	notRule6.Mask = &fwmask
-	notRule6.Table = policyRoutingTable
-	notRule6.Priority = policyRulePriority
-	notRule6.Family = unix.AF_INET6
-	_ = netlink.RuleDel(notRule6)
+	for _, rule := range linuxPolicyRules() {
+		_ = netlink.RuleDel(rule)
+	}
 }
 
 // flushPolicyRoutingTable deletes every route in table 51820, v4 and v6,

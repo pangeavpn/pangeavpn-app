@@ -111,6 +111,7 @@ func iptablesApplyPlan(staging, staging6 string, r ksRules) []iptablesCommand {
 		ipt6Optional("-X", staging6),
 		ipt6Create("create IPv6 chain", "-N", staging6),
 		ipt6("allow IPv6 loopback", "-A", staging6, "-o", "lo", "-j", "ACCEPT"),
+		ipt6("allow IPv6 tailnet", "-A", staging6, "-o", TailscaleInterface, "-d", tailscaleDestinationV6.String(), "-j", "ACCEPT"),
 		ipt6("add IPv6 drop rule", "-A", staging6, "-j", "DROP"),
 		ipt6("insert IPv6 jump", "-I", "OUTPUT", "1", "-j", staging6),
 	)
@@ -134,6 +135,12 @@ func iptablesApplyPlan(staging, staging6 string, r ksRules) []iptablesCommand {
 		// Scoped to broadcast so it can't be used to reach an arbitrary remote
 		// host on udp/67.
 		ipt4("allow DHCP", "-A", staging, "-p", "udp", "--sport", "68", "--dport", "67", "-d", "255.255.255.255", "-j", "ACCEPT"),
+	)
+
+	// Ahead of the endpoint and resolver rules, as in writeNFTTailscale.
+	plan = append(plan,
+		ipt4("allow tailnet", "-A", staging, "-o", TailscaleInterface, "-d", tailscaleDestinationList(","), "-j", "ACCEPT"),
+		ipt4("block the rest of Tailscale's interface", "-A", staging, "-o", TailscaleInterface, "-j", "DROP"),
 	)
 
 	for _, ip := range r.EndpointIPs {

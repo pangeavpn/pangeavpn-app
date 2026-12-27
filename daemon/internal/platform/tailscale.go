@@ -1,0 +1,35 @@
+package platform
+
+import (
+	"net/netip"
+	"strings"
+)
+
+// A Tailscale client beside the VPN works in two halves: apps reach the tailnet through
+// Tailscale's own interface, and what that sends must leave through our tunnel. The lock
+// permits the first half here; package wg routes the second.
+
+// TailscaleInterface is the name tailscaled gives its device on Linux.
+const TailscaleInterface = "tailscale0"
+
+// tailscaleDestinations is all the lock lets into Tailscale's interface: tailnet addresses,
+// and the private networks its subnet routers offer. Never a public address, or a Tailscale
+// exit node would take the VPN's place, and our own transport would loop through it.
+var tailscaleDestinations = []netip.Prefix{
+	cgnatPrefix,
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+}
+
+// tailscaleDestinationV6 is the range every tailnet's IPv6 addresses come from. Names resolve
+// to both families, so with it blocked each connection would first wait out IPv6.
+var tailscaleDestinationV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+func tailscaleDestinationList(sep string) string {
+	out := make([]string, 0, len(tailscaleDestinations))
+	for _, dst := range tailscaleDestinations {
+		out = append(out, dst.String())
+	}
+	return strings.Join(out, sep)
+}
