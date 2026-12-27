@@ -89,6 +89,7 @@ type windowsKillSwitch struct {
 	tailscaleFilterIds []uint64
 	tailscaleLUID      uint64
 	tailscaleWarned    string
+	tailscaleRetry     tickBackoff
 }
 
 // openWFPEngine is replaced by tests so they can never reach the real BFE.
@@ -804,7 +805,7 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.splitCIDRFilterIds = nil
 	ks.daemonEgressFilterIds = nil
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
-	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
+	ks.tailscaleFilterIds, ks.tailscaleLUID, ks.tailscaleRetry = nil, 0, tickBackoff{}
 
 	if err := removeKillSwitchState(); err != nil {
 		return fmt.Errorf("kill switch clear: remove state: %w", err)
@@ -812,11 +813,14 @@ func (ks *windowsKillSwitch) disarm() error {
 	return nil
 }
 
-// FollowTailscale moves the lock's Tailscale permits to the adapter there is now.
+// FollowTailscale moves the lock's Tailscale permits to the adapter there is now. The health loop
+// calls it on every tick, so after a failure it waits longer each time.
 func (ks *windowsKillSwitch) FollowTailscale() {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	ks.followTailscale()
+	if !ks.clearing && ks.tailscaleRetry.due() {
+		ks.followTailscale()
+	}
 }
 
 // followTailscale is FollowTailscale's body, run with ks.mu held. A failure leaves Tailscale
@@ -835,6 +839,7 @@ func (ks *windowsKillSwitch) followTailscale() {
 		}
 		return ks.engine.addPermitTailscale(luid)
 	})
+	ks.tailscaleRetry.done(err == nil)
 	if err != nil {
 		if note := err.Error(); note != ks.tailscaleWarned {
 			ks.tailscaleWarned = note

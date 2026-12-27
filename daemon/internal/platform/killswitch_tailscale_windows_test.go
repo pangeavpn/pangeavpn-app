@@ -128,12 +128,68 @@ func TestWindowsLockHoldsWhenTailscaleCannotBePermitted(t *testing.T) {
 		t.Fatal("the lock is not armed")
 	}
 	h.assertTailscalePermits(0)
-	h.ks.FollowTailscale()
-	h.ks.FollowTailscale()
+	h.bfe.ops = nil
+	for range 100 {
+		h.ks.FollowTailscale()
+	}
+	if tries := len(transactions(h.bfe.ops)); tries < 5 || tries > 10 {
+		t.Fatalf("%d tries in 100 ticks", tries)
+	}
 	if len(h.warnings) != 1 {
 		t.Fatalf("warnings = %q, want the failure told once", h.warnings)
 	}
 	refuse = false
-	h.ks.FollowTailscale()
+	for range maxTicksOut + 1 {
+		h.ks.FollowTailscale()
+	}
 	h.assertTailscalePermits(77)
+}
+
+// A BFE that takes changes only piece by piece keeps what came before the piece it refuses. That
+// used to add three permits every three seconds, and none of them was ever taken out again.
+func TestWindowsRefusedTailscalePermitLeavesNothingBehind(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	h.arm([]string{"203.0.113.5"}, false)
+	before := len(h.bfe.installed)
+	h.bfe.commitLimit = 2
+	refused := tailscalePermitName + " IPv6 Inbound"
+	h.bfe.failAdd = func(name string) bool { return !h.bfe.inTxn && name == refused }
+	h.tailscale = 77
+	for range 20 {
+		h.ks.FollowTailscale()
+		h.assertTailscalePermits(0)
+	}
+	if len(h.bfe.installed) != before {
+		t.Fatalf("%d filters installed, want the %d from before", len(h.bfe.installed), before)
+	}
+	refused = ""
+	for range maxTicksOut + 1 {
+		h.ks.FollowTailscale()
+	}
+	h.assertTailscalePermits(77)
+}
+
+func TestWindowsReassertPutsTheTailscalePermitsBack(t *testing.T) {
+	h := newReassertHarness(t)
+	h.tailscale = 77
+	h.connect()
+	h.bfe.unreachable = true
+	if _, err := h.ks.Reassert(t.Context()); err == nil {
+		t.Fatal("Reassert reported success with no filter engine")
+	}
+	clear(h.bfe.installed)
+	h.bfe.unreachable, h.tailscale = false, 88
+	h.reassert(true)
+	h.assertConnected()
+	h.assertTailscalePermits(88)
+
+	h.bfe.failDelete = func(f *fakeFilter) bool { return f.key == pangeaBlockAllOutboundV4FilterKey }
+	if err := h.ks.Clear(t.Context()); err == nil {
+		t.Fatal("Clear reported success with a block left")
+	}
+	h.tailscale = 99
+	h.ks.FollowTailscale()
+	if n := len(h.bfe.withPrefix(tailscalePermitName)); n != 0 {
+		t.Fatalf("%d Tailscale permits came in after a Clear", n)
+	}
 }
