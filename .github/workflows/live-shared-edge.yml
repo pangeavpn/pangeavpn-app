@@ -46,6 +46,7 @@ jobs:
           PANGEA_LIVE_PIN: '1'
           PANGEA_LIVE_LOCK: '1'
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true # or only the last command's failure counts
           go test ./internal/nicpin/ -run Live -count=1 -v
           go test ./internal/platform/ -run LiveWFPDaemonEgress -count=1 -v
 
