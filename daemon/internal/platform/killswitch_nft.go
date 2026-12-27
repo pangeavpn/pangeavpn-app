@@ -28,9 +28,7 @@ func buildNFTRuleset(r ksRules) string {
 	cidrs := renderableSplitCIDRs(r.Split.CIDRs)
 
 	fmt.Fprintf(&b, "table %s %s {\n", nftFamily, nftTableName)
-	fmt.Fprintf(&b, "  chain output {\n")
-	fmt.Fprintf(&b, "    type filter hook output priority 0; policy drop;\n")
-	fmt.Fprintf(&b, "\n")
+	fmt.Fprintf(&b, "  chain host_rules {\n")
 
 	// Allow loopback.
 	fmt.Fprintf(&b, "    oifname \"lo\" accept\n")
@@ -77,10 +75,34 @@ func buildNFTRuleset(r ksRules) string {
 	}
 
 	fmt.Fprintf(&b, "    drop\n  }\n")
+	fmt.Fprintf(&b, "  chain output {\n")
+	fmt.Fprintf(&b, "    type filter hook output priority 0; policy drop;\n")
+	fmt.Fprintf(&b, "\n")
+	fmt.Fprintf(&b, "    goto host_rules\n  }\n")
+	writeNFTLeavingChain(&b, r.OuterBridges)
 	writeNFTForwardChain(&b, r, cidrs)
 	fmt.Fprintf(&b, "}\n")
 
 	return b.String()
+}
+
+// writeNFTLeavingChain judges the host's packets again by the interface they really leave by. The
+// output hook names the one of the first route: a NAT rule or a mark of another program then has the
+// kernel pick a new one, and what was bound for the tunnel is on the network card. This hook comes
+// after that and ahead of masquerading. It sees guests' packets too, which the forward chain has
+// judged; those have neither an address of ours nor a socket here. (No input interface doesn't tell
+// them apart: bridged frames come without one.)
+func writeNFTLeavingChain(b *strings.Builder, outer []outerBridge) {
+	fmt.Fprintf(b, "  chain leaving {\n")
+	fmt.Fprintf(b, "    type filter hook postrouting priority 99; policy accept;\n")
+	fmt.Fprintf(b, "\n")
+	// A guest's published port on the host's own address: that never leaves the host.
+	if match, ok := nftInnerBridge(outer); ok {
+		fmt.Fprintf(b, "    %s accept\n", match)
+	}
+	fmt.Fprintf(b, "    fib saddr type local goto host_rules\n")
+	fmt.Fprintf(b, "    meta skuid != 4294967295 goto host_rules\n") // a transparent proxy sends from addresses not ours
+	fmt.Fprintf(b, "  }\n")
 }
 
 // writeNFTResolverDrops keeps lookups behind the tunnel once anything else may
@@ -131,21 +153,29 @@ func writeNFTForwardChain(b *strings.Builder, r ksRules, cidrs []string) {
 // outer bridge only bridged frames pass. A routed packet can be told from those, as it was addressed
 // to the host.
 func writeNFTBridgeRules(b *strings.Builder, outer []outerBridge) {
-	if len(outer) == 0 {
-		fmt.Fprintf(b, "    meta oifkind \"bridge\" accept\n")
+	match, ok := nftInnerBridge(outer)
+	if !ok {
 		return
 	}
-	names := make([]string, 0, len(outer))
-	for _, bridge := range outer {
-		if strings.ContainsAny(bridge.Name, "\"\\\n") {
-			return // can't be excluded by name, so no bridge is let through
-		}
-		names = append(names, `"`+bridge.Name+`"`)
-	}
-	fmt.Fprintf(b, "    meta oifkind \"bridge\" oifname != { %s } accept\n", strings.Join(names, ", "))
+	fmt.Fprintf(b, "    %s accept\n", match)
 	for _, bridge := range outer {
 		if mac, err := net.ParseMAC(bridge.MAC); err == nil && len(mac) == 6 {
 			fmt.Fprintf(b, "    iifname \"%s\" oifname \"%s\" ether daddr != %s accept\n", bridge.Name, bridge.Name, mac)
 		}
 	}
+}
+
+// nftInnerBridge matches what goes out by a bridge that leads nowhere off this host.
+func nftInnerBridge(outer []outerBridge) (match string, ok bool) {
+	if len(outer) == 0 {
+		return "meta oifkind \"bridge\"", true
+	}
+	names := make([]string, 0, len(outer))
+	for _, bridge := range outer {
+		if strings.ContainsAny(bridge.Name, "\"\\\n") {
+			return "", false // can't be excluded by name, so no bridge is let through
+		}
+		names = append(names, `"`+bridge.Name+`"`)
+	}
+	return fmt.Sprintf("meta oifkind \"bridge\" oifname != { %s }", strings.Join(names, ", ")), true
 }

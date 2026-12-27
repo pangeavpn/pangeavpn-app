@@ -524,6 +524,11 @@ connections to anywhere else off-tunnel. It is still an excluded destination,
 though, so connections other hosts open to it (a published or port-forwarded
 service, say) are forwarded and its replies pass.
 
+**A packet can be routed twice.** Another program's NAT rule or packet mark can
+turn a packet around after the `output` rules let it into the tunnel, so nftables
+judges it again by the interface it really leaves by. The iptables fallback
+doesn't: there such a rule still leads out.
+
 **At boot**, the lock has to be back before the network is. Windows installs
 boot-time twins of the persistent filters to cover the window before the Base
 Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
