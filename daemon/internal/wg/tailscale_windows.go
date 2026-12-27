@@ -20,7 +20,7 @@ import (
 
 var anchorPrefix = netip.PrefixFrom(netip.IPv4Unspecified(), 0)
 
-// sideRouteMetric marks the side routes as ours, for a later pass or the daemon after a crash.
+// sideRouteMetric marks the side routes as ours, for a later pass or the next daemon after a crash.
 // It also loses to every route the LAN, the user or Tailscale has for the same range.
 const sideRouteMetric = 51820
 
@@ -69,6 +69,7 @@ func (m *wireGuardGoManager) layTailscaleRoutes(session *tunnelSession, allowedI
 	}
 	anchored, side, err := planSideRoutes(allowedIPs, tunnels)
 	if anchored {
+		session.besideTailscale = true // also when the caller fails and never settles
 		// Without all of them the anchor would take a carved-out range into the tunnel.
 		if err = addSideRoutes(side); err != nil {
 			anchored, side = false, nil

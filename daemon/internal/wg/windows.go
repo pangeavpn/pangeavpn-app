@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -22,9 +23,13 @@ var (
 	syncWindowsAllowedIPRoutesFn = syncWindowsAllowedIPRoutes
 )
 
-// RestoreOrphanedState is a no-op on Windows: WFP filters and routes don't
-// survive process exit the way darwin/linux network config files do.
-func RestoreOrphanedState() {}
+// RestoreOrphanedState undoes network state left by a crashed prior daemon. The tunnel's own routes
+// went with its adapter, but side routes sit on the network card.
+func RestoreOrphanedState() {
+	if err := retireSideRoutes(nil); err != nil {
+		log.Printf("could not remove the routes a crashed session left: %v", err)
+	}
+}
 
 func (m *wireGuardGoManager) Start(ctx context.Context, profile state.WireGuardProfile) error {
 	return m.startWindows(ctx, profile)
