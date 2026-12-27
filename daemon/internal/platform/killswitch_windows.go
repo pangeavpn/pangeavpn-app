@@ -372,11 +372,15 @@ func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN,
 	ks.daemonEgressFilterIds = ids.daemonEgress
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
 	ks.appliedSplit = split.applied()
+	ks.endOldConnections(ids.hush)
 	ks.restoreTunnelPermit()
 	// The forward blocks are in the persistent set just installed; the permits
 	// that keep guests usable are best-effort on top of them.
 	ks.reconcileForward()
 	ks.installBootTimeLock()
+	if err := engine.addQuietFilters(); err != nil { // the lock holds without them
+		KillSwitchWarn("kill switch: closed ports still answer: %v", err)
+	}
 	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
 	ks.followTailscale()
 	return nil
@@ -403,6 +407,8 @@ func (ks *windowsKillSwitch) settleFailedBuild(prev KillSwitchState) {
 // lockFilterIds are the per-arm permits installWindowsLock added.
 type lockFilterIds struct {
 	endpoint, lan, splitEgress, splitCIDR, daemonEgress []uint64
+	// hush is 0 if BFE refused it.
+	hush uint64
 }
 
 // windowsSplitSpec is what a fresh arm re-adds inside its transaction; the app ids
@@ -506,6 +512,7 @@ func installWindowsLock(engine *wfpEngine, ips []string, allowLAN bool, split wi
 				}
 			}
 		}
+		ids.hush, _ = engine.addHush() // the lock holds without it
 		return nil
 	})
 	if err != nil {

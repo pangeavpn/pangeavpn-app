@@ -211,6 +211,70 @@ const (
 	cFWPM_FILTER_FLAG_IPSEC_NO_ACQUIRE_INITIATE           wtFwpmFilterFlags = 0x00000800
 )
 
+// FWPM_LAYER_INBOUND_TRANSPORT_V4_DISCARD (ac4a9833-f69d-4648-b261-6dc84835ef39) defined in fwpmu.h
+var cFWPM_LAYER_INBOUND_TRANSPORT_V4_DISCARD = windows.GUID{
+	Data1: 0xac4a9833,
+	Data2: 0xf69d,
+	Data3: 0x4648,
+	Data4: [8]byte{0xb2, 0x61, 0x6d, 0xc8, 0x48, 0x35, 0xef, 0x39},
+}
+
+// FWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD (2a6ff955-3b2b-49d2-9848-ad9d72dcaab7) defined in fwpmu.h
+var cFWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD = windows.GUID{
+	Data1: 0x2a6ff955,
+	Data2: 0x3b2b,
+	Data3: 0x49d2,
+	Data4: [8]byte{0x98, 0x48, 0xad, 0x9d, 0x72, 0xdc, 0xaa, 0xb7},
+}
+
+// FWPM_LAYER_OUTBOUND_TRANSPORT_V4 (09e61aea-d214-46e2-9b21-b26b0b2f28c8) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_TRANSPORT_V4 = windows.GUID{
+	Data1: 0x09e61aea,
+	Data2: 0xd214,
+	Data3: 0x46e2,
+	Data4: [8]byte{0x9b, 0x21, 0xb2, 0x6b, 0x0b, 0x2f, 0x28, 0xc8},
+}
+
+// FWPM_LAYER_OUTBOUND_TRANSPORT_V6 (e1735bde-013f-4655-b351-a49e15762df0) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_TRANSPORT_V6 = windows.GUID{
+	Data1: 0xe1735bde,
+	Data2: 0x013f,
+	Data3: 0x4655,
+	Data4: [8]byte{0xb3, 0x51, 0xa4, 0x9e, 0x15, 0x76, 0x2d, 0xf0},
+}
+
+// FWPM_LAYER_OUTBOUND_ICMP_ERROR_V4 (41390100-564c-4b32-bc1d-718048354d7c) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V4 = windows.GUID{
+	Data1: 0x41390100,
+	Data2: 0x564c,
+	Data3: 0x4b32,
+	Data4: [8]byte{0xbc, 0x1d, 0x71, 0x80, 0x48, 0x35, 0x4d, 0x7c},
+}
+
+// FWPM_LAYER_OUTBOUND_ICMP_ERROR_V6 (7fb03b60-7b8d-4dfa-badd-980176fc4e12) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V6 = windows.GUID{
+	Data1: 0x7fb03b60,
+	Data2: 0x7b8d,
+	Data3: 0x4dfa,
+	Data4: [8]byte{0xba, 0xdd, 0x98, 0x01, 0x76, 0xfc, 0x4e, 0x12},
+}
+
+// FWPM_CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP (eda08606-2494-4d78-89bc-67837c03b969) defined in fwpmu.h
+var cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP = windows.GUID{
+	Data1: 0xeda08606,
+	Data2: 0x2494,
+	Data3: 0x4d78,
+	Data4: [8]byte{0x89, 0xbc, 0x67, 0x83, 0x7c, 0x03, 0xb9, 0x69},
+}
+
+// FWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP (8693cc74-a075-4156-b476-9286eece814e) defined in fwpmu.h
+var cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP = windows.GUID{
+	Data1: 0x8693cc74,
+	Data2: 0xa075,
+	Data3: 0x4156,
+	Data4: [8]byte{0xb4, 0x76, 0x92, 0x86, 0xee, 0xce, 0x81, 0x4e},
+}
+
 // FWPM_LAYER_ALE_AUTH_CONNECT_V4 (c38d57d1-05a7-4c33-904f-7fbceee60e82) defined in fwpmu.h
 var cFWPM_LAYER_ALE_AUTH_CONNECT_V4 = windows.GUID{
 	Data1: 0xc38d57d1,
