@@ -74,7 +74,7 @@ func liveSession(t *testing.T, name string, endpoints ...string) (*wireGuardGoMa
 		held := linuxPolicyRefCount > 0
 		linuxPolicyMu.Unlock()
 		if held {
-			removeLinuxPolicyRouting(name, allowed)
+			removeLinuxPolicyRouting(name, allowed, routes)
 		}
 	})
 	m := &wireGuardGoManager{logs: state.NewLogStore(64), sessions: map[string]*tunnelSession{}}
@@ -168,9 +168,58 @@ func TestLivePolicyRulesComeBackOnTheHealthTick(t *testing.T) {
 	}
 
 	// Once nobody holds the rules, a late tick must not bring them back.
-	removeLinuxPolicyRouting(profile.TunnelName, []string{"0.0.0.0/0"})
+	removeLinuxPolicyRouting(profile.TunnelName, []string{"0.0.0.0/0"}, nil)
 	tick()
 	if got := livePolicyRules(t); got != 0 {
 		t.Errorf("a tick after the teardown left %d rules", got)
+	}
+}
+
+// Another VPN brought up by wg-quick keeps its default route in the table we use too. It must
+// outlive our disconnect and our crash, or its traffic goes out in the clear.
+func TestLiveAnotherVPNKeepsItsRouteInTheSharedTable(t *testing.T) {
+	for _, how := range []string{"disconnect", "crash"} {
+		t.Run(how, func(t *testing.T) {
+			requireThrowawayNetns(t)
+			card := liveDummy(t, "pgcard1", "192.0.2.2/24")
+			liveDefaultRoute(t, card, "192.0.2.1", 0)
+			work := liveDummy(t, "pgwork1", "10.77.0.2/32")
+			workRoute := &netlink.Route{LinkIndex: work.Attrs().Index, Table: policyRoutingTable, Dst: &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}}
+			if err := netlink.RouteAdd(workRoute); err != nil {
+				t.Fatal(err)
+			}
+
+			const name = "pgwgshared1"
+			m, _, tunnel := liveSession(t, name, "203.0.113.5")
+			session, _ := m.session(sanitizeTunnelName(name))
+			if got := liveRouteTo(t, "198.51.100.7"); got != tunnel.Attrs().Index {
+				t.Fatalf("baseline: apps go to card %d, not our tunnel", got)
+			}
+
+			if how == "crash" {
+				ownership := takeLinuxExtra(sanitizeTunnelName(name)).endpointRouteOwnership
+				persisted := newLinuxPersistedSession(name, session.linuxAllowedIPs, session.endpointRoutes, ownership, nil, linuxResolvSymlinkBackup{})
+				if err := persistLinuxSessionState(sanitizeTunnelName(name), persisted); err != nil {
+					t.Fatal(err)
+				}
+				if err := deleteLinuxInterface(name); err != nil { // the kernel does this for a dead process
+					t.Fatal(err)
+				}
+				RestoreOrphanedState()
+			} else {
+				removeLinuxPolicyRouting(name, session.linuxAllowedIPs, session.endpointRoutes)
+			}
+
+			left := liveTableRoutes(t, netlink.FAMILY_V4)
+			if len(left) != 1 || left[0].LinkIndex != work.Attrs().Index {
+				t.Errorf("table 51820 holds %v, want the other VPN's route alone", left)
+			}
+			if v6 := liveTableRoutes(t, netlink.FAMILY_V6); len(v6) != 0 {
+				t.Errorf("our IPv6 blackhole stayed: %v", v6)
+			}
+			if got := livePolicyRules(t); got != 0 {
+				t.Errorf("%d of our rules stayed", got)
+			}
+		})
 	}
 }
