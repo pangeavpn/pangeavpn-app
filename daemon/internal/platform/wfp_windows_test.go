@@ -176,6 +176,45 @@ func TestDHCPReplyConditionsMatchClientPortsOnly(t *testing.T) {
 	}
 }
 
+// Without its address a DHCP permit opens port 67 of every host there is to any program that binds
+// port 68. The live tests cannot show that: Windows' own DHCP client may hold the port.
+func TestDHCPRequestPermitsNameTheirServers(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	h.arm([]string{"203.0.113.5"}, true)
+	want := map[string]string{"PangeaVPN Allow DHCP Broadcast": "255.255.255.255/32"}
+	for _, cidr := range LANAllowPrefixes {
+		if cidr != "224.0.0.0/4" {
+			want["PangeaVPN Allow DHCP "+cidr] = cidr
+		}
+	}
+	seen := map[string]bool{}
+	for _, f := range h.bfe.withPrefix("PangeaVPN Allow DHCP ") {
+		if f.name == "PangeaVPN Allow DHCP Reply" { // comes from any server or relay
+			continue
+		}
+		addr, err := parseV4CIDRAddrMask(want[f.name])
+		if err != nil {
+			t.Fatalf("%q is a permit this test does not know: %v", f.name, err)
+		}
+		seen[f.name] = true
+		var ports, remotes int
+		for _, c := range f.conditions {
+			switch {
+			case c.field == cFWPM_CONDITION_IP_REMOTE_PORT && c.value == 67, c.field == cFWPM_CONDITION_IP_LOCAL_PORT && c.value == 68:
+				ports++
+			case c.field == cFWPM_CONDITION_IP_REMOTE_ADDRESS && c.match == cFWP_MATCH_EQUAL && c.addr == addr:
+				remotes++
+			}
+		}
+		if ports != 2 || remotes != 1 || f.layer != cFWPM_LAYER_ALE_AUTH_CONNECT_V4 {
+			t.Errorf("%q does not hold DHCP to %s: %+v", f.name, want[f.name], f)
+		}
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("saw the permits %v, want %v", seen, want)
+	}
+}
+
 func TestSweepKeepsPersistentLockFilters(t *testing.T) {
 	persistent := wtFwpmFilter0{flags: cFWPM_FILTER_FLAG_PERSISTENT}
 	ephemeral := wtFwpmFilter0{}
