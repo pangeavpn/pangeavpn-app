@@ -18,8 +18,8 @@ func TestPFLockHooksTailscaleFirstAndSteeringLast(t *testing.T) {
 	}
 	last := -1
 	for _, rule := range []string{
-		"pass in quick on lo0 all no state\n", `anchor "tailscale"` + "\n", "to 203.0.113.5\n", "pass out quick on utun9 all\n",
-		"port { 53 853 }\n", `anchor "split"` + "\n", `anchor "steer"` + "\n", "block out all\n",
+		"pass in quick on lo0 all no state\n", `anchor "tailscale"` + "\n", "to 203.0.113.5\n", "pass out quick on utun9 all keep state (if-bound)\n",
+		"port { 53 853 }\n", `anchor "split"` + "\n", `anchor "steer"` + "\n", "block out quick all\n",
 	} {
 		at := strings.Index(rules, rule)
 		if at <= last {

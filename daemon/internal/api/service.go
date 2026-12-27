@@ -992,7 +992,7 @@ func (s *Service) tearDownFailedBringUp(wireGuardProfile state.WireGuardProfile)
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 
-	if err := s.wg.Stop(cleanupCtx, wireGuardProfile); err != nil {
+	if err := s.stopTunnel(cleanupCtx, wireGuardProfile); err != nil {
 		s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("cleanup after failed bring-up: wireguard stop warning: %v", err))
 	}
 	if active := s.activeTransport(); active != nil {
@@ -1722,7 +1722,7 @@ func (s *Service) verifyCandidate(ctx context.Context, profile *state.Profile, w
 			// path, wg.Stop consuming a deadline shared with mgr.Stop left the transport never killed.
 			if !keepDeviceOnFailure(ctx) {
 				wgCleanupCtx, wgCleanupCancel := context.WithTimeout(context.Background(), 2*time.Second)
-				if stopErr := s.wg.Stop(wgCleanupCtx, *wireGuardProfile); stopErr != nil {
+				if stopErr := s.stopTunnel(wgCleanupCtx, *wireGuardProfile); stopErr != nil {
 					s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("%s cleanup after failed bring-up: wireguard stop warning: %v", kind, stopErr))
 				}
 				wgCleanupCancel()
@@ -2012,7 +2012,7 @@ func (s *Service) Switch(ctx context.Context, newProfileID string, opts ConnectO
 	}
 	if !keepDevice {
 		s.machine.Set(state.StateConnecting, fmt.Sprintf("switching to %s: stopping wireguard", newProfile.ID))
-		if err := s.wg.Stop(ctx, withTransportBypassHosts(oldProfile)); err != nil {
+		if err := s.stopTunnel(ctx, withTransportBypassHosts(oldProfile)); err != nil {
 			s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("switch: wg stop warning: %v", err))
 		}
 	}
@@ -2441,6 +2441,7 @@ func (s *Service) disconnect(ctx context.Context, mode teardownMode) error {
 		addProfile(running)
 	}
 
+	s.dropTunnelPermit(teardownCtx)
 	for _, runningProfile := range profilesToStop {
 		if err := s.wg.Stop(teardownCtx, withTransportBypassHosts(runningProfile)); err != nil {
 			// The verify pass below decides whether the tunnel actually survived.
@@ -2493,13 +2494,12 @@ func (s *Service) disconnect(ctx context.Context, mode teardownMode) error {
 		case teardownShutdown:
 			s.logs.Add(state.LogInfo, state.SourceDaemon, "kill switch left armed across daemon exit; the next start reconciles it")
 		case teardownLockdown:
-			// Lockdown keeps the lock, not the session's permits: the dead tunnel's
-			// interface and the departing server come out, only the hub stays.
+			// Lockdown keeps the lock, not the session's permits: the departing server
+			// comes out as the dead tunnel's interface did, only the hub stays.
 			if err := s.clearSplitPermits(teardownCtx); err != nil {
 				cleanupFailures = append(cleanupFailures, fmt.Sprintf("dropping the split-tunnel range permits failed: %v", err))
 				s.logs.Add(state.LogError, state.SourceDaemon, cleanupFailures[len(cleanupFailures)-1])
 			}
-			s.dropTunnelPermit(teardownCtx)
 			s.syncDaemonEgress(teardownCtx, nil)
 			hubPermits := s.withoutStoredSharedEdges(ipLiterals(s.storedControlPlaneHosts()))
 			if err := s.killSwitch.Enable(teardownCtx, hubPermits, false, true); err != nil {
@@ -3020,7 +3020,7 @@ func (s *Service) reassertKillSwitch(ctx context.Context) {
 		return
 	}
 	if restored {
-		s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch: its rules had been removed; restored them")
+		s.logs.Add(state.LogWarn, state.SourceDaemon, "kill switch: its rules had been removed or overruled; restored them")
 	}
 }
 
@@ -3622,7 +3622,7 @@ func (s *Service) rebuildSilentSession(ctx context.Context, profile state.Profil
 		}
 	}
 	if !keepDevice {
-		if err := s.wg.Stop(ctx, withTransportBypassHosts(live)); err != nil {
+		if err := s.stopTunnel(ctx, withTransportBypassHosts(live)); err != nil {
 			s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("rebuild: wireguard stop warning: %v", err))
 		}
 	}
@@ -3673,7 +3673,7 @@ func hasProfileID(profiles []state.Profile, id string) bool {
 func (s *Service) releaseKeptDevice(live state.Profile) {
 	stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := s.wg.Stop(stopCtx, withTransportBypassHosts(live)); err != nil {
+	if err := s.stopTunnel(stopCtx, withTransportBypassHosts(live)); err != nil {
 		s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("releasing the device kept for recovery: %v", err))
 		return
 	}
@@ -4025,29 +4025,16 @@ func (s *Service) reconcilePersistedKillSwitch(ctx context.Context) platform.Kil
 		}
 	}
 	s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("re-applying kill switch left by the previous process (lockdown=%v)", persisted.Locked))
-	var enableErr error
-	for attempt := 1; attempt <= startupLockReapplyAttempts; attempt++ {
-		if enableErr = s.killSwitch.Enable(ctx, endpoints, persisted.AllowLAN, persisted.Locked); enableErr == nil {
-			return persisted
+	if err := enableWithRetries(ctx, s.killSwitch, endpoints, persisted.AllowLAN, persisted.Locked); err != nil {
+		// Active asks the system, so this says what is true rather than what should be.
+		holds := "nothing holds the lock now"
+		if s.killSwitch.Active() {
+			holds = "the rules it left still hold"
 		}
-		if attempt == startupLockReapplyAttempts {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			attempt = startupLockReapplyAttempts
-		case <-time.After(startupLockReapplyDelay):
-		}
+		s.logs.Add(state.LogError, state.SourceDaemon, fmt.Sprintf("kill switch re-apply failed after %d attempts; %s: %v", startupLockAttempts, holds, err))
 	}
-	s.logs.Add(state.LogError, state.SourceDaemon, fmt.Sprintf("kill switch re-apply failed after %d attempts; persistent rules, where the platform has them, still hold: %v", startupLockReapplyAttempts, enableErr))
 	return persisted
 }
-
-// The Base Filtering Engine and nftables can both be late at boot.
-const (
-	startupLockReapplyAttempts = 3
-	startupLockReapplyDelay    = 2 * time.Second
-)
 
 // recoverRecordedSession hands the session the previous process was running to
 // the retry loop, or holds the lock in ERROR when nothing can be redialled.
@@ -4885,8 +4872,15 @@ type tunnelPermitDropper interface {
 	DropTunnelPermit(ctx context.Context) error
 }
 
-// dropTunnelPermit is called when a session ends under Lockdown: macOS reuses
-// utun numbers and Windows can reuse a LUID index, so the permit must not linger.
+// stopTunnel stops the device, its permit first: with the lock still up, that would otherwise let
+// out whatever interface gets the dead one's name or index next.
+func (s *Service) stopTunnel(ctx context.Context, profile state.WireGuardProfile) error {
+	s.dropTunnelPermit(ctx)
+	return s.wg.Stop(ctx, profile)
+}
+
+// dropTunnelPermit must come before the device goes: macOS reuses utun numbers and
+// Windows can reuse a LUID index, so the permit must not outlive it.
 func (s *Service) dropTunnelPermit(ctx context.Context) {
 	dropper, ok := s.killSwitch.(tunnelPermitDropper)
 	if !ok {

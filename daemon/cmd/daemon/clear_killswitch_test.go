@@ -43,12 +43,12 @@ func TestLogKillSwitchWarningsReachesProcessLog(t *testing.T) {
 func TestClearKillSwitchCommand_ForgetsSplitSettingsWhateverElseFails(t *testing.T) {
 	previousOut := log.Writer()
 	previousWarn, previousInfo := platform.KillSwitchWarnf, platform.KillSwitchInfof
-	previousClear, previousSession, previousSplit := clearKillSwitch, forgetSession, forgetSplitTunnel
+	previousClear, previousSession, previousSplit, previousNetwork := clearKillSwitch, forgetSession, forgetSplitTunnel, restoreNetwork
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() {
 		log.SetOutput(previousOut)
 		platform.KillSwitchWarnf, platform.KillSwitchInfof = previousWarn, previousInfo
-		clearKillSwitch, forgetSession, forgetSplitTunnel = previousClear, previousSession, previousSplit
+		clearKillSwitch, forgetSession, forgetSplitTunnel, restoreNetwork = previousClear, previousSession, previousSplit, previousNetwork
 	})
 
 	for name, tc := range map[string]struct {
@@ -61,7 +61,8 @@ func TestClearKillSwitchCommand_ForgetsSplitSettingsWhateverElseFails(t *testing
 		"all succeed":        {wantCode: 0, wantSessionForgotten: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sessionForgotten, splitAttempts := false, 0
+			sessionForgotten, networkRestored, splitAttempts := false, false, 0
+			restoreNetwork = func() { networkRestored = true }
 			clearKillSwitch = func(context.Context) error { return tc.clearErr }
 			forgetSession = func() error {
 				sessionForgotten = true
@@ -79,6 +80,10 @@ func TestClearKillSwitchCommand_ForgetsSplitSettingsWhateverElseFails(t *testing
 			}
 			if sessionForgotten != tc.wantSessionForgotten {
 				t.Errorf("session record forgotten = %v, want %v", sessionForgotten, tc.wantSessionForgotten)
+			}
+			// While the lock holds, nothing about the network is touched.
+			if networkRestored != (tc.clearErr == nil) {
+				t.Errorf("network restored = %v with clear error %v", networkRestored, tc.clearErr)
 			}
 		})
 	}

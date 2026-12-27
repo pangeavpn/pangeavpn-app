@@ -39,6 +39,23 @@ func TestApplyNFTScript_ReplacesInOneTransaction(t *testing.T) {
 	}
 }
 
+// The kernel gives a chain its policy only after its rules have replaced the old ones, so the rules
+// themselves have to end in a drop.
+func TestNFTChainsEndInADropOfTheirOwn(t *testing.T) {
+	for _, r := range []ksRules{lockRules(nil, "", false), lockRules([]string{"203.0.113.10"}, "wg-test", true),
+		splitRules([]string{"203.0.113.10"}, "wg-test", true, splitPermits{CIDRs: []string{"198.51.100.0/24"}, Egress: true})} {
+		chains := strings.Split(buildNFTRuleset(r), "\n  }\n")
+		if len(chains) != 3 {
+			t.Fatalf("%d chains, want output and forward", len(chains)-1)
+		}
+		for _, chain := range chains[:2] {
+			if !strings.HasSuffix(chain, "\n    drop") {
+				t.Errorf("a chain ends without a drop:\n%s", chain)
+			}
+		}
+	}
+}
+
 // Turning Allow LAN off must actually drop the LAN accepts from the ruleset.
 func TestBuildNFTRuleset_AllowLANIsNotSticky(t *testing.T) {
 	with := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", true))
@@ -124,6 +141,30 @@ func TestBuildNFTRuleset_ForwardChainKeepsBridgedTrafficWorking(t *testing.T) {
 	forward := nftChainBody(t, ruleset, "forward")
 	if !strings.Contains(forward, `meta oifkind "bridge" accept`) {
 		t.Fatalf("forward chain would drop same-bridge container traffic:\n%s", forward)
+	}
+}
+
+// A bridge with a network card in it leads off the host, so there only bridged frames pass, and not
+// what the host routes. Those are addressed to it.
+func TestBuildNFTRuleset_ForwardChainLetsNothingRoutedOutByABridge(t *testing.T) {
+	r := lockRules([]string{"203.0.113.10"}, "wg-test", false)
+	r.OuterBridges = []outerBridge{{Name: "br0", MAC: "52:54:00:12:34:56"}, {Name: "br1"}}
+	forward := nftChainBody(t, buildNFTRuleset(r), "forward")
+	for _, want := range []string{
+		`meta oifkind "bridge" oifname != { "br0", "br1" } accept`,
+		`iifname "br0" oifname "br0" ether daddr != 52:54:00:12:34:56 accept`,
+	} {
+		if !strings.Contains(forward, want) {
+			t.Errorf("no %q in:\n%s", want, forward)
+		}
+	}
+	if strings.Contains(forward, `meta oifkind "bridge" accept`) || strings.Contains(forward, `iifname "br1"`) {
+		t.Errorf("a bridge without a known address, or every bridge, is let through:\n%s", forward)
+	}
+
+	r.OuterBridges = []outerBridge{{Name: `br"0`, MAC: "52:54:00:12:34:56"}}
+	if forward = nftChainBody(t, buildNFTRuleset(r), "forward"); strings.Contains(forward, "bridge") || strings.Contains(forward, "ether") {
+		t.Errorf("a bridge that can't be named, yet bridges are let through:\n%s", forward)
 	}
 }
 
@@ -328,5 +369,12 @@ func TestBuildNFTRuleset_UsesNumericPriorities(t *testing.T) {
 		if after == "" || !strings.ContainsAny(after[:1], "-0123456789") {
 			t.Errorf("non-numeric priority: %s", strings.TrimSpace(line))
 		}
+	}
+}
+
+func TestNFTScriptKeepsTheChainsItFinds(t *testing.T) {
+	script := nftScript(ksRules{EndpointIPs: []string{"203.0.113.5"}})
+	if strings.Contains(script, "delete ") || !strings.HasPrefix(script, "add table inet pangeavpn_killswitch\nflush table inet pangeavpn_killswitch\ntable inet ") {
+		t.Fatalf("replacing the table lets packets out:\n%s", script)
 	}
 }

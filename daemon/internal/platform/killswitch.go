@@ -48,7 +48,8 @@ type DaemonEgressPermitter interface {
 }
 
 // Reasserter puts back an armed lock's rules when something else has removed
-// them; restored reports that it had to. It never arms a lock that is off.
+// them; restored reports that it had to. A lock saved as on counts as armed even
+// while this process has not managed to take it over; one that is off stays off.
 type Reasserter interface {
 	Reassert(ctx context.Context) (restored bool, err error)
 }
@@ -57,6 +58,11 @@ type Reasserter interface {
 // changes, so it has to look again now and then. Without an armed lock it does nothing.
 type TailscaleFollower interface {
 	FollowTailscale()
+}
+
+// Preparer does ahead of the first lock what the lock needs of the system. It blocks nothing.
+type Preparer interface {
+	Prepare(ctx context.Context) error
 }
 
 // TunnelRef scopes a permit to an adapter: Name is what pf/nftables match on;
@@ -113,7 +119,15 @@ type KillSwitchState struct {
 	// Version below KillSwitchStateVersion means EndpointIPs may hold shared CDN addresses
 	// resolved before they became daemon-only, so they must not be re-armed for every app.
 	Version int `json:"version,omitempty"`
+	// Backend is what holds the lock on Linux, so a later process can tell a host without nft
+	// from one whose nft went away under a live table.
+	Backend string `json:"backend,omitempty"`
 }
+
+const (
+	killSwitchBackendNFT      = "nftables"
+	killSwitchBackendIPTables = "iptables"
+)
 
 // KillSwitchStateVersion is stamped on every save.
 const KillSwitchStateVersion = 2

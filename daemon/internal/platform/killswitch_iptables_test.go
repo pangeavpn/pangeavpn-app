@@ -941,3 +941,58 @@ func TestIPTablesApplyPlan_SplitPermitsCanBeWithdrawn(t *testing.T) {
 		}
 	}
 }
+
+// Whole means both families and both hooks, with ours the first word in each: what another
+// program's rule accepts ahead of it is never asked about here.
+func TestIPTablesLockIntact(t *testing.T) {
+	whole := func() map[string]string {
+		return map[string]string{
+			"iptables OUTPUT":   "-P OUTPUT ACCEPT\n-A OUTPUT -j PANGEAVPN_KS\n-A OUTPUT -j ts-output\n",
+			"iptables FORWARD":  "-P FORWARD DROP\n-A FORWARD -j PANGEAVPN_KS_FWD_B\n-A FORWARD -j DOCKER-USER\n",
+			"ip6tables OUTPUT":  "-P OUTPUT ACCEPT\n-A OUTPUT -j PANGEAVPN_KS6\n",
+			"ip6tables FORWARD": "-P FORWARD ACCEPT\n-A FORWARD -j PANGEAVPN_KS6_FWD\n",
+
+			"iptables PANGEAVPN_KS":       "-N PANGEAVPN_KS\n-A PANGEAVPN_KS -o lo -j ACCEPT\n-A PANGEAVPN_KS -j DROP\n",
+			"iptables PANGEAVPN_KS_FWD_B": "-N PANGEAVPN_KS_FWD_B\n-A PANGEAVPN_KS_FWD_B -j DROP\n",
+			"ip6tables PANGEAVPN_KS6":     "-N PANGEAVPN_KS6\n-A PANGEAVPN_KS6 -o lo -j ACCEPT\n-A PANGEAVPN_KS6 -j DROP\n",
+			"ip6tables PANGEAVPN_KS6_FWD": "-N PANGEAVPN_KS6_FWD\n-A PANGEAVPN_KS6_FWD -j DROP\n",
+		}
+	}
+	prev := readIPTables
+	t.Cleanup(func() { readIPTables = prev })
+	intact := func(tables map[string]string) bool {
+		readIPTables = func(_ context.Context, binary string, args ...string) (string, error) {
+			rules, ok := tables[binary+" "+args[len(args)-1]]
+			if !ok {
+				return "", errors.New("no chain by that name")
+			}
+			return rules, nil
+		}
+		return iptablesLockIntact(context.Background())
+	}
+	if !intact(whole()) {
+		t.Fatal("a whole lock is not recognised")
+	}
+	for name, change := range map[string]func(map[string]string){
+		"no IPv6 half":       func(m map[string]string) { m["ip6tables OUTPUT"] = "-P OUTPUT ACCEPT\n" },
+		"no IPv6 for guests": func(m map[string]string) { m["ip6tables FORWARD"] = "-P FORWARD ACCEPT\n" },
+		"Docker ahead for guests": func(m map[string]string) {
+			m["iptables FORWARD"] = "-A FORWARD -i docker0 ! -o docker0 -j ACCEPT\n-A FORWARD -j PANGEAVPN_KS_FWD\n"
+		},
+		"another chain ahead": func(m map[string]string) {
+			m["iptables FORWARD"] = "-A FORWARD -j ts-forward\n-A FORWARD -j PANGEAVPN_KS_FWD_B\n"
+		},
+		"ours, for some packets only": func(m map[string]string) { m["iptables OUTPUT"] = "-A OUTPUT -p tcp -j PANGEAVPN_KS\n" },
+		"a chain that no longer ends there": func(m map[string]string) {
+			m["iptables PANGEAVPN_KS"] = "-N PANGEAVPN_KS\n-A PANGEAVPN_KS -o lo -j ACCEPT\n"
+		},
+		"an emptied chain":     func(m map[string]string) { m["ip6tables PANGEAVPN_KS6"] = "-N PANGEAVPN_KS6\n" },
+		"a chain that is gone": func(m map[string]string) { delete(m, "iptables PANGEAVPN_KS_FWD_B") },
+	} {
+		tables := whole()
+		change(tables)
+		if intact(tables) {
+			t.Errorf("called whole: %s", name)
+		}
+	}
+}

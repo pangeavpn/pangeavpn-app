@@ -24,6 +24,10 @@ type linuxSplitHarness struct {
 	failNFT   int
 	failIPT   int
 	removeErr error
+	// What the kernel is said to hold, and which backends were swept.
+	nftHeld, iptHeld bool
+	bridges          []outerBridge
+	removed          []string
 }
 
 func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
@@ -32,8 +36,10 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	h := &linuxSplitHarness{t: t, ks: &linuxKillSwitch{}, nft: nft}
 
 	prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove := nftAvailable, nftApply, nftRemove, iptApply, iptRemove
+	prevNFTLive, prevIPTLive, prevIntact, prevBridges := nftLive, iptLive, iptIntact, outerBridges
 	t.Cleanup(func() {
 		nftAvailable, nftApply, nftRemove, iptApply, iptRemove = prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove
+		nftLive, iptLive, iptIntact, outerBridges = prevNFTLive, prevIPTLive, prevIntact, prevBridges
 	})
 	record := func(backend string, r ksRules, fail *int) error {
 		r.EndpointIPs = slices.Clone(r.EndpointIPs)
@@ -48,8 +54,12 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	nftAvailable = func(context.Context) bool { return h.nft }
 	nftApply = func(_ context.Context, r ksRules) error { return record("nft", r, &h.failNFT) }
 	iptApply = func(_ context.Context, r ksRules) error { return record("iptables", r, &h.failIPT) }
-	nftRemove = func(context.Context) error { return h.removeErr }
-	iptRemove = func(context.Context) error { return nil }
+	nftRemove = func(context.Context) error { h.removed = append(h.removed, "nft"); return h.removeErr }
+	iptRemove = func(context.Context) error { h.removed = append(h.removed, "iptables"); return nil }
+	nftLive = func(context.Context) bool { return h.nftHeld }
+	iptLive = func(context.Context) bool { return h.iptHeld }
+	iptIntact = iptLive
+	outerBridges = func() []outerBridge { return h.bridges }
 	return h
 }
 
@@ -236,10 +246,8 @@ func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
 			h := newLinuxSplitHarness(t, backend == "nft")
 			ctx := t.Context()
 			live := true
-			prevNFT, prevIPT := nftLive, iptLive
-			t.Cleanup(func() { nftLive, iptLive = prevNFT, prevIPT })
 			nftLive = func(context.Context) bool { return live }
-			iptLive = nftLive
+			iptIntact = nftLive
 
 			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
 				t.Fatal(err)
@@ -276,5 +284,130 @@ func TestLinuxReassertRestoresRemovedRules(t *testing.T) {
 				t.Fatalf("after Clear: restored=%v err=%v", restored, err)
 			}
 		})
+	}
+}
+
+// A load the kernel refuses must cost a restarted daemon nothing: what it found there still holds.
+func TestLinuxEnableLeavesALockItFoundStanding(t *testing.T) {
+	for _, held := range []string{"nft", "iptables", ""} {
+		t.Run("held by "+held, func(t *testing.T) {
+			h := newLinuxSplitHarness(t, true)
+			h.nftHeld, h.iptHeld = held == "nft", held == "iptables"
+			h.failNFT, h.failIPT = 1, 1
+			if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err == nil {
+				t.Fatal("Enable succeeded with every backend failing")
+			}
+			if held != "" && len(h.removed) > 0 {
+				t.Fatalf("swept %v, which was the only lock there was", h.removed)
+			}
+			if held == "" && !slices.Equal(h.removed, []string{"nft", "iptables"}) {
+				t.Fatalf("swept %v of a first lock that failed half way, want both", h.removed)
+			}
+		})
+	}
+}
+
+// The saved lock is taken over as soon as the kernel lets it, not only at the start.
+func TestLinuxReassertTakesOverASavedLock(t *testing.T) {
+	h := newLinuxSplitHarness(t, true)
+	ctx := t.Context()
+	if restored, err := h.ks.Reassert(ctx); restored || err != nil || len(h.renders) != 0 {
+		t.Fatalf("nothing saved: restored=%v err=%v", restored, err)
+	}
+	if err := saveKillSwitchState(KillSwitchState{Active: true, Locked: true, AllowLAN: true, Version: KillSwitchStateVersion, EndpointIPs: []string{"203.0.113.5"}}); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := h.ks.Reassert(ctx); err != nil || !restored {
+		t.Fatalf("restored=%v err=%v", restored, err)
+	}
+	if got := h.last().rules; !slices.Equal(got.EndpointIPs, []string{"203.0.113.5"}) || !got.AllowLAN {
+		t.Fatalf("rendered %+v", got)
+	}
+	if st, err := loadKillSwitchState(); err != nil || !st.Locked || st.Backend != killSwitchBackendNFT {
+		t.Fatalf("saved %+v, %v", st, err)
+	}
+	if err := h.ks.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	renders := len(h.renders)
+	if restored, err := h.ks.Reassert(ctx); restored || err != nil || len(h.renders) != renders {
+		t.Fatalf("a cleared lock came back: restored=%v err=%v", restored, err)
+	}
+}
+
+// A lock that moves to the other backend takes its old rules with it: both have to pass a packet.
+func TestLinuxEnableSweepsTheBackendItLeft(t *testing.T) {
+	for _, nft := range []bool{true, false} {
+		h := newLinuxSplitHarness(t, nft)
+		h.nftHeld, h.iptHeld = !nft, nft
+		if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]string{true: "iptables", false: "nft"}[nft]; !slices.Equal(h.removed, []string{want}) {
+			t.Errorf("nft=%v swept %v, want %s", nft, h.removed, want)
+		}
+	}
+}
+
+// Without a working nft its table can't be deleted, and unless nft made the lock there is none.
+func TestLinuxClearWithoutNFT(t *testing.T) {
+	h := newLinuxSplitHarness(t, false)
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.removeErr = errNFTUnusable
+	if err := h.ks.Clear(ctx); err != nil {
+		t.Fatalf("a lock made by iptables: %v", err)
+	}
+
+	h.nft, h.removeErr = true, nil
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.removeErr = errNFTUnusable
+	if err := (&linuxKillSwitch{}).Clear(ctx); err == nil {
+		t.Fatal("a lock made by nft was called gone, with nothing there to remove it")
+	}
+}
+
+// Taking away the excluded ranges is the service's answer to a failed Clear; it must not lock the
+// machine again.
+func TestLinuxSplitPermitsDoNotUndoAClear(t *testing.T) {
+	h := newLinuxSplitHarness(t, true)
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.removeErr = errors.New("nft: busy")
+	if err := h.ks.Clear(ctx); err == nil {
+		t.Fatal("Clear succeeded with the removal failing")
+	}
+	renders := len(h.renders)
+	if err := h.ks.SetSplitCIDRs(ctx, nil); err != nil || len(h.renders) != renders {
+		t.Fatalf("rendered %d times while clearing, %v", len(h.renders)-renders, err)
+	}
+}
+
+// A card added to a bridge turns what stayed on the host into a way out.
+func TestLinuxReassertFollowsTheBridges(t *testing.T) {
+	h := newLinuxSplitHarness(t, true)
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	h.nftHeld = true
+	h.bridges = []outerBridge{{Name: "br0", MAC: "52:54:00:12:34:56"}}
+	for i := range 2 {
+		renders := len(h.renders)
+		if restored, err := h.ks.Reassert(ctx); restored || err != nil {
+			t.Fatalf("restored=%v err=%v; the rules were never gone", restored, err)
+		}
+		if got := len(h.renders) - renders; got != 1-i {
+			t.Fatalf("tick %d rendered %d times", i, got)
+		}
+	}
+	if got := h.last().rules.OuterBridges; !slices.Equal(got, h.bridges) {
+		t.Fatalf("rendered bridges %v", got)
 	}
 }

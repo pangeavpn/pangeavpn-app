@@ -101,6 +101,8 @@ func clearKillSwitchCommand() int {
 		log.Printf("clear kill switch: %v", err)
 		return 1
 	}
+	// Nor did a killed daemon undo its routing rules, which would leave the host without IPv6.
+	restoreNetwork()
 	if err := forgetSession(); err != nil {
 		log.Printf("forget session: %v", err)
 		return 1
@@ -117,6 +119,7 @@ var (
 	clearKillSwitch   = func(ctx context.Context) error { return platform.NewKillSwitch().Clear(ctx) }
 	forgetSession     = api.ForgetSession
 	forgetSplitTunnel = api.ForgetSplitTunnel
+	restoreNetwork    = wg.RestoreOrphanedState
 )
 
 // logKillSwitchWarnings sends degraded-clear warnings, such as a Windows setting
@@ -238,6 +241,7 @@ func startDaemonRuntime() (*daemonRuntime, error) {
 	platform.KillSwitchInfof = func(format string, args ...any) {
 		logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf(format, args...))
 	}
+	prepareLock(killSwitch, logs)
 	service := api.NewService(machine, logs, configStore, cloakManager, naiveManager, realityManager, hysteria2Manager, shadowsocksManager, anytlsManager, snowflakeManager, wgManager, killSwitch)
 
 	service.SetShadowsocksProxy(shadowsocks.NewProxyManager(logs))
@@ -390,6 +394,20 @@ func (r *daemonRuntime) Stop(ctx context.Context) error {
 		}
 	}
 	return errors.Join(stopErrors...)
+}
+
+// prepareLock runs at every start, long before anyone connects: what it does only helps against
+// connections that are opened after it.
+func prepareLock(killSwitch platform.KillSwitch, logs *state.LogStore) {
+	preparer, ok := killSwitch.(platform.Preparer)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := preparer.Prepare(ctx); err != nil {
+		logs.Add(state.LogWarn, state.SourceDaemon, err.Error())
+	}
 }
 
 // armBootLockCommand is what the Linux boot unit runs before the network comes

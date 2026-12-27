@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -40,15 +41,18 @@ var (
 	_ SplitTunnelPermitter  = (*darwinKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*darwinKillSwitch)(nil)
 	_ TailscaleFollower     = (*darwinKillSwitch)(nil)
+	_ Preparer              = (*darwinKillSwitch)(nil)
 )
 
 // Seams so lifecycle tests never reach pfctl or the directory service.
 var (
 	pfApply        = applyPFAnchor
+	pfHook         = hookPFAnchor
 	pfEnable       = enablePF
 	pfIsEnabled    = pfEnabled
 	pfVerifyLive   = verifyPFAnchorLive
 	pfFlushStates  = flushPFStates
+	pfKillLAN      = killPFLANStates
 	pfKillStates   = killPFStates
 	pfDisable      = disablePF
 	pfRemoveAnchor = removePFAnchor
@@ -121,22 +125,48 @@ func (ks *darwinKillSwitch) Enable(ctx context.Context, endpointHosts []string, 
 	return err
 }
 
+// Prepare has pf's main ruleset call our anchor while that is still empty. With no rules in pf but
+// Apple's, macOS lets apps send through a path that pf never sees, and what they opened there
+// goes on under the lock; from the first other anchor on it opens no more of those.
+func (ks *darwinKillSwitch) Prepare(ctx context.Context) error {
+	ks.opMu.Lock()
+	defer ks.opMu.Unlock()
+	if active, _ := ks.snapshotState(); active {
+		return nil
+	}
+	if err := pfHook(ctx); err != nil {
+		return fmt.Errorf("kill switch prepare: %w", err)
+	}
+	return nil
+}
+
 // Reassert loads the lock again if pf has been switched off or its anchor
 // flushed. Held under opMu, so it cannot re-arm after a Clear.
 func (ks *darwinKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	ks.opMu.Lock()
 	defer ks.opMu.Unlock()
 
+	if ks.clearing {
+		return false, nil
+	}
 	active, allowLAN := ks.snapshotState()
-	if !active || ks.clearing {
-		return false, nil
-	}
-	probeCtx, cancel := context.WithTimeout(ctx, pfProbeTimeout)
-	defer cancel()
-	if pfIsEnabled(probeCtx) && pfVerifyLive(probeCtx) == nil {
-		return false, nil
-	}
 	st, err := loadKillSwitchState()
+	if !active {
+		// Saved as on, but this process has not managed to take it over yet.
+		if err != nil || !st.Active {
+			return false, nil
+		}
+		allowLAN = st.AllowLAN
+		if st.Version < KillSwitchStateVersion {
+			st.EndpointIPs = nil
+		}
+	} else {
+		probeCtx, cancel := context.WithTimeout(ctx, pfProbeTimeout)
+		defer cancel()
+		if pfIsEnabled(probeCtx) && pfVerifyLive(probeCtx) == nil {
+			return false, nil
+		}
+	}
 	if err != nil {
 		return false, fmt.Errorf("kill switch reassert: load state: %w", err)
 	}
@@ -146,7 +176,7 @@ func (ks *darwinKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// enable is Enable with opMu held.
+// enable is Enable with opMu held. A lock it finds in force stays in force when it fails.
 func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	wasActive, _ := ks.snapshotState()
 
@@ -158,6 +188,8 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 
 	var tunnelInterface string
 	var prev KillSwitchState
+	// Counts one from before this process too: its rules outlive a daemon that crashed.
+	live := pfIsEnabled(ctx) && pfVerifyLive(ctx) == nil
 	if wasActive {
 		prev, err = loadKillSwitchState()
 		if err != nil {
@@ -166,10 +198,8 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 		tunnelInterface = prev.TunnelInterface
 		// Only skip re-arming if the live anchor still enforces the lock and
 		// carries the split permits; an externally flushed anchor is re-applied.
-		if stringSlicesEqual(prev.EndpointIPs, ips) && prev.AllowLAN == allowLAN && ks.pfSplit.equal(ks.split) {
-			if pfIsEnabled(ctx) && pfVerifyLive(ctx) == nil {
-				return persistLockedUpgrade(prev, locked)
-			}
+		if live && stringSlicesEqual(prev.EndpointIPs, ips) && prev.AllowLAN == allowLAN && ks.pfSplit.equal(ks.split) {
+			return persistLockedUpgrade(prev, locked)
 		}
 	}
 
@@ -192,7 +222,9 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 			defer cancel()
 			if !wasActive {
 				_ = pfDisable(cleanupCtx, token)
-				_ = pfRemoveAnchor(cleanupCtx)
+				if !live {
+					_ = pfRemoveAnchor(cleanupCtx)
+				}
 				ks.forgetAnchors()
 			} else if rbErr := ks.render(cleanupCtx, ksRules{EndpointIPs: prev.EndpointIPs, Tunnel: prev.TunnelInterface, AllowLAN: prev.AllowLAN, Split: ks.split}); rbErr != nil {
 				KillSwitchWarn("kill switch enable: rollback to previous ruleset failed: %v", rbErr)
@@ -208,13 +240,19 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), pfCleanupGrace)
 			defer cancel()
 			_ = pfDisable(cleanupCtx, token)
-			if !wasActive {
+			if !wasActive && !live {
 				_ = pfRemoveAnchor(cleanupCtx)
 				ks.forgetAnchors()
 			}
 			return fmt.Errorf("kill switch enable: save pf token: %w", err)
 		}
+	}
+	// pf passes a flow it already tracks without asking the rules, so what was opened while there
+	// was no lock, or with the LAN that is now closed, has to be ended.
+	if !live || !wasActive {
 		pfFlushStates(ctx)
+	} else if prev.AllowLAN && !allowLAN {
+		pfKillLAN(ctx, tunnelInterface)
 	}
 
 	ks.setState(true, allowLAN)
@@ -288,8 +326,10 @@ func (ks *darwinKillSwitch) Clear(ctx context.Context) error {
 	if token, err := loadPFToken(); err != nil {
 		return fmt.Errorf("kill switch clear: load pf token: %w", err)
 	} else if token != "" {
+		// Another tool's pfctl -d voids the reference. The rules are gone either way, and failing
+		// here would bring the lock back at the next start.
 		if err := pfDisable(ctx, token); err != nil {
-			return fmt.Errorf("kill switch clear: disable pf: %w", err)
+			KillSwitchWarn("kill switch clear: pf stays as it is: %v", err)
 		}
 	}
 	_ = removePFToken()
@@ -371,7 +411,7 @@ func (ks *darwinKillSwitch) SetDaemonEgress(ctx context.Context, hosts, dedicate
 // the next Enable. Always renders, so a retry repairs an earlier failed narrowing.
 func (ks *darwinKillSwitch) setSplit(ctx context.Context, next splitPermits) error {
 	active, allowLAN := ks.snapshotState()
-	if !active {
+	if !active || ks.clearing {
 		ks.split = next
 		return nil
 	}
@@ -466,7 +506,7 @@ func pfEnabled(ctx context.Context) bool {
 	return err == nil && strings.Contains(string(out), "Status: Enabled")
 }
 
-// applyPFAnchor writes the lock to disk, wires it into /etc/pf.conf, reloads and
+// applyPFAnchor writes the lock to disk, wires it into /etc/pf.conf, loads and
 // verifies it, then loads the split rules into the in-memory child anchor.
 func applyPFAnchor(ctx context.Context, r ksRules, egressGID int) error {
 	rules, err := buildPFRules(r)
@@ -478,13 +518,11 @@ func applyPFAnchor(ctx context.Context, r ksRules, egressGID int) error {
 		return fmt.Errorf("write pf anchor file: %w", err)
 	}
 
-	if err := ensurePFConf(); err != nil {
+	if err := hookPFAnchor(ctx); err != nil {
 		return err
 	}
-
-	reloadCmd := exec.CommandContext(ctx, "pfctl", "-f", pfConfPath)
-	if out, err := reloadCmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("reload pf.conf: %w (%s)", err, strings.TrimSpace(string(out)))
+	if out, err := exec.CommandContext(ctx, "pfctl", "-a", pfAnchorName, "-f", pfAnchorFilePath).CombinedOutput(); err != nil {
+		return fmt.Errorf("load pf anchor: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
 	if err := verifyPFAnchorLive(ctx); err != nil {
@@ -492,6 +530,27 @@ func applyPFAnchor(ctx context.Context, r ksRules, egressGID int) error {
 	}
 	if err := loadPFAnchorRules(ctx, pfSplitAnchorPath, pfSplitRules(r.Split, egressGID)); err != nil {
 		return &pfSplitError{err: err}
+	}
+	return nil
+}
+
+// hookPFAnchor wires our anchor into /etc/pf.conf, and loads that only if the main ruleset does
+// not call the anchor yet: a reload drops whatever macOS has added since, for Internet Sharing say.
+func hookPFAnchor(ctx context.Context) error {
+	if err := ensurePFConf(); err != nil {
+		return err
+	}
+	if verifyPFCallsAnchor(ctx) == nil {
+		return nil
+	}
+	// pf.conf loads the anchor from this file, and fails as a whole without it.
+	file, err := os.OpenFile(pfAnchorFilePath, os.O_CREATE|os.O_RDONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("create pf anchor file: %w", err)
+	}
+	_ = file.Close()
+	if out, err := exec.CommandContext(ctx, "pfctl", "-f", pfConfPath).CombinedOutput(); err != nil {
+		return fmt.Errorf("reload pf.conf: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -518,20 +577,28 @@ func flushPFAnchor(ctx context.Context, anchor string) error {
 	return nil
 }
 
-// verifyPFAnchorLive confirms the block rule is actually loaded and
-// evaluated in the kernel, not just written to the anchor file on disk.
+// verifyPFAnchorLive confirms that the block rule is loaded in the kernel, and that the main ruleset
+// still has pf evaluate it.
 func verifyPFAnchorLive(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, "pfctl", "-a", pfAnchorName, "-s", "rules")
-	out, err := cmd.CombinedOutput()
+	out, err := exec.CommandContext(ctx, "pfctl", "-a", pfAnchorName, "-s", "rules").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("read pf anchor rules: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-	for line := range strings.SplitSeq(string(out), "\n") {
-		if strings.Contains(line, "block") && strings.Contains(line, "out all") {
-			return nil
-		}
+	if !pfAnchorBlocks(string(out)) {
+		return fmt.Errorf("block rule not found in live pf anchor %s", pfAnchorName)
 	}
-	return fmt.Errorf("block rule not found in live pf anchor %s", pfAnchorName)
+	return verifyPFCallsAnchor(ctx)
+}
+
+func verifyPFCallsAnchor(ctx context.Context) error {
+	out, err := exec.CommandContext(ctx, "pfctl", "-s", "rules").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("read pf's main rules: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	if !pfCallsAnchor(string(out), pfAnchorName) {
+		return fmt.Errorf("pf's main rules no longer call the anchor %s", pfAnchorName)
+	}
+	return nil
 }
 
 // ensurePFConf idempotently wires our anchor into /etc/pf.conf: pf only
@@ -541,21 +608,15 @@ func ensurePFConf() error {
 	if err != nil {
 		return fmt.Errorf("read pf.conf: %w", err)
 	}
-	if strings.Contains(string(data), pfLoadAnchorLine) {
+	// At the end, after everything already in pf.conf.
+	updated, changed := pfConfWithAnchor(string(data), pfAnchorLine, pfLoadAnchorLine)
+	if !changed {
 		return nil
 	}
 
 	if err := backupPFConfOnce(data); err != nil {
 		return err
 	}
-
-	updated := string(data)
-	if !strings.HasSuffix(updated, "\n") {
-		updated += "\n"
-	}
-	// Appended last: pf is last-match-wins for non-quick rules, so our
-	// anchor must be evaluated after everything already in pf.conf.
-	updated += pfAnchorLine + "\n" + pfLoadAnchorLine + "\n"
 
 	if err := os.WriteFile(pfConfPath, []byte(updated), 0o644); err != nil {
 		return fmt.Errorf("write pf.conf: %w", err)
@@ -707,7 +768,7 @@ func (ks *darwinKillSwitch) DropTunnelPermit(ctx context.Context) error {
 }
 
 // flushPFStates ends the flows pf tracked before the lock landed: with pf already
-// on for another tool, an established connection would otherwise outlive block out all.
+// on for another tool, an established connection would otherwise outlive the block.
 func flushPFStates(ctx context.Context) {
 	if out, err := exec.CommandContext(ctx, "pfctl", "-F", "states").CombinedOutput(); err != nil {
 		KillSwitchWarn("kill switch enable: could not flush pf states: %v (%s)", err, strings.TrimSpace(string(out)))
@@ -717,12 +778,19 @@ func flushPFStates(ctx context.Context) {
 // killPFStates ends the host's off-tunnel flows to and from ranges the anchor no
 // longer permits.
 func killPFStates(ctx context.Context, cidrs []string, tunnel string) {
+	runPFKills(ctx, tunnel, func(locals []netip.Addr) [][]string { return pfKillArgs(locals, cidrs) })
+}
+
+// killPFLANStates ends the flows that Allow LAN permitted, once it is off.
+func killPFLANStates(ctx context.Context, tunnel string) { runPFKills(ctx, tunnel, pfKillLANArgs) }
+
+func runPFKills(ctx context.Context, tunnel string, kills func(locals []netip.Addr) [][]string) {
 	locals, err := pfKillLocalAddrs(tunnel)
 	if err != nil {
 		KillSwitchWarn("kill switch: could not list local addresses to end pf states: %v", err)
 		return
 	}
-	for _, args := range pfKillArgs(locals, cidrs) {
+	for _, args := range kills(locals) {
 		if out, err := exec.CommandContext(ctx, "pfctl", args...).CombinedOutput(); err != nil {
 			KillSwitchWarn("kill switch: could not end pf states %v: %v (%s)", args, err, strings.TrimSpace(string(out)))
 		}
