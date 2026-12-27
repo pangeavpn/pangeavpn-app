@@ -515,6 +515,51 @@ func TestSetRulesResetsOnlyRemovedApps(t *testing.T) {
 	chat.Close()
 }
 
+// A connect still waiting for its answer must end with the exclusion, or its SYNs go on beside the VPN.
+func TestRemovingAnAppCancelsItsConnect(t *testing.T) {
+	h := newHarness(t, harnessOpts{kind: kindLinux})
+	type attempt struct {
+		dst netip.AddrPort
+		ctx context.Context
+	}
+	started := make(chan attempt, 2)
+	h.eg.setHook(func(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+		started <- attempt{dst, ctx}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	h.cls.set(40105, true, appGame)
+	h.cls.set(40106, true, appChat)
+	h.setRules(appGame, appChat)
+	h.tun.fromOS(syn(40105, dst(remoteA, 7105), 1))
+	h.tun.fromOS(syn(40106, dst(remoteA, 7106), 1))
+	ctxs := map[uint16]context.Context{}
+	for range 2 {
+		select {
+		case a := <-started:
+			ctxs[a.dst.Port()] = a.ctx
+		case <-time.After(3 * time.Second):
+			t.Fatal("dial never started")
+		}
+	}
+
+	h.setRules(appChat)
+	select {
+	case <-ctxs[7105].Done():
+	case <-time.After(time.Second):
+		t.Fatal("the removed app's connect goes on beside the VPN")
+	}
+	if ctxs[7106].Err() != nil {
+		t.Fatal("the other app's connect was cancelled too")
+	}
+	h.close()
+	for _, l := range h.logs.all() {
+		if strings.Contains(l, "connect failed") {
+			t.Fatalf("a cancelled connect was logged as a failure: %s", l)
+		}
+	}
+}
+
 func TestSetRulesResetsBeforePermitIsWithdrawn(t *testing.T) {
 	var (
 		mu    sync.Mutex

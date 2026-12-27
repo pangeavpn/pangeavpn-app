@@ -1,6 +1,7 @@
 package splittunnel
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/netip"
@@ -146,6 +147,7 @@ type flow struct {
 	prev      []abortTarget
 
 	awaitingDial bool
+	cancelDial   context.CancelFunc
 	live         bool
 	aborted      bool
 	endedAt      time.Time
@@ -167,6 +169,14 @@ type flow struct {
 	egressDown   bool
 	revalidating bool
 	holding      bool
+}
+
+// markAborted keeps the flow from splicing; a connect still under way ends, so its SYNs stop too.
+func (f *flow) markAborted() {
+	f.aborted = true
+	if f.cancelDial != nil {
+		f.cancelDial()
+	}
 }
 
 // abortTarget is a splice to reset outside the flow mutex.
@@ -581,7 +591,7 @@ func (e *engine) dropFlowLocked(f *flow) []abortTarget {
 		f.awaitingDial = false
 		e.releaseLiveLocked(f)
 	}
-	f.aborted = true
+	f.markAborted()
 	ts := f.prev
 	f.prev = nil
 	if f.ep != nil || f.phys != nil {
@@ -593,7 +603,7 @@ func (e *engine) dropFlowLocked(f *flow) []abortTarget {
 // abortLocked resets a live bypass flow and keeps its key lingering: non-SYN segments
 // still reach gVisor (which answers RST) and any SYN reclassifies.
 func (e *engine) abortLocked(f *flow, now time.Time) abortTarget {
-	f.aborted = true
+	f.markAborted()
 	f.state = stateLinger
 	f.endedAt = now
 	f.deadline = now.Add(e.lim.linger)
