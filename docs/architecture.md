@@ -438,10 +438,11 @@ extension has memory for.
 | Plain WireGuard | None. The tunnel dials the node directly and skips the loopback listener | Enabled on explicit user selection only |
 
 CDN never dials the node, so it keeps working when every node address is
-null-routed. It dials a CDN edge IP instead, and that IP is excluded from the
-tunnel like every other transport endpoint. Other sites served from the same
-edge IP therefore bypass the tunnel whenever the server offers CDN, whichever
-transport is active.
+null-routed. It dials a CDN edge IP instead. Many other sites are served from
+that same IP, so unlike a node's address it gets no route around the tunnel and
+no permit for every app: only the daemon's own sockets, bound to the physical
+network, may reach it from outside. Other apps reach those sites through the
+tunnel.
 
 Each node's edge has a hostname of its own, so a plain DNS lookup of it would
 tell the network which node is meant, and behind a lock it would get no answer.
@@ -600,12 +601,13 @@ addresses at most. An answer without a public address, such as a captive portal
 gives, counts as a failed lookup.
 
 **Lockdown mode** keeps the kill switch on after disconnect, deliberately, and
-records that choice in `killswitch-state.json`. The retained lock permits only
-the hub. The departing server's endpoints and the dead tunnel's interface permit
-are both removed, since macOS reuses utun numbers and Windows can reuse an
-interface index. On startup the daemon tells an intentional lock apart from
-stale firewall state, tries to adopt an existing tunnel, and cleans up stale
-platform state when it's safe to.
+records that choice in `killswitch-state.json`. The retained lock permits the
+hub, and any node the app then tries as a way to the hub, which stays permitted
+until the next connect, disconnect or daemon restart. The departing server's
+endpoints and the dead tunnel's interface permit are both removed, since macOS
+reuses utun numbers and Windows can reuse an interface index. On startup the
+daemon tells an intentional lock apart from stale firewall state, tries to adopt
+an existing tunnel, and cleans up stale platform state when it's safe to.
 
 ## Split tunnelling
 

@@ -25,7 +25,8 @@ func (s *Service) Survey(ctx context.Context, targets []survey.Target) []string 
 
 // surveyDial pins each socket to the physical NIC as the CDN dial does, so a survey asks
 // the network itself even while a tunnel is up. Under an engaged lock only the hosts it
-// already permits get out; any other dial fails, and the survey line says so.
+// already permits get out, unless apps are excluded: the permit for those covers the
+// daemon's pinned sockets too. A dial that is refused fails, and the survey line says so.
 func surveyDial(ctx context.Context, host string, port int) (net.Conn, func(), error) {
 	pin, err := acquireEdgePin(ctx, host)
 	if err != nil {
