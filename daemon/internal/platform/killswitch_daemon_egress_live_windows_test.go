@@ -15,6 +15,21 @@ import (
 
 const liveTarget = "1.1.1.1"
 
+// requireLive skips where nobody asked for the live tests. Where somebody did, one that cannot
+// prove anything fails instead of passing for proof.
+func requireLive(t *testing.T) {
+	t.Helper()
+	if os.Getenv("PANGEA_LIVE_LOCK") != "1" {
+		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Fatal("needs admin")
+	}
+	if err := liveDial(liveTarget + ":443"); err != nil {
+		t.Fatalf("%s is not reachable without filters: %v", liveTarget, err)
+	}
+}
+
 func liveDial(addr string) error {
 	conn, err := net.DialTimeout("tcp4", addr, 5*time.Second)
 	if err == nil {
@@ -30,14 +45,9 @@ func curlReaches(target string) bool {
 // The real BFE must let the daemon image (this test binary) through a daemon-only permit
 // and keep every other process (curl) blocked from the same shared address.
 func TestLiveWFPDaemonEgressAdmitsOnlyTheDaemonImage(t *testing.T) {
-	if os.Getenv("PANGEA_LIVE_LOCK") != "1" {
-		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
-	}
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("needs admin")
-	}
-	if err := liveDial(liveTarget + ":443"); err != nil || !curlReaches(liveTarget) {
-		t.Skipf("%s is not reachable from this machine without filters (%v)", liveTarget, err)
+	requireLive(t)
+	if !curlReaches(liveTarget) {
+		t.Fatalf("curl does not reach %s without filters", liveTarget)
 	}
 
 	engine, err := wfpOpen()
