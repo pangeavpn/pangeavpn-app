@@ -444,3 +444,31 @@ func TestTunnelPermitNeverOutlivesTheDevice(t *testing.T) {
 		})
 	}
 }
+
+type tamperedKillSwitch struct {
+	*fakeKillSwitch
+	looks int
+}
+
+func (k *tamperedKillSwitch) Reassert(context.Context) (bool, error) {
+	k.looks++
+	return true, nil
+}
+
+// A rebuild keeps the health loop for as long as it takes, and the network change behind it is also
+// when other programs reload the firewall.
+func TestLockIsLookedAfterWhileTheHealthLoopIsBusy(t *testing.T) {
+	svc, _, _, _ := inPlaceCascadeService(t)
+	ks := &tamperedKillSwitch{fakeKillSwitch: svc.killSwitch.(*fakeKillSwitch)}
+	svc.killSwitch = ks
+
+	svc.lockTick(t.Context())
+	if ks.looks != 0 {
+		t.Fatal("looked while the health loop does so itself")
+	}
+	svc.healthBusy.Store(true)
+	svc.lockTick(t.Context())
+	if ks.looks != 1 {
+		t.Fatalf("looked %d times during a rebuild, want once", ks.looks)
+	}
+}
