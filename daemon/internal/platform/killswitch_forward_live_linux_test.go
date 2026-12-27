@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -43,12 +45,40 @@ func pingOnce(ns, dst string) bool {
 	return exec.Command("ip", "netns", "exec", ns, "ping", "-n", "-c", "1", "-W", "1", dst).Run() == nil
 }
 
+// pingsAt counts the pings that reached ns. A lock that drops only the answers looks, to the one who
+// pings, like a lock that holds.
+func pingsAt(t *testing.T, ns string) int {
+	t.Helper()
+	out, err := exec.Command("ip", "netns", "exec", ns, "cat", "/proc/net/snmp").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != "Icmp:" {
+			continue
+		}
+		if names == nil {
+			names = f
+			continue
+		}
+		n, err := strconv.Atoi(f[slices.Index(names, "InEchos")])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	t.Fatal("no ICMP counters")
+	return 0
+}
+
 // forwardTopology makes the current (scratch) netns a NAT host for a guest at
 // 192.168.122.2, a routed guest at 10.0.3.2 and an uplink holding 8.8.8.8 and 198.51.100.7.
-func forwardTopology(t *testing.T, useNFT bool) (guest, routed string) {
+func forwardTopology(t *testing.T, useNFT bool) (guest, routed, inet string) {
 	t.Helper()
 	id := fmt.Sprintf("%d%t", os.Getpid(), useNFT)
-	guest, routed, inet := "ksfg"+id, "ksfr"+id, "ksfi"+id
+	guest, routed, inet = "ksfg"+id, "ksfr"+id, "ksfi"+id
 	for _, ns := range []string{guest, routed, inet} {
 		mustRun(t, "ip", "netns", "add", ns)
 		t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", ns).Run() })
@@ -88,7 +118,7 @@ func forwardTopology(t *testing.T, useNFT bool) (guest, routed string) {
 			_ = exec.Command("iptables", "-w", "5", "-t", "nat", "-D", "POSTROUTING", "-o", "ksfe0", "-j", "MASQUERADE").Run()
 		})
 	}
-	return guest, routed
+	return guest, routed, inet
 }
 
 // KS-R2-1: a forwarded guest whose own subnet lies in an excluded range must not
@@ -114,7 +144,7 @@ func TestLiveForwardLockKeepsGuestsInAnExcludedRangeLocked(t *testing.T) {
 			t.Cleanup(func() { nftAvailable = prevAvail })
 			nftAvailable = func(context.Context) bool { return useNFT }
 
-			guest, routed := forwardTopology(t, useNFT)
+			guest, routed, inet := forwardTopology(t, useNFT)
 			var replies lockedBuffer
 			ping := exec.Command("ip", "netns", "exec", guest, "ping", "-n", "-i", "0.2", "-c", "60", "8.8.8.8")
 			ping.Stdout = &replies
@@ -142,13 +172,16 @@ func TestLiveForwardLockKeepsGuestsInAnExcludedRangeLocked(t *testing.T) {
 			}
 
 			time.Sleep(500 * time.Millisecond)
-			before := replies.count("bytes from")
+			before, asked := replies.count("bytes from"), pingsAt(t, inet)
 			time.Sleep(3 * time.Second)
 			if leaked := replies.count("bytes from") - before; leaked > 0 {
 				t.Errorf("a flow the guest opened before the lock got %d replies from 8.8.8.8 off-tunnel", leaked)
 			}
 			if pingOnce(guest, "8.8.8.8") {
 				t.Error("a guest inside an excluded range opened a new flow to 8.8.8.8 off-tunnel")
+			}
+			if left := pingsAt(t, inet) - asked; left > 0 {
+				t.Errorf("%d pings of the guest reached 8.8.8.8 off-tunnel", left)
 			}
 			if !pingOnce(routed, "198.51.100.7") {
 				t.Error("a routed guest lost the excluded range: its replies were dropped")
@@ -173,10 +206,13 @@ func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
 		t.Skip("no nft")
 	}
 	isolateStateDir(t)
-	guest, routed := forwardTopology(t, true)
+	guest, routed, inet := forwardTopology(t, true)
 	// The uplink moves into a bridge.
 	mustRun(t, "ip", "link", "add", "ksfbr0", "type", "bridge")
 	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "ksfbr0").Run() })
+	if _, err := os.Stat("/sys/class/net/ksfbr0"); err != nil {
+		t.Fatal("/sys shows another namespace's interfaces, and the lock finds bridges there: run under unshare -mn with sysfs mounted anew")
+	}
 	mustRun(t, "ip", "addr", "flush", "dev", "ksfe0")
 	mustRun(t, "ip", "link", "set", "ksfe0", "master", "ksfbr0")
 	mustRun(t, "ip", "addr", "add", "198.18.0.1/24", "dev", "ksfbr0")
@@ -196,7 +232,9 @@ func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
 	if err := ks.Enable(ctx, []string{"203.0.113.10"}, false, false); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
-	if pingOnce(guest, "8.8.8.8") || pingOnce(routed, "8.8.8.8") {
-		t.Error("a guest's traffic left by the bridge its host uses for the internet")
+	asked := pingsAt(t, inet)
+	answered := pingOnce(guest, "8.8.8.8") || pingOnce(routed, "8.8.8.8")
+	if left := pingsAt(t, inet) - asked; answered || left > 0 {
+		t.Errorf("%d pings left by the bridge the host uses for the internet; answered: %v", left, answered)
 	}
 }

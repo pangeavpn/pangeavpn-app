@@ -513,11 +513,14 @@ clears it.
 (WSL2, Hyper-V NAT, Docker, libvirt), which never reaches the socket-level
 rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
 the tunnel interface; nftables and iptables carry a `forward` chain beside
-`output`. Frames bridged between containers on the same bridge keep working.
-VMs bridged straight onto the physical NIC sit below the host stack, and no
-platform can cover them. WSL2 in mirrored mode (`networkingMode=mirrored`) isn't
-covered either, as far as we know: it shares the host's addresses instead of
-being forwarded, and the lock has never been tested with it. Guests may reach [excluded ranges](#split-tunnelling)
+`output`. Frames bridged between containers on the same bridge keep working. When
+a network card is itself a port of the bridge, nftables also stops what the
+guests send out through it; the iptables fallback can't tell those frames apart
+and lets them pass. On Windows and macOS, VMs bridged straight onto the physical
+NIC sit below the host stack, and nothing can cover them there. WSL2 in mirrored
+mode (`networkingMode=mirrored`) isn't covered either, as far as we know: it
+shares the host's addresses instead of being forwarded, and the lock has never
+been tested with it. Guests may reach [excluded ranges](#split-tunnelling)
 too. On Linux the `forward` chain lets traffic from an excluded range through
 only as the reply to a connection a guest opened (conntrack's reply direction).
 A guest whose own subnet lies inside an excluded range therefore can't open
@@ -528,8 +531,33 @@ service, say) are forwarded and its replies pass.
 **At boot**, the lock has to be back before the network is. Windows installs
 boot-time twins of the persistent filters to cover the window before the Base
 Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
-`network-pre.target`. macOS enables pf from a LaunchDaemon whenever a kill
-switch anchor is on disk.
+`network-pre.target`, but after any firewall service, since those may start by
+emptying the kernel's rules; it tries three times before it gives up. macOS
+enables pf from a LaunchDaemon whenever a kill switch anchor is on disk.
+
+**While it's on**, the health loop looks at the live rules every few seconds,
+connected or not, and puts them back if another program has flushed, disabled or
+overruled them. That program needs root, and until the next look the traffic it
+let out is out. Reloading the lock never opens it: nftables keeps its chains and
+swaps their contents, iptables fills a second chain first, and pf replaces an
+anchor's rules in one step.
+
+**When a tunnel goes**, its permit goes first, so nothing is let into an
+interface that no longer exists. A daemon that crashes can't do that. macOS deals
+out the lowest free `utun` number, so there the tunnel asks for one from 200 on,
+and no other program's tunnel gets the name that the lock still lets through.
+
+**macOS can send around pf.** Apple's own apps and anything on `URLSession` or
+Network.framework may use its user-space network stack, whose packets pf never
+sees. macOS turns that off, and ends the connections it has, once pf holds an
+anchor that isn't Apple's. The daemon therefore hooks its anchor into pf at every
+start, long before there is a lock. Only right after the first install can a
+connection from before outlive that. It carries nothing new: a program that is
+suspended or was already closing it may still repeat the goodbye, or refuse what
+the server sends, from the real address, for a minute or two.
+
+The anchor's two block rules are `quick`: macOS adds rules after ours for
+Internet Sharing and virtual machines, and the last match would win.
 
 **Allow LAN** opens the local ranges but not the resolvers on them. DNS and
 DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every platform,
@@ -696,6 +724,14 @@ it on the physical interface and let the flow's next packet out there. Steering
 waits for the process and not for Tailscale's address, because Tailscale signs in
 through us. The rules live in kernel memory only: the boot job never loads them.
 
+Two more things go with steering, and end with it. The tunnel can't cut up the
+large TCP segments macOS leaves to the network card, so the daemon turns that
+offload off for the whole Mac (`net.inet.tcp.tso`) and notes it in
+`tcp-offload-off`, for the next start to undo after a crash. And replies larger
+than the tunnel's MTU arrive in fragments, which match no state on their own, so a
+`scrub` rule puts them together first (`no-df`, as some senders forbid
+fragmenting even what they fragmented).
+
 Limits:
 
 - A Tailscale exit node can't be used beside the VPN. No public address may enter
@@ -713,6 +749,9 @@ Limits:
 - On macOS, steering applies to any program that ties a socket to the physical
   interface, not only Tailscale: while Tailscale runs, such traffic goes through
   the tunnel instead of being dropped.
+- On macOS, a tailnet with IPv6 switched off isn't recognised, as only the
+  address in `fd7a:115c:a1e0::/48` tells Tailscale's interface from another
+  VPN's. Tailscale signs in, but apps can't reach the tailnet.
 
 ## State machine and health
 
