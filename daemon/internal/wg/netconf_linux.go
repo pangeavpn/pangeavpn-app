@@ -879,10 +879,27 @@ func atomicReplaceSymlink(path, target string) error {
 	return nil
 }
 
-// ensureSessionDNS is Windows-only: Linux DNS state (resolved link, or a
-// file we own) holds until something else rewrites it, so nothing to re-assert.
-func ensureSessionDNS(_ *tunnelSession, _ []string) (bool, error) {
-	return false, nil
+// ensureSessionDNS writes resolv.conf again once another program has, as NetworkManager does on a new
+// network. What that wrote is then what a disconnect puts back. A resolved link keeps its servers.
+func ensureSessionDNS(session *tunnelSession, want []string) (bool, error) {
+	dns := session.linuxDNSOverride
+	if dns == nil || dns.mode != linuxDNSModeResolvConf || resolvConfInUse(dns.resolvConfPath) {
+		return false, nil
+	}
+	tunnelKey, extra := linuxExtraOf(session.interfaceName)
+	if extra == nil {
+		return false, nil
+	}
+	var kept error
+	override, backup, err := applyLinuxDNSResolvConf(want, func(override *linuxDNSOverride, backup linuxResolvSymlinkBackup) {
+		kept = persistLinuxSessionState(tunnelKey, newLinuxPersistedSession(session.interfaceName,
+			session.linuxAllowedIPs, session.endpointRoutes, extra.endpointRouteOwnership, override, backup))
+	})
+	if err != nil {
+		return false, errors.Join(err, kept)
+	}
+	session.linuxDNSOverride, extra.dnsSymlinkBackup = override, backup
+	return true, kept
 }
 
 // linuxBypassGateway picks a non-tunnel default gateway, accepting a

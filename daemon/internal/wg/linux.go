@@ -18,6 +18,7 @@ import (
 // linuxSessionExtra holds per-session linux state that tunnelSession (a type
 // shared across platforms) has no field for.
 type linuxSessionExtra struct {
+	interfaceName          string
 	dnsSymlinkBackup       linuxResolvSymlinkBackup
 	endpointRouteOwnership map[string]routeOwnership
 }
@@ -37,6 +38,18 @@ func peekLinuxExtra(tunnelKey string) *linuxSessionExtra {
 	linuxExtraMu.Lock()
 	defer linuxExtraMu.Unlock()
 	return linuxExtra[tunnelKey]
+}
+
+// linuxExtraOf finds a live session's by its interface.
+func linuxExtraOf(interfaceName string) (tunnelKey string, extra *linuxSessionExtra) {
+	linuxExtraMu.Lock()
+	defer linuxExtraMu.Unlock()
+	for key, extra := range linuxExtra {
+		if extra.interfaceName == interfaceName {
+			return key, extra
+		}
+	}
+	return "", nil
 }
 
 func takeLinuxExtra(tunnelKey string) *linuxSessionExtra {
@@ -177,6 +190,7 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		linuxAllowedIPs:  allowedIPs,
 	})
 	storeLinuxExtra(tunnelKey, &linuxSessionExtra{
+		interfaceName:          interfaceName,
 		dnsSymlinkBackup:       symlinkBackup,
 		endpointRouteOwnership: routeOwnership,
 	})
