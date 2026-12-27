@@ -12,7 +12,7 @@ import (
 
 const tailscalePermitName = "PangeaVPN Allow Tailscale"
 
-// assertTailscalePermits checks the engine holds exactly the four permits for luid, or none for 0.
+// assertTailscalePermits checks the engine holds exactly the five permits for luid, or none for 0.
 func (h *windowsSplitHarness) assertTailscalePermits(luid uint64) {
 	h.t.Helper()
 	filters := h.bfe.withPrefix(tailscalePermitName)
@@ -41,7 +41,7 @@ func (h *windowsSplitHarness) assertTailscalePermits(luid uint64) {
 			}
 		}
 		switch f.layer {
-		case cFWPM_LAYER_ALE_AUTH_CONNECT_V6, cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6:
+		case cFWPM_LAYER_ALE_AUTH_CONNECT_V6, cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, cFWPM_LAYER_OUTBOUND_TRANSPORT_V6:
 			if len(remotes) != 1 || remotes[0].kind != cFWP_V6_ADDR_MASK || remotes[0].addr6.prefixLength != 48 ||
 				remotes[0].addr6.addr != tailscaleDestinationV6.Addr().As16() {
 				h.t.Errorf("%q: remotes %+v, want only the tailnet's /48", f.name, remotes)
@@ -61,8 +61,8 @@ func (h *windowsSplitHarness) assertTailscalePermits(luid uint64) {
 			}
 		}
 	}
-	if len(filters) != 4 || len(layers) != 4 {
-		h.t.Fatalf("%d permits on %d layers, want one each way for IPv4 and IPv6", len(filters), len(layers))
+	if len(filters) != 5 || len(layers) != 5 {
+		h.t.Fatalf("%d permits on %d layers, want one each way for IPv4 and IPv6, and one for IPv6 packets", len(filters), len(layers))
 	}
 }
 
@@ -159,7 +159,7 @@ func TestWindowsTailscaleIsBlockedWithoutATunnel(t *testing.T) {
 	stays("another tunnel", 77)
 	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV6FilterKey)
 	h.bfe.failAdd = func(name string) bool { return name == blockIPv6 }
-	if _, err := h.ks.Reassert(t.Context()); err == nil || len(h.bfe.withPrefix(tailscalePermitName)) != 4 {
+	if _, err := h.ks.Reassert(t.Context()); err == nil || len(h.bfe.withPrefix(tailscalePermitName)) != 5 {
 		t.Fatalf("Reassert = %v with a block refused; the rest of the test would prove nothing", err)
 	}
 	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {

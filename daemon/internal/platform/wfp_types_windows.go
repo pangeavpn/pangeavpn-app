@@ -227,6 +227,22 @@ var cFWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD = windows.GUID{
 	Data4: [8]byte{0x98, 0x48, 0xad, 0x9d, 0x72, 0xdc, 0xaa, 0xb7},
 }
 
+// FWPM_LAYER_OUTBOUND_TRANSPORT_V4 (09e61aea-d214-46e2-9b21-b26b0b2f28c8) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_TRANSPORT_V4 = windows.GUID{
+	Data1: 0x09e61aea,
+	Data2: 0xd214,
+	Data3: 0x46e2,
+	Data4: [8]byte{0x9b, 0x21, 0xb2, 0x6b, 0x0b, 0x2f, 0x28, 0xc8},
+}
+
+// FWPM_LAYER_OUTBOUND_TRANSPORT_V6 (e1735bde-013f-4655-b351-a49e15762df0) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_TRANSPORT_V6 = windows.GUID{
+	Data1: 0xe1735bde,
+	Data2: 0x013f,
+	Data3: 0x4655,
+	Data4: [8]byte{0xb3, 0x51, 0xa4, 0x9e, 0x15, 0x76, 0x2d, 0xf0},
+}
+
 // FWPM_LAYER_OUTBOUND_ICMP_ERROR_V4 (41390100-564c-4b32-bc1d-718048354d7c) defined in fwpmu.h
 var cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V4 = windows.GUID{
 	Data1: 0x41390100,

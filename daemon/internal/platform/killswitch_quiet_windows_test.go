@@ -30,12 +30,12 @@ func TestWindowsLockKeepsClosedPortsQuiet(t *testing.T) {
 		return n
 	}
 	h.arm([]string{"203.0.113.7"}, false)
-	if n := quiet(); n != 4 {
+	if n := quiet(); n != 5 {
 		t.Errorf("%d filters, want one per layer", n)
 	}
 	h.arm([]string{"203.0.113.8"}, true)
-	if n := quiet(); n != 4 {
-		t.Errorf("%d filters after a re-arm, want 4 still", n)
+	if n := quiet(); n != 5 {
+		t.Errorf("%d filters after a re-arm, want 5 still", n)
 	}
 	if err := h.ks.Clear(t.Context()); err != nil {
 		t.Fatal(err)

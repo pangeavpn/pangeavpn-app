@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/sagernet/sing/common/winiphlpapi"
 	"golang.org/x/sys/windows"
 )
 
@@ -336,6 +338,13 @@ type windowsSplitHarness struct {
 	warnings []string
 	// tailscale is the LUID of the user's Tailscale adapter, 0 for none.
 	tailscale uint64
+	// conns are the machine's TCP connections, ended those that the lock closed, onEnd runs before each.
+	conns        []winiphlpapi.MibTcpRowOwnerPid
+	ended        []winiphlpapi.MibTcpRowOwnerPid
+	onEnd        func()
+	connsErr     error
+	addresses    map[netip.Addr]uint64
+	addressesErr error
 }
 
 func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
@@ -349,6 +358,17 @@ func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
 		tailscaleAdapter = prevTailscale
 	})
 	tailscaleAdapter = func() uint64 { return h.tailscale }
+	prevConns, prevClose, prevAddresses := tcpConnections, closeConnection, addressesInUse
+	t.Cleanup(func() { tcpConnections, closeConnection, addressesInUse = prevConns, prevClose, prevAddresses })
+	tcpConnections = func() ([]winiphlpapi.MibTcpRowOwnerPid, error) { return h.conns, h.connsErr }
+	addressesInUse = func() (map[netip.Addr]uint64, error) { return h.addresses, h.addressesErr }
+	closeConnection = func(row winiphlpapi.MibTcpRowOwnerPid) error {
+		if h.onEnd != nil {
+			h.onEnd()
+		}
+		h.ended = append(h.ended, row)
+		return nil
+	}
 	openWFPEngine = func() (*wfpEngine, error) {
 		h.opened++
 		if h.bfe.unreachable {

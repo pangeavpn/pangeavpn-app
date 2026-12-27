@@ -908,6 +908,8 @@ func (e *wfpEngine) addPermitTailscale(luid uint64) ([]uint64, error) {
 	}{
 		{cFWPM_LAYER_ALE_AUTH_CONNECT_V6, "PangeaVPN Allow Tailscale IPv6"},
 		{cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, "PangeaVPN Allow Tailscale IPv6 Inbound"},
+		// addQuietFilters blocks all TCP there.
+		{cFWPM_LAYER_OUTBOUND_TRANSPORT_V6, "PangeaVPN Allow Tailscale IPv6 Packets"},
 	} {
 		id, err := e.addFilter(l.layer, l.name, weightTrustedPermit, cFWP_ACTION_PERMIT, v6)
 		if err != nil {
@@ -957,16 +959,37 @@ func (e *wfpEngine) addBlockAllForwardV6() (uint64, error) {
 	return e.addFilterKeyed(cFWPM_LAYER_IPFORWARD_V6, pangeaBlockForwardV6FilterKey, "PangeaVPN Block Forwarded IPv6", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, nil)
 }
 
-// addQuietFilters keep Windows itself from answering: a closed port sends back a reset or "port
-// unreachable" from the real address, and so does a connection that ended before the lock, if its
-// server goes on. The ALE layers see neither. Windows Firewall drops them too, unless it is off.
-// Loopback keeps its answers, or a local program would wait where it should be refused.
-func (e *wfpEngine) addQuietFilters() error {
-	notLoopback := wtFwpmFilterCondition0{
+// notLoopbackCondition is everything but this machine's talk with itself.
+func notLoopbackCondition() wtFwpmFilterCondition0 {
+	return wtFwpmFilterCondition0{
 		fieldKey:       cFWPM_CONDITION_FLAGS,
 		matchType:      cFWP_MATCH_FLAGS_NONE_SET,
 		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT32, value: uintptr(cFWP_CONDITION_FLAG_IS_LOOPBACK)},
 	}
+}
+
+// sentTCPConditions match every TCP packet that is about to leave, a reset by Windows itself too.
+func sentTCPConditions() []wtFwpmFilterCondition0 {
+	return []wtFwpmFilterCondition0{notLoopbackCondition(), {
+		fieldKey:       cFWPM_CONDITION_IP_PROTOCOL,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT8, value: uintptr(cIPPROTO_TCP)},
+	}}
+}
+
+// addHush stops all IPv4 TCP, permitted or not, while endOldConnections works. What is permitted
+// is only sent again a moment later.
+func (e *wfpEngine) addHush() (uint64, error) {
+	return e.addFilter(cFWPM_LAYER_OUTBOUND_TRANSPORT_V4, "PangeaVPN Hush Old Connections", weightBlockAll, cFWP_ACTION_BLOCK, sentTCPConditions())
+}
+
+// addQuietFilters keep Windows itself from answering: a closed port sends back a reset or "port
+// unreachable" from the real address, and so does a connection that ended before the lock, if its
+// server goes on. The ALE layers see neither. Windows Firewall drops them too, unless it is off.
+// Nor do they see the reset of an IPv6 connection that is given up later; see endOldConnections.
+// Loopback keeps its answers, or a local program would wait where it should be refused.
+func (e *wfpEngine) addQuietFilters() error {
+	notLoopback := notLoopbackCondition()
 	unreachable := func(kind, code uint16) []wtFwpmFilterCondition0 {
 		return []wtFwpmFilterCondition0{
 			notLoopback,
@@ -987,6 +1010,7 @@ func (e *wfpEngine) addQuietFilters() error {
 		{cFWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD, "PangeaVPN No Answer From Closed Ports IPv6", silent(cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP), []wtFwpmFilterCondition0{notLoopback}},
 		{cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V4, "PangeaVPN No Port Unreachable", wtFwpmAction0{_type: cFWP_ACTION_BLOCK}, unreachable(3, 3)},
 		{cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V6, "PangeaVPN No Port Unreachable IPv6", wtFwpmAction0{_type: cFWP_ACTION_BLOCK}, unreachable(1, 4)},
+		{cFWPM_LAYER_OUTBOUND_TRANSPORT_V6, "PangeaVPN No Reset From Old Connections IPv6", wtFwpmAction0{_type: cFWP_ACTION_BLOCK}, sentTCPConditions()},
 	} {
 		if _, err := e.addFilterAction(f.layer, windows.GUID{}, f.name, weightBlockAll, f.action, cFWPM_FILTER_FLAG_NONE, f.conditions); err != nil {
 			return err
