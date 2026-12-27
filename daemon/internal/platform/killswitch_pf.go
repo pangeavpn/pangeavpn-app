@@ -60,7 +60,9 @@ func buildPFRules(r ksRules) (string, error) {
 	if tunnelInterface != "" {
 		// Bound to the tunnel: any other state would also pass the flow's next packet on the
 		// physical interface, should the routes into the tunnel go before the app does.
-		rules = append(rules, fmt.Sprintf("pass out quick on %s all keep state (if-bound)", tunnelInterface))
+		for _, traffic := range pfFromTunnel(r.TunnelAddrs) {
+			rules = append(rules, fmt.Sprintf("pass out quick on %s %s keep state (if-bound)", tunnelInterface, traffic))
+		}
 	}
 
 	if r.AllowLAN {
@@ -74,6 +76,31 @@ func buildPFRules(r ksRules) (string, error) {
 	rules = append(rules, pfBlockOut, pfBlockIn)
 
 	return strings.Join(rules, "\n") + "\n", nil
+}
+
+// pfFromTunnel is what may go into the tunnel, in pf's words: what has its address. A daemon that
+// crashed takes its tunnel with it, and another VPN's can get the same number before the next one runs.
+func pfFromTunnel(addrs []string) []string {
+	var v4, v6, traffic []string
+	for _, a := range addrs {
+		switch ip, err := netip.ParseAddr(a); {
+		case err != nil:
+		case ip.Is4():
+			v4 = append(v4, ip.String())
+		default:
+			v6 = append(v6, ip.String())
+		}
+	}
+	if v4 != nil {
+		traffic = append(traffic, "inet from { "+strings.Join(v4, " ")+" }")
+	}
+	if v6 != nil {
+		traffic = append(traffic, "inet6 from { "+strings.Join(v6, " ")+" }")
+	}
+	if traffic == nil {
+		return []string{"all"} // not known: the VPN has to work all the same
+	}
+	return traffic
 }
 
 // pfAnchorBlocks reads pfctl's listing of our anchor: is the rule there that stops what nothing
