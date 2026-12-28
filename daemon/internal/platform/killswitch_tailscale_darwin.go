@@ -4,19 +4,22 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/netip"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/splittunnel/egress"
 )
 
-// Seams for tests: what finds Tailscale, loads its rules, ends the tunnel's own states, and has the
-// Mac ready for steering while that lasts.
+// Seams for tests: what finds Tailscale, loads its rules, lists the Mac's own addresses, ends the
+// flows steered from some of them, and has the Mac ready for steering while that lasts.
 var (
-	findTailscale     = FindTailscale
-	pfLoadTailscale   = loadPFTailscale
-	pfFlushIfaceState = flushPFInterfaceStates
-	readyForSteering  = steeringNeeds(egress.ScopedDefaultKeeper(log.Printf), steeringOffload.allow)
+	findTailscale    = FindTailscale
+	pfLoadTailscale  = loadPFTailscale
+	pfLocalAddrs     = pfKillLocalAddrs
+	pfEndSteered     = endPFSteeredStates
+	readyForSteering = steeringNeeds(egress.ScopedDefaultKeeper(log.Printf), steeringOffload.allow)
 )
 
 // steeringNeeds is what the rules can't do alone. Without a scoped default route Tailscale's packets
@@ -41,6 +44,7 @@ func (ks *darwinKillSwitch) FollowTailscale() {
 	if want := tailscaleBeside(ks.tunnel); want != ks.tailscale {
 		ks.applyTailscale(ctx, want)
 	} else {
+		ks.endLostSteered(ctx)
 		readyForSteering(want.steers()) // the network may have changed
 	}
 }
@@ -68,11 +72,47 @@ func (ks *darwinKillSwitch) applyTailscale(ctx context.Context, want pfTailscale
 			KillSwitchWarn("kill switch: Tailscale could not be let through: %v", err)
 		}
 	}
-	// They carry the address the tunnel had, and pf never drops one that is still in use.
 	if had.steers() && (!ks.tailscale.steers() || ks.tailscale.Tunnel != had.Tunnel) {
-		pfFlushIfaceState(ctx, had.Tunnel)
+		ks.endSteered(ctx, had.Tunnel)
 	}
+	ks.endLostSteered(ctx)
 	readyForSteering(ks.tailscale.steers())
+}
+
+// endSteered ends all that was steered into tunnel, opMu held. Those flows carry the address the
+// tunnel had, and pf never drops one that is still in use.
+func (ks *darwinKillSwitch) endSteered(ctx context.Context, tunnel string) {
+	locals, err := pfLocalAddrs(tunnel)
+	if err != nil {
+		KillSwitchWarn("kill switch: could not list local addresses to end Tailscale's flows: %v", err)
+		locals = ks.steeredFrom
+	}
+	pfEndSteered(ctx, tunnel, unionAddrs(ks.steeredFrom, locals))
+	ks.steeredFrom = locals
+}
+
+// endLostSteered ends what was steered from an address the Mac no longer has, opMu held. Tailscale
+// keeps its port on a new network, and pf refuses it that port in the tunnel while the old flow,
+// which the other side's packets keep alive, has it.
+func (ks *darwinKillSwitch) endLostSteered(ctx context.Context) {
+	if !ks.tailscale.steers() {
+		return
+	}
+	locals, err := pfLocalAddrs(ks.tailscale.Tunnel)
+	if err != nil {
+		return // the next round has another go
+	}
+	lost := slices.DeleteFunc(slices.Clone(ks.steeredFrom), func(a netip.Addr) bool { return slices.Contains(locals, a) })
+	if len(lost) > 0 {
+		pfEndSteered(ctx, ks.tailscale.Tunnel, lost)
+	}
+	ks.steeredFrom = locals
+}
+
+func unionAddrs(a, b []netip.Addr) []netip.Addr {
+	out := slices.Concat(a, b)
+	slices.SortFunc(out, netip.Addr.Compare)
+	return slices.Compact(out)
 }
 
 // loadPFTailscale swaps t's rules into their anchors, straight from memory. Steering starts last
@@ -98,9 +138,10 @@ func loadPFTailscale(ctx context.Context, t pfTailscale) error {
 	return nil
 }
 
-// flushPFInterfaceStates ends the states bound to iface alone, which only steered flows have.
-func flushPFInterfaceStates(ctx context.Context, iface string) {
-	if out, err := exec.CommandContext(ctx, "pfctl", "-i", iface, "-F", "states").CombinedOutput(); err != nil {
-		KillSwitchWarn("kill switch: could not end the states on %s: %v (%s)", iface, err, strings.TrimSpace(string(out)))
+func endPFSteeredStates(ctx context.Context, tunnel string, from []netip.Addr) {
+	for _, args := range pfEndSteeredArgs(tunnel, from) {
+		if out, err := exec.CommandContext(ctx, "pfctl", args...).CombinedOutput(); err != nil {
+			KillSwitchWarn("kill switch: could not end Tailscale's flows %v: %v (%s)", args, err, strings.TrimSpace(string(out)))
+		}
 	}
 }

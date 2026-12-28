@@ -2,6 +2,8 @@ package platform
 
 import (
 	"net"
+	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -136,6 +138,26 @@ func TestPFTailscaleNamesAreChecked(t *testing.T) {
 	}
 	if err := besideTailscale.valid(); err != nil {
 		t.Error(err)
+	}
+}
+
+// An app's own connection must outlive this: pf lets none go on whose state is gone.
+func TestPFEndSteeredArgs_LeaveTheAppsFlowsAlone(t *testing.T) {
+	mac, peer := netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("203.0.113.5")
+	args := pfEndSteeredArgs("utun9", []netip.Addr{mac, netip.MustParseAddr("fd12::5")})
+	if want := [][]string{{"-i", "utun9", "-k", "192.168.1.5/32"}}; !reflect.DeepEqual(args, want) {
+		t.Fatalf("pfctl %v, want %v", args, want)
+	}
+	for _, s := range []struct {
+		pfState
+		ends bool
+	}{
+		{pfState{true, mac, peer, "steered"}, true},
+		{pfState{true, netip.MustParseAddr("10.66.0.2"), peer, "an app's own"}, false},
+	} {
+		if got := pfKillMatches(args[0][2:], s.pfState); got != s.ends {
+			t.Errorf("%s: ended %v, want %v", s.desc, got, s.ends)
+		}
 	}
 }
 

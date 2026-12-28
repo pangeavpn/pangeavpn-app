@@ -105,6 +105,19 @@ func pfTranslationRules(t pfTailscale) []string {
 	}
 }
 
+// pfEndSteeredArgs ends the flows steered into tunnel from the given addresses. pf knows a flow by
+// the address it had before the nat rule. The apps' own have the tunnel's, and must be left alone:
+// pf lets no TCP connection go on whose state is gone.
+func pfEndSteeredArgs(tunnel string, from []netip.Addr) [][]string {
+	var out [][]string
+	for _, a := range from {
+		if a.Is4() { // nothing else is steered
+			out = append(out, []string{"-i", tunnel, "-k", netip.PrefixFrom(a, a.BitLen()).String()})
+		}
+	}
+	return out
+}
+
 // tailscaleInterfaceAmong picks the tunnel that holds an address only a Tailscale node has. macOS
 // numbers these interfaces as they come, so the name says nothing.
 func tailscaleInterfaceAmong(ifaces []net.Interface, addrs func(net.Interface) ([]net.Addr, error)) string {

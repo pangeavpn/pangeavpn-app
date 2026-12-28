@@ -122,18 +122,29 @@ func udpReply(packet []byte, body string) []byte {
 	return out
 }
 
-// tcpAccept answers an IPv4 SYN with a SYN-ACK.
-func tcpAccept(syn []byte) []byte {
-	in := syn[int(syn[0]&0xf)*4:]
+// tcpData is what an IPv4 TCP packet carries.
+func tcpData(packet []byte) []byte {
+	in := packet[int(packet[0]&0xf)*4 : binary.BigEndian.Uint16(packet[2:])]
+	return in[int(in[12]>>4)*4:]
+}
+
+// tcpAnswer accepts an IPv4 SYN, and acknowledges any other TCP packet.
+func tcpAnswer(packet []byte) []byte {
+	in := packet[int(packet[0]&0xf)*4:]
+	seq, next, flags := uint32(0), binary.BigEndian.Uint32(in[4:])+1, byte(0x12)
+	if in[13]&0x02 == 0 {
+		seq, next, flags = binary.BigEndian.Uint32(in[8:]), next-1+uint32(len(tcpData(packet))), 0x10
+	}
 	out := make([]byte, 40)
 	out[0], out[8], out[9] = 0x45, 64, unix.IPPROTO_TCP
 	binary.BigEndian.PutUint16(out[2:], uint16(len(out)))
-	copy(out[12:16], syn[16:20])
-	copy(out[16:20], syn[12:16])
+	copy(out[12:16], packet[16:20])
+	copy(out[16:20], packet[12:16])
 	copy(out[20:22], in[2:4])
 	copy(out[22:24], in[:2])
-	binary.BigEndian.PutUint32(out[28:], binary.BigEndian.Uint32(in[4:])+1)
-	out[32], out[33], out[34] = 5<<4, 0x12, 0xff
+	binary.BigEndian.PutUint32(out[24:], seq)
+	binary.BigEndian.PutUint32(out[28:], next)
+	out[32], out[33], out[34] = 5<<4, flags, 0xff
 	pseudo := append(append([]byte{}, out[12:20]...), 0, unix.IPPROTO_TCP, 0, 20)
 	binary.BigEndian.PutUint16(out[36:], inetChecksum(append(pseudo, out[20:]...)))
 	binary.BigEndian.PutUint16(out[10:], inetChecksum(out[:20]))
@@ -155,6 +166,59 @@ func (u *liveUtun) send(t *testing.T, packet []byte) {
 	t.Helper()
 	if _, err := u.dev.Write([][]byte{append(make([]byte, 4), packet...)}, 4); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// connect opens a TCP connection to dst that has to come out of u, whose other end accepts it.
+func (u *liveUtun) connect(t *testing.T, d net.Dialer, dst string) net.Conn {
+	t.Helper()
+	for len(u.seen) > 0 {
+		<-u.seen
+	}
+	d.Timeout = 3 * time.Second
+	accepted := make(chan struct{})
+	go func() {
+		defer close(accepted)
+		for timeout := time.After(d.Timeout); ; {
+			select {
+			case packet := <-u.seen:
+				if _, to := packetEnds(packet); to == dst {
+					_, _ = u.dev.Write([][]byte{append(make([]byte, 4), tcpAnswer(packet)...)}, 4)
+					return
+				}
+			case <-timeout:
+				return
+			}
+		}
+	}()
+	conn, err := d.Dial("tcp4", dst)
+	<-accepted
+	if err != nil {
+		t.Fatalf("a TCP connection to %s: %v", dst, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+// carries reports whether what is written to an open TCP connection comes out of u.
+func (u *liveUtun) carries(t *testing.T, conn net.Conn, within time.Duration) bool {
+	t.Helper()
+	for len(u.seen) > 0 {
+		<-u.seen
+	}
+	timeout := time.After(within)
+	for {
+		_, _ = conn.Write([]byte("x"))
+		select {
+		case packet := <-u.seen:
+			if _, dst := packetEnds(packet); dst == conn.RemoteAddr().String() && len(tcpData(packet)) > 0 {
+				u.send(t, tcpAnswer(packet))
+				return true
+			}
+		case <-time.After(200 * time.Millisecond):
+		case <-timeout:
+			return false
+		}
 	}
 }
 
@@ -324,7 +388,7 @@ func TestLivePFSteersTailscalesSocketsIntoTheTunnel(t *testing.T) {
 		return conn
 	}
 
-	const peer, web = "203.0.113.5:41641", "203.0.113.6:443"
+	const peer, web, site = "203.0.113.5:41641", "203.0.113.6:443", "203.0.113.7:443"
 	ours := newLiveUtun(t, "10.99.0.2")
 	// As a connected tunnel has them: they hide the default route from a socket tied to another interface.
 	for _, half := range []string{"0.0.0.0/1", "128.0.0.0/1"} {
@@ -338,6 +402,14 @@ func TestLivePFSteersTailscalesSocketsIntoTheTunnel(t *testing.T) {
 		}
 		_ = conn.Close()
 	}
+	app := ours.connect(t, net.Dialer{}, site)
+	appGoesOn := func(when string) {
+		t.Helper()
+		if !ours.carries(t, app, 5*time.Second) {
+			t.Errorf("%s, and an app's own connection through the VPN was cut", when)
+		}
+	}
+	appGoesOn("it had just opened")
 	stop := fakeTailscaled(t)
 	ks.FollowTailscale()
 	if want := (pfTailscale{Running: true, Tunnel: ours.name}); ks.tailscale != want {
@@ -361,34 +433,40 @@ func TestLivePFSteersTailscalesSocketsIntoTheTunnel(t *testing.T) {
 		t.Errorf("the answer did not get back to the socket: %q %v", buf[:n], err)
 	}
 
-	for len(ours.seen) > 0 {
-		<-ours.seen
+	if !ours.carries(t, ours.connect(t, tied, web), 3*time.Second) {
+		t.Error("a TCP connection opened, but its data did not come out of the tunnel")
 	}
-	accepted := make(chan struct{})
-	go func() {
-		defer close(accepted)
-		for timeout := time.After(3 * time.Second); ; {
-			select {
-			case packet := <-ours.seen:
-				if src, dst := packetEnds(packet); dst == web && strings.HasPrefix(src, "10.99.0.2:") {
-					_, _ = ours.dev.Write([][]byte{append(make([]byte, 4), tcpAccept(packet)...)}, 4)
-					return
-				}
-			case <-timeout:
-				return
-			}
-		}
-	}()
-	stream, err := tied.Dial("tcp4", web)
-	<-accepted
+
+	// The Mac loses an address, as on a change of network.
+	const lost = "198.18.7.9"
+	liveRun(t, "/sbin/ifconfig", iface.Name, "inet", lost, "netmask", "255.255.255.255", "alias")
+	dropAddress := sync.OnceFunc(func() { _ = exec.Command("/sbin/ifconfig", iface.Name, "inet", lost, "-alias").Run() })
+	t.Cleanup(dropAddress)
+	ks.FollowTailscale()
+	from := tied
+	from.LocalAddr = &net.UDPAddr{IP: net.ParseIP(lost)}
+	old, err := from.Dial("udp4", peer)
 	if err != nil {
-		t.Errorf("a TCP connection tied to %s: %v", iface.Name, err)
-	} else {
-		if packet := ours.arrival(stream, web, 3*time.Second); packet == nil {
-			t.Error("a TCP connection opened, but its data did not come out of the tunnel")
-		}
-		_ = stream.Close()
+		t.Fatal(err)
 	}
+	defer old.Close()
+	if ours.arrival(old, peer, 3*time.Second) == nil || !strings.Contains(pfStates(), lost) {
+		t.Errorf("nothing was steered from %s, so losing it proves nothing:\n%s", lost, pfStates())
+	}
+	dropAddress()
+	ks.FollowTailscale()
+	if states := pfStates(); strings.Contains(states, lost) || !strings.Contains(states, peer) {
+		t.Errorf("of the flows steered to %s only that from %s should have ended:\n%s", peer, lost, states)
+	}
+	appGoesOn("the Mac changed networks")
+
+	if err := ks.Update(t.Context(), TunnelRef{Name: ours.name}); err != nil {
+		t.Fatal(err)
+	}
+	if states := pfStates(); strings.Contains(states, peer) {
+		t.Errorf("a flow with the address of a tunnel that was replaced goes on:\n%s", states)
+	}
+	appGoesOn("the tunnel was rebuilt")
 
 	for _, dst := range []string{"192.168.199.9:443", "10.201.2.3:443", "224.0.0.251:5353"} {
 		if ours.arrival(dial(dst), dst, time.Second) != nil {
@@ -412,4 +490,14 @@ func TestLivePFSteersTailscalesSocketsIntoTheTunnel(t *testing.T) {
 	if scopedDefaultThere(t) {
 		t.Error("the daemon's own default route outlived Tailscale")
 	}
+	appGoesOn("Tailscale was quit")
+	liveRun(t, "/sbin/pfctl", "-i", ours.name, "-F", "states")
+	if ours.carries(t, app, 3*time.Second) {
+		t.Error("the connection goes on without its state, so nothing above tested that it was left alone")
+	}
+}
+
+func pfStates() string {
+	out, _ := exec.Command("/sbin/pfctl", "-s", "states").Output()
+	return string(out)
 }

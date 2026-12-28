@@ -3,9 +3,13 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"slices"
 	"testing"
 )
+
+var homeAddr, cafeAddr = netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("10.20.0.7")
 
 type darwinTailscaleHarness struct {
 	*darwinSplitHarness
@@ -13,16 +17,17 @@ type darwinTailscaleHarness struct {
 	utun    string
 	loads   []pfTailscale
 	fail    bool
-	flushed []string
+	locals  []netip.Addr
+	ended   []string
 	ready   bool
 	warned  int
 }
 
 func newDarwinTailscaleHarness(t *testing.T) *darwinTailscaleHarness {
-	h := &darwinTailscaleHarness{darwinSplitHarness: newDarwinSplitHarness(t)}
-	prevFind, prevLoad, prevFlush, prevReady, prevWarn := findTailscale, pfLoadTailscale, pfFlushIfaceState, readyForSteering, KillSwitchWarnf
+	h := &darwinTailscaleHarness{darwinSplitHarness: newDarwinSplitHarness(t), locals: []netip.Addr{homeAddr}}
+	prevFind, prevLoad, prevLocals, prevEnd, prevReady, prevWarn := findTailscale, pfLoadTailscale, pfLocalAddrs, pfEndSteered, readyForSteering, KillSwitchWarnf
 	t.Cleanup(func() {
-		findTailscale, pfLoadTailscale, pfFlushIfaceState, readyForSteering, KillSwitchWarnf = prevFind, prevLoad, prevFlush, prevReady, prevWarn
+		findTailscale, pfLoadTailscale, pfLocalAddrs, pfEndSteered, readyForSteering, KillSwitchWarnf = prevFind, prevLoad, prevLocals, prevEnd, prevReady, prevWarn
 	})
 	readyForSteering = func(steering bool) { h.ready = steering }
 	findTailscale = func() (bool, string) { return h.running || h.utun != "", h.utun }
@@ -33,7 +38,10 @@ func newDarwinTailscaleHarness(t *testing.T) *darwinTailscaleHarness {
 		}
 		return nil
 	}
-	pfFlushIfaceState = func(_ context.Context, iface string) { h.flushed = append(h.flushed, iface) }
+	pfLocalAddrs = func(string) ([]netip.Addr, error) { return h.locals, nil }
+	pfEndSteered = func(_ context.Context, tunnel string, from []netip.Addr) {
+		h.ended = append(h.ended, fmt.Sprint(tunnel, from))
+	}
 	KillSwitchWarnf = func(string, ...any) { h.warned++ }
 	return h
 }
@@ -68,7 +76,7 @@ func TestDarwinLockFollowsTailscale(t *testing.T) {
 
 	h.connect("utun9")
 	h.assertLive(pfTailscale{true, "utun4", "utun9"})
-	h.flushed = nil
+	h.ended = nil
 
 	loads := len(h.loads)
 	h.ks.FollowTailscale()
@@ -83,15 +91,15 @@ func TestDarwinLockFollowsTailscale(t *testing.T) {
 	h.utun = "utun6"
 	h.ks.FollowTailscale()
 	h.assertLive(pfTailscale{true, "utun6", "utun9"})
-	if len(h.flushed) != 0 {
-		t.Fatalf("steering never stopped, yet it ended the states of %v", h.flushed)
+	if len(h.ended) != 0 {
+		t.Fatalf("steering never stopped, yet it ended flows of %v", h.ended)
 	}
 
 	h.running, h.utun = false, "" // quit
 	h.ks.FollowTailscale()
 	h.assertLive(pfTailscale{Tunnel: "utun9"})
-	if !slices.Equal(h.flushed, []string{"utun9"}) {
-		t.Fatalf("ended the states of %v, want utun9's", h.flushed)
+	if !slices.Equal(h.ended, []string{"utun9[192.168.1.5]"}) {
+		t.Fatalf("ended flows of %v, want what was steered into utun9", h.ended)
 	}
 
 	h.utun = "utun4"
@@ -105,22 +113,22 @@ func TestDarwinSteeringEndsWithTheTunnel(t *testing.T) {
 	h := newDarwinTailscaleHarness(t)
 	h.utun = "utun4"
 	h.connect("utun9")
-	h.flushed = nil
+	h.ended = nil
 
 	if err := h.ks.Update(t.Context(), TunnelRef{Name: "utun9"}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(h.flushed, []string{"utun9"}) {
-		t.Fatalf("a tunnel rebuilt under its old name: ended the states of %v", h.flushed)
+	if !slices.Equal(h.ended, []string{"utun9[192.168.1.5]"}) {
+		t.Fatalf("a tunnel rebuilt under its old name: ended flows of %v", h.ended)
 	}
 
-	h.flushed = nil
+	h.ended = nil
 	if err := h.ks.DropTunnelPermit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h.assertLive(pfTailscale{Running: true, Interface: "utun4"})
-	if !slices.Equal(h.flushed, []string{"utun9"}) {
-		t.Fatalf("a dropped tunnel: ended the states of %v", h.flushed)
+	if !slices.Equal(h.ended, []string{"utun9[192.168.1.5]"}) {
+		t.Fatalf("a dropped tunnel: ended flows of %v", h.ended)
 	}
 
 	h.connect("utun9")
@@ -134,6 +142,35 @@ func TestDarwinSteeringEndsWithTheTunnel(t *testing.T) {
 	h.ks.FollowTailscale()
 	if len(h.loads) != loads {
 		t.Fatal("a cleared lock loaded Tailscale's rules")
+	}
+}
+
+// On a new network Tailscale keeps its port, which the old flow would still hold in the tunnel.
+func TestDarwinSteeredFlowsEndWithTheAddressTheyCameFrom(t *testing.T) {
+	h := newDarwinTailscaleHarness(t)
+	h.running = true
+	h.connect("utun9")
+	h.ended = nil
+
+	h.locals = []netip.Addr{homeAddr, cafeAddr}
+	h.ks.FollowTailscale()
+	if len(h.ended) != 0 {
+		t.Fatalf("every address is still there, yet it ended flows of %v", h.ended)
+	}
+	h.locals = []netip.Addr{cafeAddr}
+	h.ks.FollowTailscale()
+	h.ks.FollowTailscale()
+	if !slices.Equal(h.ended, []string{"utun9[192.168.1.5]"}) {
+		t.Fatalf("ended flows of %v, want once those of the address that went", h.ended)
+	}
+
+	// The network changes, and the tunnel is rebuilt before the next look.
+	h.ended, h.locals = nil, []netip.Addr{homeAddr}
+	if err := h.ks.Update(t.Context(), TunnelRef{Name: "utun9"}); err != nil {
+		t.Fatal(err)
+	}
+	if last := h.ended[len(h.ended)-1]; !slices.Contains(h.ended, "utun9[10.20.0.7]") || last != "utun9[192.168.1.5]" {
+		t.Fatalf("ended flows of %v, want those of both networks", h.ended)
 	}
 }
 

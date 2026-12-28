@@ -86,10 +86,12 @@ type darwinKillSwitch struct {
 	shared []string
 
 	// Also under opMu. tunnel is the interface the live lock passes; tailscale is what its Tailscale
-	// anchors hold, and tailscaleWarned the last failure to load them that was told.
+	// anchors hold, tailscaleWarned the last failure to load them that was told, and steeredFrom the
+	// addresses of the Mac that flows were steered from.
 	tunnel          string
 	tailscale       pfTailscale
 	tailscaleWarned string
+	steeredFrom     []netip.Addr
 
 	// Cached pf probe, so a 1Hz status poll does not fork pfctl each time.
 	liveAt time.Time
@@ -303,7 +305,7 @@ func (ks *darwinKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error 
 	}
 	// A rebuilt tunnel often gets the old one's name back, with another address.
 	if ks.tailscale.steers() {
-		pfFlushIfaceState(ctx, tunnelInterface)
+		ks.endSteered(ctx, tunnelInterface)
 	}
 
 	st.TunnelInterface = tunnelInterface
@@ -324,7 +326,7 @@ func (ks *darwinKillSwitch) Clear(ctx context.Context) error {
 		return fmt.Errorf("kill switch clear: remove anchor: %w", err)
 	}
 	if ks.tailscale.steers() {
-		pfFlushIfaceState(ctx, ks.tailscale.Tunnel)
+		ks.endSteered(ctx, ks.tailscale.Tunnel)
 	}
 	ks.forgetAnchors()
 
@@ -435,7 +437,7 @@ func (ks *darwinKillSwitch) setSplit(ctx context.Context, next splitPermits) err
 
 // forgetAnchors records that the anchors are gone, and everything they held with them.
 func (ks *darwinKillSwitch) forgetAnchors() {
-	ks.pfSplit, ks.tunnel, ks.tailscale = splitPermits{}, "", pfTailscale{}
+	ks.pfSplit, ks.tunnel, ks.tailscale, ks.steeredFrom = splitPermits{}, "", pfTailscale{}, nil
 	readyForSteering(false)
 }
 
