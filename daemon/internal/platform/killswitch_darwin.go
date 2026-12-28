@@ -190,6 +190,11 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 	var prev KillSwitchState
 	// Counts one from before this process too: its rules outlive a daemon that crashed.
 	live := pfIsEnabled(ctx) && pfVerifyLive(ctx) == nil
+	// The file of a lock that is saved as on stays, whatever happens here: the boot job loads it.
+	keep := live
+	if saved, err := loadKillSwitchState(); err == nil && saved.Active {
+		keep = true
+	}
 	if wasActive {
 		prev, err = loadKillSwitchState()
 		if err != nil {
@@ -222,7 +227,7 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 			defer cancel()
 			if !wasActive {
 				_ = pfDisable(cleanupCtx, token)
-				if !live {
+				if !keep {
 					_ = pfRemoveAnchor(cleanupCtx)
 				}
 				ks.forgetAnchors()
@@ -240,7 +245,7 @@ func (ks *darwinKillSwitch) enable(ctx context.Context, endpointHosts []string, 
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), pfCleanupGrace)
 			defer cancel()
 			_ = pfDisable(cleanupCtx, token)
-			if !wasActive && !live {
+			if !wasActive && !keep {
 				_ = pfRemoveAnchor(cleanupCtx)
 				ks.forgetAnchors()
 			}
@@ -519,7 +524,11 @@ func applyPFAnchor(ctx context.Context, r ksRules, egressGID int) error {
 	}
 
 	if err := hookPFAnchor(ctx); err != nil {
-		return err
+		// Another program's mistake in pf.conf must not keep the lock out.
+		if ownErr := loadPFOwnMainRules(ctx); ownErr != nil {
+			return fmt.Errorf("%w; a main ruleset of our own did not load either: %v", err, ownErr)
+		}
+		KillSwitchWarn("kill switch: loaded a main ruleset of our own: %v", err)
 	}
 	if out, err := exec.CommandContext(ctx, "pfctl", "-a", pfAnchorName, "-f", pfAnchorFilePath).CombinedOutput(); err != nil {
 		return fmt.Errorf("load pf anchor: %w (%s)", err, strings.TrimSpace(string(out)))
@@ -551,6 +560,15 @@ func hookPFAnchor(ctx context.Context) error {
 	_ = file.Close()
 	if out, err := exec.CommandContext(ctx, "pfctl", "-f", pfConfPath).CombinedOutput(); err != nil {
 		return fmt.Errorf("reload pf.conf: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func loadPFOwnMainRules(ctx context.Context) error {
+	cmd := exec.CommandContext(ctx, "pfctl", "-f", "-")
+	cmd.Stdin = strings.NewReader(strings.Join(pfOwnMainRules(pfAnchorLine, pfLoadAnchorLine), "\n") + "\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

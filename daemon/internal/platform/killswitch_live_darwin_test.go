@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -94,4 +95,67 @@ func TestLivePFLockStaysInForce(t *testing.T) {
 	if !nobodyReaches() {
 		t.Error("cleared, yet nothing gets out")
 	}
+}
+
+// A line in /etc/pf.conf that names a file that is gone fails all of it. The lock has to hold
+// without it: when it goes on, after another program has emptied pf, and from the boot job.
+func TestLivePFLockHoldsWithABrokenPFConf(t *testing.T) {
+	requireLivePF(t)
+	if !nobodyReaches() {
+		t.Skipf("%s is not reachable from this machine", liveTarget)
+	}
+	t.Setenv("PANGEA_APP_SUPPORT_DIR", t.TempDir())
+	conf, err := os.ReadFile(pfConfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := &darwinKillSwitch{}
+	t.Cleanup(func() {
+		_ = os.WriteFile(pfConfPath, conf, 0o644)
+		_ = exec.Command("/sbin/pfctl", "-f", pfConfPath).Run()
+	})
+	t.Cleanup(func() {
+		if err := ks.Clear(context.Background()); err != nil {
+			t.Errorf("Clear: %v", err)
+		}
+	})
+	if err := os.WriteFile(pfConfPath, append(conf, "anchor \"pangea-gone\"\nload anchor \"pangea-gone\" from \"/etc/pf.anchors/pangea-gone\"\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if exec.Command("/sbin/pfctl", "-n", "-f", pfConfPath).Run() == nil {
+		t.Fatal("pf takes the broken file; the test would prove nothing")
+	}
+	blocked := func(when string) {
+		t.Helper()
+		if err := verifyPFAnchorLive(t.Context()); err != nil || !pfEnabled(t.Context()) || nobodyReaches() {
+			t.Errorf("%s: the lock is not in force (%v)", when, err)
+		}
+	}
+	empty := func() {
+		t.Helper()
+		_ = exec.Command("/sbin/pfctl", "-F", "all").Run()
+		if !nobodyReaches() {
+			t.Errorf("with pf empty %s is still out of reach; the test would prove nothing", liveTarget)
+		}
+	}
+
+	empty()
+	if err := ks.Enable(t.Context(), []string{"192.0.2.1"}, false, true); err != nil {
+		t.Fatal(err)
+	}
+	blocked("locked")
+	empty()
+	if restored, err := ks.Reassert(t.Context()); !restored || err != nil {
+		t.Errorf("the lock was not put back: %v (%v)", restored, err)
+	}
+	blocked("put back")
+
+	// As after a restart: the file is all there is.
+	empty()
+	_ = exec.Command("/sbin/pfctl", "-a", pfAnchorName, "-F", "all").Run()
+	_ = exec.Command("/sbin/pfctl", "-d").Run()
+	if out, err := exec.Command("/bin/sh", "-c", bootJob(t, pfAnchorFilePath)).CombinedOutput(); err != nil {
+		t.Errorf("the boot job: %v\n%s", err, out)
+	}
+	blocked("booted")
 }

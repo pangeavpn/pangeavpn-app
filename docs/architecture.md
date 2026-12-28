@@ -538,7 +538,9 @@ boot-time twins of the persistent filters to cover the window before the Base
 Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
 `network-pre.target`, but after any firewall service, since those may start by
 emptying the kernel's rules; it tries three times before it gives up. macOS
-enables pf from a LaunchDaemon whenever a kill switch anchor is on disk.
+enables pf from a LaunchDaemon whenever a kill switch anchor is on disk. If
+`/etc/pf.conf` doesn't load, because another program left a mistake in it, the
+lock is loaded with a main ruleset of our own, at boot and by the daemon.
 
 **While it's on**, the health loop looks at the live rules every few seconds,
 connected or not, and puts them back if another program has flushed, disabled or

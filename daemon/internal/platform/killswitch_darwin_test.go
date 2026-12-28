@@ -4,6 +4,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -53,4 +54,23 @@ func TestDarwinKillSwitch_ActiveDoesNotBlockBehindEnable(t *testing.T) {
 	cancelEnable()
 	close(release)
 	<-enableDone
+}
+
+// The boot job loads the lock from its anchor file. Emptied after a failed start, a lock that is
+// saved as on would be gone at the next boot too.
+func TestDarwinFailedEnableKeepsTheFileOfASavedLock(t *testing.T) {
+	for name, saved := range map[string]bool{"a new lock": false, "a saved lock": true} {
+		h := newDarwinSplitHarness(t)
+		pfApply = func(context.Context, ksRules, int) error { return errors.New("pfctl: resource busy") }
+		pfVerifyLive = func(context.Context) error { return errors.New("no rules") }
+		if err := saveKillSwitchState(KillSwitchState{Active: saved, Locked: saved, Version: KillSwitchStateVersion}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, saved); err == nil {
+			t.Fatalf("%s: Enable succeeded without rules", name)
+		}
+		if kept := h.removals == 0; kept != saved {
+			t.Errorf("%s: file kept %v, want %v", name, kept, saved)
+		}
+	}
 }
