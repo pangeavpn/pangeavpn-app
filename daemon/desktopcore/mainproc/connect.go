@@ -486,8 +486,17 @@ func (m *Main) reusableProfileForServer(serverID, entryServerID string) any {
 	return nil
 }
 
-func (m *Main) provisionProfileForServer(serverID string, ctx context.Context, entryServerID string) (any, error) {
+func (m *Main) provisionProfileForServer(serverID string, ctx context.Context, entryServerID string) (_ any, err error) {
 	m.permitHubBeforeProvisioning()
+	defer func() {
+		// The hub knows one key per device. Unless it was never reached, it may have dropped the peer of every
+		// other server for one we now know nothing about, so none of those is good for a reconnect any more.
+		var unreached *api.HubUnreachableError
+		if err != nil && !errors.As(err, &unreached) && m.provisionedProfiles.Len() > 0 {
+			m.provisionedProfiles = store.NewProfileRecords()
+			m.spawn(func() { m.persistProvisionedProfiles() })
+		}
+	}()
 	prof, err := awaitCtx(m, ctx, func(ctx context.Context) (*clientkit.OrderedJSObject, error) {
 		return m.api.Provision(ctx, serverID, entryServerID)
 	})
