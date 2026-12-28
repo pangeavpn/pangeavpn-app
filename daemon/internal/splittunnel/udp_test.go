@@ -309,12 +309,13 @@ func TestUDPOwnerChangeTearsSessionDown(t *testing.T) {
 	udpExchange(t, c, a, []byte("mine"), []byte("mine"))
 	egressAddr := srv.lastSource(t)
 	writes := h.eg.udpWrites.Load()
+	waitFor(t, 3*time.Second, "the first owner check", func() bool { return h.cls.valCalls.Load() > 0 })
 
 	h.cls.setOwner(43060, 4242, false, appChat)
 	start := time.Now()
 	waitFor(t, 3*time.Second, "session torn", func() bool { return h.c.Status().BypassUDP == 0 })
-	if d := time.Since(start); d > 1600*time.Millisecond {
-		t.Fatalf("session torn after %v; the revalidator runs every second", d)
+	if d := time.Since(start); d > 900*time.Millisecond {
+		t.Fatalf("session torn after %v; the revalidator runs four times a second", d)
 	}
 	send(t, c, a, "old peer")
 	send(t, c, dst(remoteB, 9401), "new peer")

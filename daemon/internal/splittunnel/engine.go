@@ -93,10 +93,10 @@ var defaultLimits = limits{
 	udpCreating:      64,
 	udpPeers:         4096,
 	udpSendQ:         64,
-	udpFresh:         time.Second,
+	udpFresh:         250 * time.Millisecond,
 	udpRevalidate:    30 * time.Second,
 	udpIdle:          2 * time.Minute,
-	validateEvery:    time.Second,
+	validateEvery:    250 * time.Millisecond, // how long a port's next program can pass for the app, off Linux
 	validateStale:    5 * time.Second,
 	failSafeBase:     5 * time.Second,
 	failSafeMax:      60 * time.Second,
