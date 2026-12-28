@@ -647,6 +647,13 @@ the server sends, from the real address, for a minute or two.
 The anchor's two block rules are `quick`: macOS adds rules after ours for
 Internet Sharing and virtual machines, and the last match would win.
 
+**Blocked IPv6 is diverted, not refused.** When a pf rule blocks an IPv6 packet,
+macOS 15 and older give the program that sent it no result, only a senseless
+number. Programs written in Go crash over that, Tailscale and our own among them.
+A diverted packet counts as sent. So the anchor sends such packets towards the
+loopback interface, and its first rule drops them there. Whatever isn't diverted
+still meets the block.
+
 **Closed ports stay silent on Windows.** Windows answers a packet for a closed
 port, or for a connection that ended before the lock, with a reset or "port
 unreachable" from the real address. The layers that hold connections back don't

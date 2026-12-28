@@ -137,7 +137,7 @@ func TestBuildPFRules_AllowLANStillBlocksResolversOnTheLAN(t *testing.T) {
 	}
 	tunnel := strings.Index(rules, "pass out quick on utun9 all")
 	v4Block := strings.Index(rules, "block out quick inet proto { tcp udp } to 192.168.0.0/16 port { 53 853 }")
-	v6Block := strings.Index(rules, "block out quick inet6 proto { tcp udp } to fc00::/7 port { 53 853 }")
+	v6Block := strings.Index(rules, "route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag "+pfDropTag)
 	lan := strings.Index(rules, "pass out quick inet to 10.0.0.0/8")
 	if v4Block < 0 || v6Block < 0 {
 		t.Fatalf("resolver blocks missing under allowLAN:\n%s", rules)
@@ -152,6 +152,31 @@ func TestBuildPFRules_AllowLANStillBlocksResolversOnTheLAN(t *testing.T) {
 	}
 	if strings.Contains(without, "port { 53 853 }") {
 		t.Fatalf("resolver blocks emitted with allowLAN off and no split permits:\n%s", without)
+	}
+}
+
+// Where a rule stops IPv6 it has to divert the packet, and the first rule of all has to end it there.
+func TestPFDivertsBlockedIPv6AndDropsItOnTheWay(t *testing.T) {
+	for _, tunnel := range []string{"utun9", ""} {
+		rules, err := buildPFRules(lockRules([]string{"198.51.100.20"}, tunnel, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(rules), "\n")
+		if lines[0] != "block out quick on lo0 all tagged PANGEA_DROP" {
+			t.Errorf("the first rule is %q: what is diverted gets out on the loopback interface", lines[0])
+		}
+		if got := lines[len(lines)-3]; got != "pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP" {
+			t.Errorf("%q precedes the block of all else", got)
+		}
+		for _, line := range lines {
+			if strings.HasPrefix(line, "block out") && strings.Contains(line, "inet6") {
+				t.Errorf("%q leaves the sender without a result", line)
+			}
+			if strings.Contains(line, pfDropTag) && line != lines[0] && !strings.Contains(line, " route-to lo0 ") {
+				t.Errorf("%q lets out what should be dropped", line)
+			}
+		}
 	}
 }
 
@@ -248,7 +273,7 @@ func TestBuildPFRules_SplitRangesPassButResolversInThemDoNot(t *testing.T) {
 
 func TestBuildPFRules_SplitEgressPassesTheGroupExceptToResolvers(t *testing.T) {
 	rules := pfEvaluatedRules(t, splitRules([]string{"198.51.100.20"}, "utun9", false, splitPermits{Egress: true}), 437)
-	block := pfLineIndex(rules, "block out quick proto { tcp udp } to any port { 53 853 } group 437")
+	block := pfLineIndex(rules, "block out quick inet proto { tcp udp } to any port { 53 853 } group 437")
 	pass := pfLineIndex(rules, "pass out quick inet proto { tcp udp } from any to any group 437")
 	blockAll := pfLineIndex(rules, pfBlockOut)
 	if block < 0 || pass < 0 || !(block < pass && pass < blockAll) {

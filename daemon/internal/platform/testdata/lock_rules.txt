@@ -49,12 +49,14 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.
 iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
 pass in quick inet proto udp from any port 67 to any port 68 no state
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -108,6 +110,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.
 iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -116,6 +119,7 @@ pass out quick inet6 proto { tcp udp } to 2001:db8::10
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
 pass in quick inet proto udp from any port 67 to any port 68 no state
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -175,6 +179,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -183,6 +188,7 @@ pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
 pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -287,6 +293,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -d 255.255.255.255/32 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -d 100.64.0.0/10 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -301,9 +308,9 @@ block out quick inet proto { tcp udp } to 169.254.0.0/16 port { 53 853 }
 block out quick inet proto { tcp udp } to 224.0.0.0/4 port { 53 853 }
 block out quick inet proto { tcp udp } to 255.255.255.255/32 port { 53 853 }
 block out quick inet proto { tcp udp } to 100.64.0.0/10 port { 53 853 }
-block out quick inet6 proto { tcp udp } to fe80::/10 port { 53 853 }
-block out quick inet6 proto { tcp udp } to ff02::/16 port { 53 853 }
-block out quick inet6 proto { tcp udp } to fc00::/7 port { 53 853 }
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fe80::/10 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to ff02::/16 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag PANGEA_DROP
 pass out quick inet to 10.0.0.0/8
 pass in quick inet from 10.0.0.0/8
 pass out quick inet to 172.16.0.0/12
@@ -322,6 +329,7 @@ pass out quick inet6 to ff02::/16
 pass out quick inet6 to fc00::/7
 pass in quick inet6 from fc00::/7
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -418,6 +426,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -d 255.255.255.255/32 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -d 100.64.0.0/10 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -430,9 +439,9 @@ block out quick inet proto { tcp udp } to 169.254.0.0/16 port { 53 853 }
 block out quick inet proto { tcp udp } to 224.0.0.0/4 port { 53 853 }
 block out quick inet proto { tcp udp } to 255.255.255.255/32 port { 53 853 }
 block out quick inet proto { tcp udp } to 100.64.0.0/10 port { 53 853 }
-block out quick inet6 proto { tcp udp } to fe80::/10 port { 53 853 }
-block out quick inet6 proto { tcp udp } to ff02::/16 port { 53 853 }
-block out quick inet6 proto { tcp udp } to fc00::/7 port { 53 853 }
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fe80::/10 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to ff02::/16 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag PANGEA_DROP
 pass out quick inet to 10.0.0.0/8
 pass in quick inet from 10.0.0.0/8
 pass out quick inet to 172.16.0.0/12
@@ -451,6 +460,7 @@ pass out quick inet6 to ff02::/16
 pass out quick inet6 to fc00::/7
 pass in quick inet6 from fc00::/7
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -531,6 +541,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -d 198.51.100.0/24 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -s 198.51.100.0/24 -m conntrack --ctdir REPLY -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -540,6 +551,7 @@ pass out quick on utun9 all keep state (if-bound)
 block out quick inet proto { tcp udp } to 198.51.100.0/24 port { 53 853 }
 pass out quick inet to 198.51.100.0/24
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -605,15 +617,17 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
 pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
-block out quick proto { tcp udp } to any port { 53 853 } group 4242
+block out quick inet proto { tcp udp } to any port { 53 853 } group 4242
 pass out quick inet proto { tcp udp } from any to any group 4242
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -679,6 +693,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -688,6 +703,7 @@ pass out quick on utun9 all keep state (if-bound)
 block out quick inet proto { tcp udp } to 198.51.100.80 port { 53 853 }
 pass out quick inet proto tcp to 198.51.100.80 group 4242
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -747,6 +763,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -754,6 +771,7 @@ pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
 pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -812,6 +830,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -819,6 +838,7 @@ pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
 pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick on utun9 all keep state (if-bound)
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -936,6 +956,7 @@ iptables -w 5 -A PANGEAVPN_KS_FWD -d 198.51.100.0/24 -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -s 198.51.100.0/24 -m conntrack --ctdir REPLY -j ACCEPT
 iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
 ---- pf
+block out quick on lo0 all tagged PANGEA_DROP
 pass out quick on lo0 all no state
 pass in quick on lo0 all no state
 anchor "tailscale"
@@ -950,9 +971,9 @@ block out quick inet proto { tcp udp } to 169.254.0.0/16 port { 53 853 }
 block out quick inet proto { tcp udp } to 224.0.0.0/4 port { 53 853 }
 block out quick inet proto { tcp udp } to 255.255.255.255/32 port { 53 853 }
 block out quick inet proto { tcp udp } to 100.64.0.0/10 port { 53 853 }
-block out quick inet6 proto { tcp udp } to fe80::/10 port { 53 853 }
-block out quick inet6 proto { tcp udp } to ff02::/16 port { 53 853 }
-block out quick inet6 proto { tcp udp } to fc00::/7 port { 53 853 }
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fe80::/10 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to ff02::/16 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag PANGEA_DROP
 pass out quick inet to 10.0.0.0/8
 pass in quick inet from 10.0.0.0/8
 pass out quick inet to 172.16.0.0/12
@@ -972,11 +993,12 @@ pass out quick inet6 to fc00::/7
 pass in quick inet6 from fc00::/7
 block out quick inet proto { tcp udp } to 198.51.100.0/24 port { 53 853 }
 pass out quick inet to 198.51.100.0/24
-block out quick proto { tcp udp } to any port { 53 853 } group 4242
+block out quick inet proto { tcp udp } to any port { 53 853 } group 4242
 pass out quick inet proto { tcp udp } from any to any group 4242
 block out quick inet proto { tcp udp } to 198.51.100.80 port { 53 853 }
 pass out quick inet proto tcp to 198.51.100.80 group 4242
 anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
 block out quick all
 block in quick all
 
@@ -991,6 +1013,7 @@ pass out quick on utun4 inet to { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168
 pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state
 pass in quick on utun4 inet from { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
 pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state
+pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP
 block quick on utun4 all
 ---- pf steering anchor
 ---- pf translation
@@ -1012,6 +1035,7 @@ pass out quick on utun4 inet to { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168
 pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state
 pass in quick on utun4 inet from { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
 pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state
+pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP
 block quick on utun4 all
 ---- pf steering anchor
 ---- pf translation
@@ -1022,6 +1046,7 @@ pass out quick on utun4 inet to { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168
 pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state
 pass in quick on utun4 inet from { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
 pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state
+pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP
 block quick on utun4 all
 pass out quick on utun9 inet proto { tcp udp } all tagged PANGEA_STEER keep state (if-bound)
 block return-rst out quick on utun9 inet proto tcp all tagged PANGEA_STEER

@@ -63,6 +63,7 @@ func pfTailscaleRules(t pfTailscale) []string {
 			fmt.Sprintf("pass out quick on %s inet6 to %s no state", t.Interface, v6),
 			fmt.Sprintf("pass in quick on %s inet from %s no state", t.Interface, v4),
 			fmt.Sprintf("pass in quick on %s inet6 from %s no state", t.Interface, v6),
+			pfDropV6(t.Interface, "all"),
 			fmt.Sprintf("block quick on %s all", t.Interface),
 		)
 	}

@@ -309,6 +309,63 @@ func TestLivePFTailscaleInterfaceCarriesOnlyTheTailnet(t *testing.T) {
 	}
 }
 
+// A program has to get a result for an IPv6 packet that the lock stops: macOS up to version 15 leaves
+// it with a senseless one when a block rule does that, and Go programs crash.
+func TestLivePFBlockedIPv6GivesTheSenderAResult(t *testing.T) {
+	requireLivePF(t)
+	ours, other := newLiveUtun(t, "10.99.0.2"), newLiveUtun(t, "2001:db8:77::1")
+	const host = "2001:db8:77::5"
+	liveRun(t, "/sbin/route", "-n", "add", "-inet6", "-host", host, "-interface", other.name)
+	conn, err := net.Dial("udp6", "["+host+"]:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if other.arrival(conn, "["+host+"]:443", 10*time.Second) == nil {
+		t.Fatal("nothing gets through even without a lock")
+	}
+	payload := make([]byte, 1200) // more than any file descriptor's number, which is what an Apple chip returns
+	write := func() (n int, err error) {
+		raw, rawErr := conn.(*net.UDPConn).SyscallConn()
+		if rawErr != nil {
+			t.Fatal(rawErr)
+		}
+		if ctlErr := raw.Control(func(fd uintptr) { n, err = unix.Write(int(fd), payload) }); ctlErr != nil {
+			t.Fatal(ctlErr)
+		}
+		return n, err
+	}
+	liveLock(t, ours.name, false)
+	time.Sleep(300 * time.Millisecond)
+	for len(other.seen) > 0 {
+		<-other.seen
+	}
+	for range 5 {
+		if n, err := write(); n != len(payload) && err == nil {
+			t.Fatalf("a write of %d bytes says it wrote %d", len(payload), n)
+		}
+	}
+	// The same for a connection: one that seems to be there at once wins over IPv4.
+	fd, err := unix.Socket(unix.AF_INET6, unix.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err := unix.SetNonblock(fd, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Connect(fd, &unix.SockaddrInet6{Port: 443, Addr: netip.MustParseAddr(host).As16()}); err == nil {
+		t.Error("a blocked connection seems to have been made")
+	} else {
+		t.Logf("connect: %v", err)
+	}
+	select {
+	case packet := <-other.seen:
+		t.Errorf("a packet got out: % x", packet[:min(len(packet), 60)])
+	case <-time.After(time.Second):
+	}
+}
+
 // TestStandInForTailscaled is what fakeTailscaled runs, never a test of its own.
 func TestStandInForTailscaled(t *testing.T) {
 	if os.Getenv("PANGEA_STAND_IN") != "1" {

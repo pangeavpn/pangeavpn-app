@@ -12,6 +12,11 @@ import (
 const (
 	pfBlockOut = "block out quick all"
 	pfBlockIn  = "block in quick all"
+
+	// pfDropTag marks what pfDropV6 diverts, for the rule that then drops it.
+	pfDropTag     = "PANGEA_DROP"
+	pfDropTagged  = "block out quick on lo0 all tagged " + pfDropTag
+	pfNotLoopback = "! lo0"
 )
 
 var tunnelNamePattern = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
@@ -19,6 +24,14 @@ var tunnelNamePattern = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 // pfSplitAnchor is the child anchor holding the split rules in kernel memory only:
 // the boot job reloads the anchor file, which must never re-arm them.
 const pfSplitAnchor = "split"
+
+// pfDropV6 is "block out quick on" for IPv6. macOS up to version 15 gives a program whose IPv6 packet
+// a block rule stops no result at all, so it reads whatever the register held as the count of bytes
+// sent. Go programs crash over that (golang/go#61060), Tailscale and ours among them. A diverted
+// packet counts as sent; pfDropTagged ends it before it reaches the loopback interface.
+func pfDropV6(on, match string) string {
+	return fmt.Sprintf("pass out quick on %s route-to lo0 inet6 %s no state tag %s", on, match, pfDropTag)
+}
 
 // Untagged so the ruleset text is testable off-macOS; applying it lives in
 // killswitch_darwin.go.
@@ -32,6 +45,8 @@ func buildPFRules(r ksRules) (string, error) {
 	}
 
 	var rules []string
+
+	rules = append(rules, pfDropTagged)
 
 	// Loopback must be stateless: macOS pf drops stateful loopback TCP
 	// (unchecksummed TSO segments), which cut the app off from the daemon.
@@ -72,7 +87,7 @@ func buildPFRules(r ksRules) (string, error) {
 
 	// quick, or the last matching rule would win: macOS adds anchors of its own after ours, and the
 	// one for Internet Sharing and virtual machines passes everything on the network card.
-	rules = append(rules, pfBlockOut, pfBlockIn)
+	rules = append(rules, pfDropV6(pfNotLoopback, "all"), pfBlockOut, pfBlockIn)
 
 	return strings.Join(rules, "\n") + "\n", nil
 }
@@ -136,7 +151,7 @@ func pfAllowLANRules() []string {
 		rules = append(rules, fmt.Sprintf("block out quick inet proto { tcp udp } to %s port { 53 853 }", cidr))
 	}
 	for _, cidr := range LANAllowPrefixesV6 {
-		rules = append(rules, fmt.Sprintf("block out quick inet6 proto { tcp udp } to %s port { 53 853 }", cidr))
+		rules = append(rules, pfDropV6(pfNotLoopback, fmt.Sprintf("proto { tcp udp } to %s port { 53 853 }", cidr)))
 	}
 	for _, cidr := range LANAllowPrefixes {
 		rules = append(rules, fmt.Sprintf("pass out quick inet to %s", cidr))
@@ -240,7 +255,7 @@ func pfSplitRules(split splitPermits, egressGID int) []string {
 		rules = append(rules, fmt.Sprintf("pass out quick inet to %s", cidr))
 	}
 	if split.Egress && egressGID > 0 {
-		rules = append(rules, fmt.Sprintf("block out quick proto { tcp udp } to any port { 53 853 } group %d", egressGID))
+		rules = append(rules, fmt.Sprintf("block out quick inet proto { tcp udp } to any port { 53 853 } group %d", egressGID))
 		rules = append(rules, fmt.Sprintf("pass out quick inet proto { tcp udp } from any to any group %d", egressGID))
 	}
 	return append(rules, pfDaemonEgressRules(split.DaemonIPs, egressGID)...)

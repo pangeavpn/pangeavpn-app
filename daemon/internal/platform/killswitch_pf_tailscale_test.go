@@ -29,7 +29,7 @@ func TestPFLockHooksTailscaleFirstAndSteeringLast(t *testing.T) {
 		}
 		last = at
 	}
-	if strings.Contains(rules, "route-to") || strings.Contains(rules, pfSteerTag) {
+	if strings.Contains(strings.ReplaceAll(rules, " route-to lo0 ", ""), "route-to") || strings.Contains(rules, pfSteerTag) {
 		t.Fatalf("the anchor file, which the boot job loads, steers:\n%s", rules)
 	}
 }
@@ -41,6 +41,7 @@ func TestPFTailscaleRulesPermitOnlyPrivateDestinations(t *testing.T) {
 		"pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state",
 		"pass in quick on utun4 inet from " + v4 + " no state",
 		"pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state",
+		"pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP",
 		"block quick on utun4 all",
 	}
 	if got := pfTailscaleRules(pfTailscale{Running: true, Interface: "utun4"}); !slices.Equal(got, want) {
