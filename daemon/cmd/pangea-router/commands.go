@@ -1,0 +1,188 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
+)
+
+func sortByLoad(list []server) {
+	slices.SortStableFunc(list, func(a, b server) int { return cmp.Compare(a.Load, b.Load) })
+}
+
+func (s *service) serve(conn net.Conn) {
+	defer conn.Close()
+	var req request
+	if json.NewDecoder(conn).Decode(&req) != nil {
+		return
+	}
+	text, err := s.handle(req)
+	a := answer{Text: text, Done: true}
+	if err != nil {
+		a.Error = err.Error()
+	}
+	_ = json.NewEncoder(conn).Encode(a)
+}
+
+func (s *service) handle(req request) (string, error) {
+	switch req.Command {
+	case "login":
+		return s.signInAnswer(s.channel(bridge.ChAuthLogin, req.Arg))
+	case "browser-start":
+		return s.browserStart()
+	case "browser-code":
+		return s.signInAnswer(s.channel(bridge.ChAuthBrowserSignInCode, req.Arg))
+	case "logout":
+		if _, err := s.disconnect(); err != nil {
+			return "", err
+		}
+		_, err := s.channel(bridge.ChAuthLogout)
+		return "Signed out.", err
+	case "servers":
+		list, err := s.servers()
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		for _, sv := range list {
+			fmt.Fprintf(&b, "%-24s %s\n", sv.ID, sv.Name)
+		}
+		return strings.TrimRight(b.String(), "\n"), nil
+	case "connect":
+		return s.connectCommand(req.Arg)
+	case "disconnect":
+		return s.disconnect()
+	case "status":
+		return s.statusText()
+	}
+	return "", fmt.Errorf("unknown command %q", req.Command)
+}
+
+func (s *service) signInAnswer(raw json.RawMessage, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	var st struct {
+		Authenticated bool   `json:"authenticated"`
+		Error         string `json:"error"`
+		FriendlyName  string `json:"friendlyName"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return "", err
+	}
+	if !st.Authenticated {
+		return "", fmt.Errorf("sign-in failed: %s", st.Error)
+	}
+	return fmt.Sprintf("Signed in. This router is called %q in your device list.", st.FriendlyName), nil
+}
+
+func (s *service) browserStart() (string, error) {
+	select {
+	case <-s.signInURL:
+	default:
+	}
+	raw, err := s.channel(bridge.ChAuthBrowserSignInStart)
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		OK          bool   `json:"ok"`
+		PairingCode string `json:"pairingCode"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return "", err
+	}
+	if !res.OK {
+		return "", errors.New("could not start the browser sign-in")
+	}
+	select {
+	case url := <-s.signInURL:
+		return fmt.Sprintf("Open this address in a browser:\n\n  %s\n\nIt should show the pairing code %s.", url, res.PairingCode), nil
+	case <-time.After(5 * time.Second):
+		return "", errors.New("the core gave no address to open")
+	}
+}
+
+func (s *service) connectCommand(id string) (string, error) {
+	if !s.signedIn() {
+		return "", errors.New("not signed in; run: pangea-router login")
+	}
+	s.mu.Lock()
+	w := s.want
+	s.mu.Unlock()
+	if id != "" {
+		list, err := s.servers()
+		if err != nil {
+			return "", err
+		}
+		if !slices.ContainsFunc(list, func(sv server) bool { return sv.ID == id }) {
+			return "", fmt.Errorf("no server %q; run: pangea-router servers", id)
+		}
+		w.Server = id
+	}
+	w.On = true
+	if err := s.setWanted(w); err != nil {
+		return "", err
+	}
+	s.syncNetwork(w, status{}, false)
+	text, err := s.connect()
+	if err != nil {
+		return "", fmt.Errorf("%w\nThe LAN stays offline while the router keeps trying; pangea-router disconnect ends that", err)
+	}
+	s.tick()
+	return text, nil
+}
+
+func (s *service) disconnect() (string, error) {
+	if err := s.setWanted(wanted{Server: s.chosen()}); err != nil {
+		return "", err
+	}
+	_, _ = s.channel(bridge.ChCancelConnect)
+	_, err := s.channel(bridge.ChDisconnect)
+	// Even if the daemon failed: the user asked for the internet without the VPN.
+	s.netMu.Lock()
+	defer s.netMu.Unlock()
+	removeNetwork()
+	clear(s.chains)
+	s.lastTun = ""
+	return "Disconnected. The LAN is not behind the VPN now.", err
+}
+
+func (s *service) chosen() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.want.Server
+}
+
+func (s *service) statusText() (string, error) {
+	st, err := s.status()
+	if err != nil {
+		return "", fmt.Errorf("the daemon does not answer: %w", err)
+	}
+	s.mu.Lock()
+	want, lastError := s.want, s.lastError
+	s.mu.Unlock()
+	var b strings.Builder
+	fmt.Fprintf(&b, "State:       %s\n", st.State)
+	for _, line := range [][2]string{{"Server", st.ServerID}, {"Transport", st.ActiveTransport}, {"Tunnel", tunnelInterface()}, {"Detail", st.Detail}, {"Last error", lastError}} {
+		if line[1] != "" {
+			fmt.Fprintf(&b, "%-12s %s\n", line[0]+":", line[1])
+		}
+	}
+	fmt.Fprintf(&b, "Kill switch: %s\nStay on:     %s\nSigned in:   %s", yes(st.KillSwitchActive), yes(want.On), yes(s.signedIn()))
+	return b.String(), nil
+}
+
+func yes(v bool) string {
+	if v {
+		return "yes"
+	}
+	return "no"
+}

@@ -1,0 +1,83 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestGuardRefusesWhatNoTunnelTook(t *testing.T) {
+	v4, v6 := guardRules()
+	for _, br := range lanBridges {
+		var prefs []string
+		for _, r := range v4 {
+			if slices.Contains(r, br) {
+				prefs = append(prefs, r[1])
+			}
+		}
+		if !slices.IsSorted(prefs) || prefs[len(prefs)-1] != prefBlock {
+			t.Errorf("%s: order %v", br, prefs)
+		}
+		if !slices.ContainsFunc(v6, func(r []string) bool { return slices.Contains(r, br) && slices.Contains(r, "prohibit") }) {
+			t.Errorf("%s: IPv6 may leave", br)
+		}
+	}
+}
+
+func TestFirewallKeepsStrangersOut(t *testing.T) {
+	for _, tun := range []string{"", "tun9"} {
+		for _, c := range firewallPlan(tun) {
+			all := strings.Join(c.rules, "\n")
+			if tun == "" && (strings.Contains(all, "-o  ") || strings.Contains(all, "-i  ")) {
+				t.Errorf("%s names an empty interface:\n%s", c.chain, all)
+			}
+			if c.hook == "FORWARD" {
+				for _, br := range lanBridges {
+					drop := slices.Index(c.rules, "-o "+br+" -m conntrack --ctstate INVALID,NEW -j DROP")
+					if drop < slices.Index(c.rules, "-i br-lan -j RETURN") {
+						t.Errorf("tun %q: no drop towards %s behind the LAN's own:\n%s", tun, br, all)
+					}
+				}
+			}
+			if c.hook == "INPUT" && tun != "" && !strings.Contains(all, "-i "+tun+" -m conntrack --ctstate INVALID,NEW -j DROP") {
+				t.Errorf("the tunnel reaches the router itself:\n%s", all)
+			}
+		}
+	}
+}
+
+func TestRestoreScriptHooksOnce(t *testing.T) {
+	c := firewallPlan("tun9")[0]
+	if n := strings.Count(restoreScript(c, false), "-I FORWARD 1 -j "+c.chain); n != 1 {
+		t.Errorf("%d jumps", n)
+	}
+	if strings.Contains(restoreScript(c, true), "-I ") {
+		t.Error("a second jump")
+	}
+}
+
+func TestResolversFromConfig(t *testing.T) {
+	raw := []byte(`{"profiles":[{"id":"a","wireguard":{"dns":["10.9.9.9"]}},{"id":"b","wireguard":{"configText":"[Interface]\nDNS = 10.8.0.1, example.lan, 1.1.1.1\n[Peer]\n"}}]}`)
+	if got := resolversOf(raw, "b"); !slices.Equal(got, []string{"10.8.0.1", "1.1.1.1"}) {
+		t.Errorf("config text: %v", got)
+	}
+	if got := resolversOf(raw, "a"); !slices.Equal(got, []string{"10.9.9.9"}) {
+		t.Errorf("dns list: %v", got)
+	}
+	if got := resolversOf(raw, "gone"); got != nil {
+		t.Errorf("unknown profile: %v", got)
+	}
+	if dnsmasqConf(nil) != "" {
+		t.Error("no-resolv without a server ends every lookup")
+	}
+}
+
+func TestTunnelOf(t *testing.T) {
+	table := "203.0.113.7 via 192.168.0.1 dev apcli0 \n0.0.0.0/5 dev pangea0 scope link \n8.0.0.0/7 dev pangea0 scope link \n"
+	if got := tunnelOf(table); got != "pangea0" {
+		t.Errorf("got %q", got)
+	}
+	if got := tunnelOf("203.0.113.7 via 192.168.0.1 dev apcli0\n203.0.113.8 dev apcli0\n"); got != "" {
+		t.Errorf("an uplink route taken for the tunnel: %q", got)
+	}
+}

@@ -1,0 +1,385 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore"
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/bridge"
+)
+
+const (
+	tickInterval = 3 * time.Second
+	maxBackoff   = 60 * time.Second
+)
+
+// version is set with -ldflags "-X main.version=...".
+var version = "0.0.0-router"
+
+type service struct {
+	core *desktopcore.Core
+	dir  string
+
+	mu         sync.Mutex
+	want       wanted
+	signInURL  chan string
+	connecting bool
+	retryAt    time.Time
+	backoff    time.Duration
+	lastError  string
+
+	netMu   sync.Mutex // the network is changed by one goroutine at a time
+	chains  map[string]string
+	lastTun string
+}
+
+func runService(dir string) error {
+	if err := os.MkdirAll(dir, 0o711); err != nil {
+		return err
+	}
+	// The core keeps its settings and sign-in below these.
+	for key, value := range map[string]string{"HOME": dir, "XDG_CONFIG_HOME": filepath.Join(dir, "user")} {
+		if err := os.Setenv(key, value); err != nil {
+			return err
+		}
+	}
+	s := &service{
+		core:      desktopcore.New(desktopcore.Options{Version: version}),
+		dir:       dir,
+		want:      loadWanted(dir),
+		signInURL: make(chan string, 1),
+		chains:    map[string]string{},
+	}
+	defer s.core.Close()
+	go s.shell()
+	if s.want.On {
+		if err := applyGuard(); err != nil {
+			log.Printf("guard: %v", err)
+		}
+	}
+	// Not packaged: procd starts the daemon, the core must not.
+	if _, err := s.call("app.ready", map[string]any{"argv": []string{"pangea-router", "--hidden"}, "isPackaged": false}); err != nil {
+		return fmt.Errorf("start the core: %w", err)
+	}
+
+	_ = os.Remove(socketPath)
+	old := syscallUmask(0o077)
+	listener, err := net.Listen("unix", socketPath)
+	syscallUmask(old)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go s.serve(conn)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	tick := time.NewTicker(tickInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			// The rules stay: stopping the service is not Disconnect.
+			return nil
+		case <-tick.C:
+			s.tick()
+		}
+	}
+}
+
+// shell answers what the core asks of a desktop. There is no window, tray or display; an address to
+// open is shown to whoever is signing in.
+func (s *service) shell() {
+	for {
+		raw := s.core.NextEvent(time.Minute)
+		if raw == nil {
+			continue
+		}
+		var ev struct {
+			Type string `json:"type"`
+			Data struct {
+				ID     uint64            `json:"id"`
+				Method string            `json:"method"`
+				Args   []json.RawMessage `json:"args"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(raw, &ev) != nil || ev.Type != "host.call" {
+			continue
+		}
+		if ev.Data.Method == "openExternal" && len(ev.Data.Args) > 0 {
+			var url string
+			if json.Unmarshal(ev.Data.Args[0], &url) == nil {
+				select {
+				case <-s.signInURL:
+				default:
+				}
+				s.signInURL <- url
+			}
+		}
+		if ev.Data.ID == 0 {
+			continue
+		}
+		reply := map[string]any{"id": ev.Data.ID}
+		if ev.Data.Method == "locale" {
+			reply["result"] = "en-US"
+		}
+		if _, err := s.call("host.reply", reply); err != nil {
+			log.Printf("answer %s: %v", ev.Data.Method, err)
+		}
+	}
+}
+
+// call runs a method of the core with an object, or an IPC channel with a list of arguments.
+func (s *service) call(name string, args any) (json.RawMessage, error) {
+	in, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(s.core.Call(name, in), &out); err != nil {
+		return nil, err
+	}
+	if !out.OK {
+		if out.Error == nil {
+			return nil, errors.New("the core gave no reason")
+		}
+		return nil, fmt.Errorf("%s (%s)", out.Error.Message, out.Error.Code)
+	}
+	return out.Result, nil
+}
+
+func (s *service) channel(name string, args ...any) (json.RawMessage, error) {
+	if args == nil {
+		args = []any{}
+	}
+	return s.call(name, args)
+}
+
+type status struct {
+	State            string `json:"state"`
+	Detail           string `json:"detail"`
+	ProfileID        string `json:"profileId"`
+	ServerID         string `json:"serverId"`
+	ActiveTransport  string `json:"activeTransport"`
+	KillSwitchActive bool   `json:"killSwitchActive"`
+	Reconnecting     bool   `json:"reconnecting"`
+	Offline          bool   `json:"offline"`
+}
+
+func (s *service) status() (status, error) {
+	var st status
+	raw, err := s.channel(bridge.ChGetStatus)
+	if err == nil {
+		err = json.Unmarshal(raw, &st)
+	}
+	return st, err
+}
+
+func (s *service) signedIn() bool {
+	raw, err := s.channel(bridge.ChAuthGetState)
+	var st struct {
+		Authenticated bool `json:"authenticated"`
+	}
+	return err == nil && json.Unmarshal(raw, &st) == nil && st.Authenticated
+}
+
+// tick keeps the network as it should be and connects when nobody else is about to.
+func (s *service) tick() {
+	st, err := s.status()
+	s.mu.Lock()
+	want := s.want
+	s.mu.Unlock()
+	s.syncNetwork(want, st, err == nil)
+	if err != nil || !want.On || !needsConnect(st) {
+		return
+	}
+	s.mu.Lock()
+	due := !s.connecting && !time.Now().Before(s.retryAt)
+	s.mu.Unlock()
+	if due && s.signedIn() {
+		go func() {
+			if _, err := s.connect(); err != nil {
+				log.Printf("connect: %v", err)
+			}
+		}()
+	}
+}
+
+// needsConnect: the daemon rebuilds a session of its own, and waits by itself for a lost uplink.
+func needsConnect(st status) bool {
+	switch st.State {
+	case "DISCONNECTED":
+		return true
+	case "ERROR":
+		return !st.Reconnecting && !st.Offline
+	}
+	return false
+}
+
+func (s *service) syncNetwork(want wanted, st status, known bool) {
+	s.netMu.Lock()
+	defer s.netMu.Unlock()
+	if !want.On {
+		return // disconnect took everything away
+	}
+	if err := applyGuard(); err != nil {
+		log.Printf("guard: %v", err)
+	}
+	tun := tunnelInterface()
+	if err := applyFirewall(tun, s.chains); err != nil {
+		log.Printf("firewall: %v", err)
+	}
+	if known && st.State == "CONNECTED" {
+		if config, err := s.channel(bridge.ChGetConfig); err == nil {
+			if servers := resolversOf(config, st.ProfileID); len(servers) > 0 {
+				if err := applyDNS(servers); err != nil {
+					log.Printf("dns: %v", err)
+				}
+			}
+		}
+		if tun != "" && tun != s.lastTun {
+			if err := forgetConnections(); err != nil {
+				log.Printf("old connections: %v", err)
+			}
+			s.lastTun = tun
+		}
+	}
+	if tun == "" {
+		s.lastTun = ""
+	}
+}
+
+type server struct {
+	ID   string  `json:"id"`
+	Name string  `json:"name"`
+	Load float64 `json:"load"`
+}
+
+func (s *service) servers() ([]server, error) {
+	raw, err := s.channel(bridge.ChGetServers)
+	if err != nil {
+		return nil, err
+	}
+	var list []server
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, errors.New("the hub lists no servers for this account")
+	}
+	return list, nil
+}
+
+// serverPlan is the order to try servers in: the chosen one, then the rest from the least busy.
+func serverPlan(list []server, chosen string) []string {
+	rest := append([]server(nil), list...)
+	var plan []string
+	for i := range rest {
+		if rest[i].ID == chosen {
+			plan = append(plan, chosen)
+			rest = append(rest[:i], rest[i+1:]...)
+			break
+		}
+	}
+	sortByLoad(rest)
+	for _, r := range rest {
+		plan = append(plan, r.ID)
+	}
+	return plan
+}
+
+func (s *service) connect() (text string, err error) {
+	s.mu.Lock()
+	if s.connecting {
+		s.mu.Unlock()
+		return "", errors.New("already connecting")
+	}
+	s.connecting = true
+	chosen := s.want.Server
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.connecting = false
+		if err == nil {
+			s.backoff, s.lastError, s.retryAt = 0, "", time.Time{}
+			return
+		}
+		s.backoff = min(max(2*s.backoff, 5*time.Second), maxBackoff)
+		s.retryAt = time.Now().Add(s.backoff)
+		s.lastError = err.Error()
+	}()
+
+	// Without it the lock would cut the router off from its own LAN, DHCP and this session included.
+	if _, err := s.channel(bridge.ChSetAllowLan, true); err != nil {
+		return "", fmt.Errorf("allow the LAN: %w", err)
+	}
+	if raw, err := s.channel(bridge.ChGetAllowLan); err != nil || strings.TrimSpace(string(raw)) != "true" {
+		return "", fmt.Errorf("allow the LAN: not taken over (%s, %v)", raw, err)
+	}
+	list, err := s.servers()
+	if err != nil {
+		return "", err
+	}
+	raw, err := s.channel(bridge.ChProvisionAndConnect, serverPlan(list, chosen))
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		OK       bool   `json:"ok"`
+		Error    string `json:"error"`
+		ServerID string `json:"serverId"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return "", err
+	}
+	if !res.OK {
+		if res.Error == "" {
+			res.Error = "refused"
+		}
+		return "", fmt.Errorf("not connected: %s", res.Error)
+	}
+	name := res.ServerID
+	for _, sv := range list {
+		if sv.ID == res.ServerID && sv.Name != "" {
+			name = sv.Name
+		}
+	}
+	return "Connected to " + name + ".", nil
+}
+
+func (s *service) setWanted(w wanted) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := saveWanted(s.dir, w); err != nil {
+		return err
+	}
+	s.want = w
+	s.retryAt, s.backoff = time.Time{}, 0
+	return nil
+}
