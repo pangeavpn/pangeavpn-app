@@ -453,8 +453,9 @@ edge still gets the name, in the handshake. The last good addresses stay in
 seconds at most, plus one for the other servers), and it never fails a connect.
 With DNS-over-HTTPS switched off or blocked and no address known, the daemon gets
 the name and asks the system's resolver before the lock goes up, as it does for
-profiles from an older app. Nothing is looked up when the hub sends the address
-itself (`cdn.remoteIp`).
+profiles from an older app. Under Lockdown the lock is up already and holds back
+both kinds of lookup, so CDN fails there until one has got through once. Nothing
+is looked up when the hub sends the address itself (`cdn.remoteIp`).
 
 CDN is also the transport that survives a filter that decrypts HTTPS, as many
 schools and offices run. The filter re-signs the edge's certificate with its own
@@ -565,7 +566,10 @@ anchor's rules in one step.
 **When a tunnel goes**, its permit goes first, so nothing is let into an
 interface that no longer exists. A daemon that crashes can't do that. macOS deals
 out the lowest free `utun` number, so there the tunnel asks for one from 200 on,
-and no other program's tunnel gets the name that the lock still lets through.
+and no other program's tunnel gets the name that the lock still lets through. On
+Windows the permit names the adapter by its LUID, and for guests by its index. It
+stays until the service has started again, some seconds later, and an adapter
+added in that time could be given the same index.
 
 **macOS can send around pf.** Apple's own apps and anything on `URLSession` or
 Network.framework may use its user-space network stack, whose packets pf never
@@ -696,8 +700,8 @@ paths or ranges.
 Limits of this version:
 
 - Lookups through the system resolver, and all traffic to ports 53 and 853, stay
-  in the tunnel, except where a Tailscale network overrides DNS servers (see
-  Beside Tailscale). Geo-DNS may therefore pick servers near the VPN exit, and a
+  in the tunnel, except where a Tailscale network overrides DNS servers or has a
+  subnet router in front of the resolver (see Beside Tailscale). Geo-DNS may therefore pick servers near the VPN exit, and a
   captive-portal login through an excluded browser fails while the tunnel is
   down.
 - Excluded apps get no IPv6 and no relayed ICMP errors, and they only bypass
@@ -761,7 +765,8 @@ interface, where the lock drops them too.
 - **Into Tailscale's interface** the lock permits only tailnet addresses
   (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the private ranges its subnet
   routers offer. The MagicDNS resolver is one of those addresses, so port 53 is
-  open there. On Windows the permit comes and goes with the tunnel's.
+  open there, also to a resolver behind a subnet router. On Windows the permit
+  comes and goes with the tunnel's.
 - **Out of Tailscale** everything goes through our tunnel, except to what you
   opened yourself: with Allow LAN or an excluded range, a peer there is reached
   directly. No permit is opened on the physical interface for Tailscale.
@@ -769,8 +774,9 @@ interface, where the lock drops them too.
 Tailscale's servers and peers see its packets come from the VPN's address. It also
 tells them the addresses the machine has, though, and that includes a global IPv6
 address of the network card. If the router gave Tailscale a port mapping before the
-VPN came up, they keep hearing the home's public IPv4 address: on Linux for two
-hours at most.
+VPN came up, they keep hearing the home's public IPv4 address, and what peers send
+there arrives beside the VPN, encrypted: on Linux for two hours at most. On macOS
+Tailscale can also get or renew one while Allow LAN is on.
 
 | Platform | Finding the interface | Carrying Tailscale's own packets |
 | --- | --- | --- |
@@ -829,19 +835,21 @@ Limits:
   Tailscale's interface, so choosing one can block the internet until it is turned
   off, but never takes the VPN's place. On Windows the addresses the lock permits
   everywhere are the exception: excluded ranges, the VPN server and the hub.
-- With the lock on and no tunnel up, the tailnet is unreachable. On Windows, Allow
-  LAN opens tailnet addresses on every interface, Tailscale's included, so peers
-  on the same network can still be reached, but not for DNS (ports 53 and 853).
+- With the lock on and no tunnel up, the tailnet is unreachable, except that with
+  Allow LAN on, peers on the same network can still be reached, but not for DNS
+  (ports 53 and 853).
 - With "Override DNS servers" on in the tailnet, Tailscale makes MagicDNS the
   resolver for every name, not only the tailnet's. While the tunnel is up, the
   tailnet's nameservers then see the public names too, and look them up over their
-  own connection: on Windows instead of the VPN's resolver, on Linux with
-  systemd-resolved beside it. The apps show a notice while that is so
+  own connection: on Windows and macOS instead of the VPN's resolver or your
+  Custom DNS, on Linux with systemd-resolved beside it. The apps show a notice
+  while that is so
   (`tailscaleDns` in `/status`). They can't with Tailscale's own Mac app, nor on
   Linux without systemd-resolved where the local network sets no search domain:
   there the system looks the same with and without the override.
-- With Allow LAN on and Tailscale off, what apps send to a tailnet address goes to
-  the router in the clear.
+- With Allow LAN on, what apps send to an address in `100.64.0.0/10` that Tailscale
+  has no route for goes to the router in the clear. While Tailscale is off, that is
+  every tailnet address; otherwise it is one that belongs to no peer any more.
 - Guests (WSL2, Docker) and serving as a subnet router or exit node:
   - Linux: both work. A subnet router needs Allow LAN, as guests do under iptables,
     and what an exit node's users send leaves through the VPN.
