@@ -551,13 +551,13 @@ func (m *Main) forgetProvisionedProfile(profileID string) {
 	m.spawn(func() { m.persistProvisionedProfiles() })
 }
 
-/** Forgets every cached peer and strips them from the daemon's config. */
+/** Forgets every cached peer and strips the app's own from the daemon's config, recorded or not. */
 func (m *Main) discardProvisionedProfiles() {
-	cachedIDs := m.provisionedProfiles.Keys()
+	held := m.provisionedProfiles.Len() > 0 || m.lastConnectedProfileID != nil
 	m.provisionedProfiles = store.NewProfileRecords()
 	m.registeredProfileID = ""
 	m.persistProvisionedProfiles()
-	if len(cachedIDs) == 0 {
+	if !held {
 		return
 	}
 	err := func() error {
@@ -571,7 +571,7 @@ func (m *Main) discardProvisionedProfiles() {
 		}
 		keep := []any{}
 		for _, p := range profilesOf(config) {
-			if !slices.Contains(cachedIDs, idOf(p)) {
+			if _, ours := store.ServerIDForProfile(idOf(p)); !ours {
 				keep = append(keep, p)
 			}
 		}

@@ -109,3 +109,21 @@ func TestNodeThatRefusedThePeerIsNoReasonToGoBack(t *testing.T) {
 	call(bridge.ChProvisionAndConnect, "s2")
 	w.lacks(t, `daemon.connect ["auto-s1"`)
 }
+
+// The next account must not find the peers of the one that left, whatever became of our own records of them.
+func TestSignOutTakesEveryPeerAlong(t *testing.T) {
+	w, call := provisionWorld(t)
+	call(bridge.ChProvisionAndConnect, "s2")
+	w.reply("api.provision", diffReply{Error: &diffErrSpec{Name: "HubRequestUnansweredError", Message: "socket hang up"}})
+	call(bridge.ChProvisionAndSwitch, "s1")
+	call(bridge.ChAuthLogout, "")
+	last := ""
+	for _, c := range w.calls() {
+		if strings.HasPrefix(c, "daemon.setConfig") {
+			last = c
+		}
+	}
+	if !strings.Contains(last, `"mine"`) || strings.Contains(last, "auto-") {
+		t.Errorf("left in the daemon: %q", last)
+	}
+}
