@@ -53,6 +53,8 @@ type linuxKillSwitch struct {
 	// right after the last render, "" when it could not.
 	bridges []hostBridge
 	loaded  string
+	// saved is what this process last wrote to the state file.
+	saved KillSwitchState
 	// clearing: a Clear was asked for since the last Enable, so a failed one
 	// must not have Reassert put the lock back.
 	clearing bool
@@ -92,7 +94,7 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	var tunnelInterface string
 	var prev KillSwitchState
 	if ks.active {
-		prev, _ = loadKillSwitchState()
+		prev = ks.state()
 		tunnelInterface = prev.TunnelInterface
 		if prev.Locked {
 			// Never let a re-arm silently drop a previously recorded Lockdown.
@@ -176,10 +178,30 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	st.TunnelInterface = tunnelInterface
 	st.Locked = locked
 	st.Backend = ks.backend()
-	if err := saveKillSwitchState(st); err != nil {
+	if err := ks.save(st); err != nil {
 		return fmt.Errorf("kill switch enable: save state: %w", err)
 	}
 	return nil
+}
+
+func (ks *linuxKillSwitch) save(st KillSwitchState) error {
+	ks.saved = st
+	return saveKillSwitchState(st)
+}
+
+// state is what the file says about the lock this process holds. Another one can have removed it, as
+// --clear-killswitch does, or spoilt it. A lock rendered from that would let nothing through, the VPN
+// included, and none would be back after a restart, so what was last saved counts and is saved again.
+// ks.mu held.
+func (ks *linuxKillSwitch) state() KillSwitchState {
+	if st, err := loadKillSwitchState(); err == nil && st.Active {
+		return st
+	}
+	ks.saved.EndpointIPs = withoutDaemonIPs(ks.saved.EndpointIPs, ks.shared)
+	if err := saveKillSwitchState(ks.saved); err != nil {
+		KillSwitchWarn("kill switch: its state file is gone and can't be written again: %v", err)
+	}
+	return ks.saved
 }
 
 // backend names the live backend for the state file. ks.mu held.
@@ -203,11 +225,7 @@ func (ks *linuxKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error {
 		return fmt.Errorf("empty tunnel interface name")
 	}
 
-	st, err := loadKillSwitchState()
-	if err != nil {
-		return fmt.Errorf("kill switch update: load state: %w", err)
-	}
-
+	st := ks.state()
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: tunnelInterface, AllowLAN: ks.allowLAN, Split: ks.split}); err != nil {
 		return fmt.Errorf("kill switch update %w", err)
 	}
@@ -215,7 +233,7 @@ func (ks *linuxKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error {
 	// Persisted only after the rules land, so state never claims a permit
 	// that a failed apply never installed.
 	st.TunnelInterface = tunnelInterface
-	if err := saveKillSwitchState(st); err != nil {
+	if err := ks.save(st); err != nil {
 		return fmt.Errorf("kill switch update: save state: %w", err)
 	}
 	return nil
@@ -313,9 +331,9 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	if ks.clearing {
 		return false, nil
 	}
-	st, err := loadKillSwitchState()
 	if !ks.active {
 		// Saved as on, but this process has not managed to take it over yet.
+		st, err := loadKillSwitchState()
 		if err != nil || !st.Active {
 			return false, nil
 		}
@@ -328,6 +346,7 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 		}
 		return true, nil
 	}
+	st := ks.state()
 	probeCtx, cancel := context.WithTimeout(ctx, liveProbeTimeout)
 	defer cancel()
 	// Held means as loaded: a lock that was emptied, or got a rule of someone else's, is there too.
@@ -336,9 +355,6 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	current := ks.loaded != "" && (!ks.useNFT || slices.Equal(ks.bridges, ks.lookAtBridges()))
 	if held && current {
 		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("kill switch reassert: load state: %w", err)
 	}
 	if ks.useNFT && !nftAvailable(ctx) {
 		// The program is gone. Its package may have flushed all rules as it went, so another has to hold the lock.
@@ -402,11 +418,7 @@ func (ks *linuxKillSwitch) setSplit(ctx context.Context, next splitPermits) erro
 		ks.split = next
 		return nil
 	}
-	st, err := loadKillSwitchState()
-	if err != nil {
-		ks.split = narrowedSplit(ks.split, next)
-		return fmt.Errorf("kill switch split permits: load state: %w", err)
-	}
+	st := ks.state()
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, AllowLAN: ks.allowLAN, Split: next}); err != nil {
 		ks.split = narrowedSplit(ks.split, next)
 		return fmt.Errorf("kill switch split permits %w", err)
@@ -508,10 +520,7 @@ func (ks *linuxKillSwitch) DropTunnelPermit(ctx context.Context) error {
 	if !ks.active {
 		return nil
 	}
-	st, err := loadKillSwitchState()
-	if err != nil {
-		return fmt.Errorf("kill switch drop tunnel: load state: %w", err)
-	}
+	st := ks.state()
 	if st.TunnelInterface == "" {
 		return nil
 	}
@@ -519,7 +528,7 @@ func (ks *linuxKillSwitch) DropTunnelPermit(ctx context.Context) error {
 		return fmt.Errorf("kill switch drop tunnel %w", err)
 	}
 	st.TunnelInterface = ""
-	if err := saveKillSwitchState(st); err != nil {
+	if err := ks.save(st); err != nil {
 		return fmt.Errorf("kill switch drop tunnel: save state: %w", err)
 	}
 	return nil

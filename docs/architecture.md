@@ -603,6 +603,10 @@ interface index. On startup the daemon tells an intentional lock apart from
 stale firewall state, tries to adopt an existing tunnel, and cleans up stale
 platform state when it's safe to.
 
+On Linux, a daemon that holds a lock writes that file again if it is deleted or
+spoilt. So `--clear-killswitch` beside a running daemon opens the lock only until
+the health loop's next look: stop the daemon first.
+
 ## Split tunnelling
 
 Two kinds of traffic can skip the tunnel: excluded apps and excluded IPv4

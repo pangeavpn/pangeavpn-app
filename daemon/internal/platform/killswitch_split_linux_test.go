@@ -524,6 +524,92 @@ func TestLinuxNFTGoesWhileLocked(t *testing.T) {
 	}
 }
 
+// --clear-killswitch run beside the daemon takes the rules and the state file. The daemon still holds a
+// lock, and one rendered from nothing would let not even the VPN through.
+func TestLinuxLockOutlivesItsStateFile(t *testing.T) {
+	path := func(t *testing.T) string {
+		t.Helper()
+		p, err := killSwitchStatePath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for spoilt, spoil := range map[string]func(t *testing.T) error{
+		"removed":    func(t *testing.T) error { return os.Remove(path(t)) },
+		"unreadable": func(t *testing.T) error { return os.WriteFile(path(t), []byte("{"), 0o600) },
+		"set to off": func(t *testing.T) error { return os.WriteFile(path(t), []byte("{}"), 0o600) },
+	} {
+		for act, do := range map[string]func(ks *linuxKillSwitch) error{
+			"look":   func(ks *linuxKillSwitch) error { _, err := ks.Reassert(context.Background()); return err },
+			"update": func(ks *linuxKillSwitch) error { return ks.Update(context.Background(), TunnelRef{Name: "wg0"}) },
+			"split":  func(ks *linuxKillSwitch) error { return ks.SetSplitEgress(context.Background(), true) },
+			"re-arm": func(ks *linuxKillSwitch) error {
+				return ks.Enable(context.Background(), []string{"203.0.113.5"}, true, false)
+			},
+		} {
+			for _, flushed := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, %s, rules gone %v", spoilt, act, flushed), func(t *testing.T) {
+					h := newLinuxSplitHarness(t, true)
+					h.nftHeld = true
+					ctx := t.Context()
+					if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, true, true); err != nil {
+						t.Fatal(err)
+					}
+					if err := h.ks.Update(ctx, TunnelRef{Name: "wg0"}); err != nil {
+						t.Fatal(err)
+					}
+					if err := spoil(t); err != nil {
+						t.Fatal(err)
+					}
+					h.nftHeld = !flushed
+					if err := do(h.ks); err != nil {
+						t.Fatal(err)
+					}
+					if got := h.last().rules; !slices.Equal(got.EndpointIPs, []string{"203.0.113.5"}) || got.Tunnel != "wg0" || !got.AllowLAN {
+						t.Errorf("rendered %+v", got)
+					}
+					st, err := loadKillSwitchState()
+					if err != nil || !st.Active || !st.Locked || !st.AllowLAN || st.TunnelInterface != "wg0" || st.Version != KillSwitchStateVersion || !slices.Equal(st.EndpointIPs, []string{"203.0.113.5"}) {
+						t.Errorf("saved %+v, %v", st, err)
+					}
+				})
+			}
+		}
+	}
+
+	// Nor is a shared address handed to every app that way.
+	h := newLinuxSplitHarness(t, true)
+	h.nftHeld = true
+	ctx := t.Context()
+	if err := h.ks.Enable(ctx, []string{"104.21.24.200", "203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ks.SetDaemonEgress(ctx, []string{"104.21.24.200"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ks.Reassert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := loadKillSwitchState(); err != nil || !slices.Equal(st.EndpointIPs, []string{"203.0.113.5"}) {
+		t.Errorf("saved %+v, %v", st, err)
+	}
+
+	// A lock that was cleared is not brought back by its memory.
+	if err := h.ks.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ks.Reassert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := loadKillSwitchState(); err != nil || st.Active {
+		t.Errorf("after a disconnect: %+v, %v", st, err)
+	}
+}
+
 // Taking away the excluded ranges is the service's answer to a failed Clear; it must not lock the
 // machine again.
 func TestLinuxSplitPermitsDoNotUndoAClear(t *testing.T) {
