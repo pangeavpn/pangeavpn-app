@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -374,13 +375,72 @@ func TestLinuxEnableLeavesALockItFoundStanding(t *testing.T) {
 			if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err == nil {
 				t.Fatal("Enable succeeded with every backend failing")
 			}
-			if held != "" && len(h.removed) > 0 {
-				t.Fatalf("swept %v, which was the only lock there was", h.removed)
-			}
-			if held == "" && !slices.Equal(h.removed, []string{"nft", "iptables"}) {
-				t.Fatalf("swept %v of a first lock that failed half way, want both", h.removed)
+			want := slices.DeleteFunc([]string{"nft", "iptables"}, func(backend string) bool { return backend == held })
+			if !slices.Equal(h.removed, want) {
+				t.Fatalf("swept %v after a load that failed half way, want %v", h.removed, want)
 			}
 		})
+	}
+}
+
+// Another program can hold the lock of the old iptables for longer than ours waits, just when a
+// restarted daemon looks for what the last one left. Then a load that fails must take nothing away.
+func TestLinuxEnableSparesALockItCouldNotLookFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func(t *testing.T) error
+		swept  bool
+	}{
+		"another program holds its lock":     {xtablesBusy, false},
+		"the kernel doesn't answer":          {func(t *testing.T) error { return exitCodeError(t, 3) }, false},
+		"no iptables, so none it could hold": {func(*testing.T) error { return &exec.Error{Name: "iptables", Err: exec.ErrNotFound} }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			look := iptLive
+			h := newLinuxSplitHarness(t, false)
+			iptLive = look
+			answer := tc.answer(t)
+			prevRun, prevRead := runIPTablesCommand, readIPTables
+			t.Cleanup(func() { runIPTablesCommand, readIPTables = prevRun, prevRead })
+			runIPTablesCommand = func(context.Context, string, ...string) error { return answer }
+			readIPTables = func(context.Context, string, ...string) (string, error) { return "", answer }
+			h.failIPT = 1
+			if err := h.ks.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err == nil {
+				t.Fatal("Enable succeeded with a failing load")
+			}
+			if swept := slices.Contains(h.removed, "iptables"); swept != tc.swept {
+				t.Errorf("swept what iptables holds: %v, want %v", swept, tc.swept)
+			}
+		})
+	}
+}
+
+// Whether there is a lock decides if a clear has anything to do and if Lockdown still has to load
+// one. While the system can't say, the saved state does.
+func TestLinuxActiveGoesByTheSavedStateWhileNobodyAnswers(t *testing.T) {
+	h := newLinuxSplitHarness(t, false)
+	answer, answerErr := "", xtablesBusy(t)
+	t.Setenv("PATH", t.TempDir()) // no nft
+	prevRun, prevRead := runIPTablesCommand, readIPTables
+	t.Cleanup(func() { runIPTablesCommand, readIPTables = prevRun, prevRead })
+	runIPTablesCommand = func(context.Context, string, ...string) error { return answerErr }
+	readIPTables = func(context.Context, string, ...string) (string, error) { return answer, answerErr }
+	active := func() bool { h.ks.liveAt = time.Time{}; return h.ks.Active() }
+	if active() {
+		t.Error("a lock nobody knows of")
+	}
+	if err := saveKillSwitchState(KillSwitchState{Active: true, Version: KillSwitchStateVersion}); err != nil {
+		t.Fatal(err)
+	}
+	if !active() {
+		t.Error("the lock an earlier process left is not seen")
+	}
+	answer, answerErr = "-P OUTPUT ACCEPT\n", nil
+	if active() {
+		t.Error("a lock that iptables says is not there")
+	}
+	answer = "-N PANGEAVPN_KS\n-A OUTPUT -j PANGEAVPN_KS\n-A PANGEAVPN_KS -j DROP\n"
+	if !active() {
+		t.Error("the lock iptables shows is not seen")
 	}
 }
 

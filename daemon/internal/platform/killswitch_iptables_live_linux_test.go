@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // iptablesOnly makes ks use the iptables backend in a scratch network namespace.
@@ -219,4 +222,44 @@ func TestLiveNFTRemovedWhileLocked(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The lock of the last process has to outlive a restart in which another program holds the lock of
+// the old iptables, the one for all its rules, until the daemon gives up.
+func TestLiveIPTablesLockOutlivesARestartWhileBusy(t *testing.T) {
+	eachIPTables(t, func(t *testing.T, first *linuxKillSwitch) {
+		if strings.HasSuffix(t.Name(), "/nft") {
+			return // has no such lock
+		}
+		if err := first.Enable(t.Context(), []string{"203.0.113.5"}, false, true); err != nil {
+			t.Fatal(err)
+		}
+		before, whole := iptablesLockRules(t.Context())
+		if !whole {
+			t.Fatal("no whole lock to begin with")
+		}
+		file, err := os.OpenFile("/run/xtables.lock", os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := unix.Flock(int(file.Fd()), unix.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+		second := &linuxKillSwitch{}
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second) // as at a start
+		defer cancel()
+		// The clean-up has a time of its own, in which the other program is done.
+		time.AfterFunc(9*time.Second, func() { _ = unix.Flock(int(file.Fd()), unix.LOCK_UN) })
+		if err := second.Enable(ctx, []string{"203.0.113.5"}, false, true); err == nil {
+			t.Fatal("Enable got past the other program; the test proves nothing")
+		}
+		_ = unix.Flock(int(file.Fd()), unix.LOCK_UN)
+		if now, _ := iptablesLockRules(t.Context()); now != before {
+			t.Fatalf("the lock was\n%s\nand is now\n%s", before, now)
+		}
+		if restored, err := second.Reassert(t.Context()); err != nil || !restored || !second.active {
+			t.Errorf("not taken over at the next look: restored=%v err=%v", restored, err)
+		}
+	})
 }

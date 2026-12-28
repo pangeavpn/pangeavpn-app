@@ -112,7 +112,7 @@ exec $NFT "$@"
 	if err := applyNFTRules(context.Background(), ksRules{}); err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Errorf("got %v", err)
 	}
-	if nftTableLive(context.Background()) {
+	if nftTableFound(context.Background()) {
 		t.Error("a reduced lock was loaded")
 	}
 }
@@ -129,7 +129,7 @@ func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
 	defer cancel()
 	failed := make(chan error, 1)
 	go func() { failed <- ks.Enable(ctx, []string{"203.0.113.5"}, false, false) }()
-	for deadline := time.Now().Add(15 * time.Second); !nftTableLive(context.Background()); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); !nftTableFound(context.Background()); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the rules never landed")
 		}
@@ -138,7 +138,7 @@ func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
 	if err := <-failed; err == nil {
 		t.Fatal("Enable succeeded")
 	}
-	if nftTableLive(context.Background()) {
+	if nftTableFound(context.Background()) {
 		t.Error("the cancelled lock is still in the kernel")
 	}
 	if ks.Active() {

@@ -584,6 +584,52 @@ func TestRemoveIPTablesRules_TouchesOnlyWhatIsThere(t *testing.T) {
 	}
 }
 
+func xtablesBusy(t *testing.T) error {
+	t.Helper()
+	return fmt.Errorf("%w (Another app is currently holding the xtables lock. Stopped waiting after 5s.)", exitCodeError(t, 4))
+}
+
+// Another program can hold the lock of the old iptables for longer than ours waits. That is no sign of
+// a host without rules: the sweep has to say that it failed, and a load gives up instead of waiting
+// once for each command.
+func TestIPTablesThatDoesNotAnswerIsNotOneWithoutRules(t *testing.T) {
+	origRun, origRead := runIPTablesCommand, readIPTables
+	t.Cleanup(func() { runIPTablesCommand, readIPTables = origRun, origRead })
+	busy := xtablesBusy(t)
+	var asked, ran []string
+	runIPTablesCommand = func(_ context.Context, binary string, args ...string) error {
+		ran = append(ran, binary)
+		if binary == "iptables" {
+			return busy
+		}
+		return nil
+	}
+	readIPTables = func(_ context.Context, binary string, _ ...string) (string, error) {
+		asked = append(asked, binary)
+		if binary == "iptables" {
+			return "", busy
+		}
+		return "-N PANGEAVPN_KS6\n-A PANGEAVPN_KS6 -j DROP\n", nil
+	}
+	if err := removeIPTablesRules(t.Context()); err == nil || !strings.Contains(err.Error(), busy.Error()) {
+		t.Errorf("the sweep reported %v", err)
+	}
+	if !slices.Contains(ran, "ip6tables") || slices.Contains(ran, "iptables") {
+		t.Errorf("the sweep ran %q, want what the other family holds taken away all the same", ran)
+	}
+
+	prev := hasIPTablesRestore
+	t.Cleanup(func() { hasIPTablesRestore = prev })
+	hasIPTablesRestore = func(string) bool { return true }
+	asked, ran = nil, nil
+	if err := applyIPTablesRules(t.Context(), lockRules(nil, "", false)); !errors.Is(err, busy) {
+		t.Errorf("the load reported %v", err)
+	}
+	if len(asked) != 1 || len(ran) != 0 {
+		t.Errorf("the load asked %q and ran %q, want one question", asked, ran)
+	}
+}
+
 // On an nft-only host the iptables chains were never created, and a sweep that
 // counted that backend's failures stranded Clear — leaving the switch "active".
 func TestRemoveIPTablesRules_SkipsAnUnusableBackend(t *testing.T) {

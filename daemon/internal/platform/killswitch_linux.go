@@ -37,9 +37,9 @@ var (
 	nftRemove    = removeNFTRules
 	iptApply     = applyIPTablesRules
 	iptRemove    = removeIPTablesRules
-	nftLive      = nftTableLive
+	nftLive      = nftTableFound
 	nftRules     = listNFTTable
-	iptLive      = iptablesLockLive
+	iptLive      = iptablesLockFound
 	iptRules     = iptablesLockRules
 	hostBridges  = listBridges
 )
@@ -103,15 +103,14 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	}
 
 	// A lock the previous process or the boot unit left is as good as one of our own: a load that
-	// fails leaves it standing, so there is nothing to undo.
+	// fails leaves it standing, so there is nothing to undo. One that may be there counts as one.
 	nftHeld, iptHeld := nftLive(ctx), iptLive(ctx)
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("kill switch enable: %w", err) // asked with a dead context, they always say no
+		return fmt.Errorf("kill switch enable: %w", err)
 	}
-	keep := ks.active || nftHeld || iptHeld
 	// A cancelled connect kills the program that loads the rules, maybe after the kernel took them.
-	undo := func(remove func(context.Context) error) {
-		if keep {
+	undo := func(held bool, remove func(context.Context) error) {
+		if ks.active || held {
 			return
 		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), lockCleanupGrace)
@@ -131,7 +130,7 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	nftErr := errors.New("not installed")
 	if nftWorks {
 		if nftErr = nftApply(ctx, rules); nftErr != nil {
-			undo(nftRemove)
+			undo(nftHeld, nftRemove)
 			if ctx.Err() != nil {
 				return fmt.Errorf("kill switch enable (nft): %w", nftErr)
 			}
@@ -140,7 +139,7 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	useNFT := nftErr == nil
 	if !useNFT {
 		if err := iptApply(ctx, rules); err != nil {
-			undo(iptRemove)
+			undo(iptHeld, iptRemove)
 			return fmt.Errorf("kill switch enable: neither iptables nor nft holds the lock: %w; nft: %w", err, nftErr)
 		}
 		if nftWorks {
@@ -154,11 +153,11 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	// keep to its old permits. The new lock is complete by now.
 	if useNFT && iptHeld {
 		if err := iptRemove(ctx); err != nil {
-			KillSwitchWarn("kill switch: the lock moved to nftables, but its old iptables rules stay: %v", err)
+			KillSwitchWarn("kill switch: the lock moved to nftables, but iptables may still hold its old rules: %v", err)
 		}
 	} else if !useNFT && (nftHeld || !nftWorks) { // without nft there is no telling whether it still holds any
 		if err := nftRemove(ctx); err != nil {
-			KillSwitchWarn("kill switch: the lock moved to iptables, but its old nftables rules stay: %v", err)
+			KillSwitchWarn("kill switch: the lock moved to iptables, but nftables may still hold its old rules: %v", err)
 		}
 	}
 
@@ -437,14 +436,35 @@ func (ks *linuxKillSwitch) lockLive() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), liveProbeTimeout)
 	defer cancel()
-	ks.live = nftTableLive(ctx) || iptablesLockLive(ctx)
+	nft, nftErr := nftTableLive(ctx)
+	ipt, iptErr := false, error(nil)
+	if !nft {
+		ipt, iptErr = iptablesLockLive(ctx)
+	}
+	ks.live = nft || ipt
+	if !ks.live && (nftErr != nil || iptErr != nil) {
+		// Not to be found out now. To call it a lock without knowing of one would have Lockdown left off.
+		st, err := loadKillSwitchState()
+		ks.live = err == nil && st.Active
+	}
 	ks.liveAt = time.Now()
 	return ks.live
 }
 
-func nftTableLive(ctx context.Context) bool {
-	_, live := listNFTTable(ctx)
-	return live
+// nftTableLive: our table is loaded. With an error nobody knows. Without nft none is counted, though
+// the kernel can keep one: Enable and Clear see to that.
+func nftTableLive(ctx context.Context) (bool, error) {
+	out, err := exec.CommandContext(ctx, "nft", "list", "tables").Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		return false, nil
+	}
+	return slices.Contains(strings.Split(string(out), "\n"), "table "+nftFamily+" "+nftTableName), err
+}
+
+// nftTableFound: our table is loaded, or nft is there and can't say.
+func nftTableFound(ctx context.Context) bool {
+	live, err := nftTableLive(ctx)
+	return live || err != nil
 }
 
 func listNFTTable(ctx context.Context) (rules string, live bool) {

@@ -248,13 +248,47 @@ var runIPTablesCommand = func(ctx context.Context, binary string, args ...string
 
 var readIPTables = func(ctx context.Context, binary string, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, binary, args...).Output()
+	if exitErr := (*exec.ExitError)(nil); errors.As(err, &exitErr) {
+		err = fmt.Errorf("%w (%s)", err, strings.TrimSpace(string(exitErr.Stderr)))
+	}
 	return string(out), err
 }
 
-// iptablesLockLive: a lock is in force, if perhaps not a whole one.
-func iptablesLockLive(ctx context.Context) bool {
-	chain, ok := liveIPTablesChain(ctx, "iptables", "OUTPUT", iptChainName, iptChainNameAlt)
-	return ok && chain != ""
+// iptablesUnanswered: iptables works here, but got no further than to wait while another program held
+// the lock that the older kind takes ("Another app is currently holding the xtables lock"), or was
+// killed over it.
+func iptablesUnanswered(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && (exitErr.ExitCode() < 0 || strings.Contains(err.Error(), "xtables lock"))
+}
+
+// iptablesLockLive: the lock is in force for this host's own traffic, if perhaps not a whole one.
+// With an error nobody knows, which callers must not read as "no lock".
+func iptablesLockLive(ctx context.Context) (bool, error) {
+	table, err := listIPTables(ctx, "iptables")
+	if errors.Is(err, exec.ErrNotFound) {
+		return false, nil
+	}
+	return slices.ContainsFunc([]string{iptChainName, iptChainNameAlt}, func(chain string) bool {
+		return slices.Contains(table["OUTPUT"], "-j "+chain) && slices.Contains(table[chain], "-j DROP")
+	}), err
+}
+
+// iptablesLockFound: a chain of ours is in use at any hook, or iptables is there and can't say. What a
+// failed load leaves can be taken away only where neither was so before it.
+func iptablesLockFound(ctx context.Context) bool {
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		table, err := listIPTables(ctx, binary)
+		if err != nil && !errors.Is(err, exec.ErrNotFound) {
+			return true
+		}
+		for _, half := range iptablesHalves {
+			if half.binary == binary && (slices.Contains(table[half.hook], "-j "+half.chain) || slices.Contains(table[half.hook], "-j "+half.alternate)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // iptablesHalves are the places where the lock is hooked up, each with the two names its chain goes by.
@@ -314,9 +348,13 @@ func listBothIPTables(ctx context.Context) (map[string]iptablesTable, error) {
 // something into it that iptables can't show, only our two hooks and the chains of ours they lead to.
 func listIPTables(ctx context.Context, binary string) (iptablesTable, error) {
 	table := iptablesTable{}
-	if rules, err := readIPTables(ctx, binary, withWait([]string{"-S"})...); err == nil {
+	rules, err := readIPTables(ctx, binary, withWait([]string{"-S"})...)
+	if err == nil {
 		table.add(rules)
 		return table, nil
+	}
+	if errors.Is(err, exec.ErrNotFound) || iptablesUnanswered(err) {
+		return nil, err // nor would it say more about a part of it
 	}
 	for _, half := range iptablesHalves {
 		if half.binary != binary {
@@ -358,7 +396,13 @@ func (t iptablesTable) add(rules string) {
 // where iptables-restore is missing, or refuses because the kernel lacks one of the matches the lock
 // can do without.
 func applyIPTablesRules(ctx context.Context, r ksRules) error {
-	if err := restoreIPTablesRules(ctx, r); !errors.Is(err, errNoIPTablesRestore) {
+	if hasIPTablesRestore("iptables") && hasIPTablesRestore("ip6tables") {
+		tables, err := listBothIPTables(ctx)
+		if err == nil {
+			err = restoreIPTablesRules(ctx, r, tables)
+		} else if iptablesUnanswered(err) {
+			return err // the commands would wait in vain as well
+		}
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
@@ -366,8 +410,6 @@ func applyIPTablesRules(ctx context.Context, r ksRules) error {
 	}
 	return applyIPTablesRulesSingly(ctx, r)
 }
-
-var errNoIPTablesRestore = errors.New("no iptables-restore that belongs to iptables")
 
 // hasIPTablesRestore: there is a restore program, and it is the same as iptables under another name. The
 // legacy one and the one on top of nftables each keep rules that the other neither sees nor removes,
@@ -397,15 +439,8 @@ var runIPTablesRestore = func(ctx context.Context, binary, script string) error 
 }
 
 // restoreIPTablesRules has the kernel swap each family's rules in one transaction, so that a failure
-// leaves either family with the old lock or the new one.
-func restoreIPTablesRules(ctx context.Context, r ksRules) error {
-	if !hasIPTablesRestore("iptables") || !hasIPTablesRestore("ip6tables") {
-		return errNoIPTablesRestore
-	}
-	tables, err := listBothIPTables(ctx)
-	if err != nil {
-		return err
-	}
+// leaves either family with the old lock or the new one. tables is what both hold now.
+func restoreIPTablesRules(ctx context.Context, r ksRules, tables map[string]iptablesTable) error {
 	staging := make([]string, len(iptablesHalves))
 	for i, half := range iptablesHalves {
 		staging[i] = half.chain
@@ -424,7 +459,8 @@ func restoreIPTablesRules(ctx context.Context, r ksRules) error {
 		}
 	}
 	// Its word is not enough: a chain that wasn't emptied first would keep the old permits.
-	if tables, err = listBothIPTables(ctx); err != nil {
+	tables, err := listBothIPTables(ctx)
+	if err != nil {
 		return err
 	}
 	for i, half := range iptablesHalves {
@@ -597,14 +633,17 @@ func iptablesBackendUsable(ctx context.Context, binary string) bool {
 
 // iptablesHolds asks which of our chains a family has, in one look, as a disconnect has only seconds.
 // A family that can't be listed whole may have any of them, unless it does not work at all.
-func iptablesHolds(ctx context.Context, binary string) func(chain string) bool {
+func iptablesHolds(ctx context.Context, binary string) (func(chain string) bool, error) {
 	rules, err := readIPTables(ctx, binary, withWait([]string{"-S"})...)
+	if iptablesUnanswered(err) {
+		return func(string) bool { return false }, err
+	}
 	if err != nil {
 		usable := iptablesBackendUsable(ctx, binary)
-		return func(string) bool { return usable }
+		return func(string) bool { return usable }, nil
 	}
 	words := strings.Fields(rules)
-	return func(chain string) bool { return slices.Contains(words, chain) }
+	return func(chain string) bool { return slices.Contains(words, chain) }, nil
 }
 
 // Both families are swept whichever backend is in use (which is live cannot be trusted
@@ -613,7 +652,10 @@ func removeIPTablesRules(ctx context.Context) error {
 	var failures []string
 	holds := map[string]func(chain string) bool{}
 	for _, binary := range []string{"iptables", "ip6tables"} {
-		holds[binary] = iptablesHolds(ctx, binary)
+		var err error
+		if holds[binary], err = iptablesHolds(ctx, binary); err != nil {
+			failures = append(failures, fmt.Sprintf("%s doesn't say what it holds: %v", binary, err))
+		}
 	}
 	// With no time left every look fails like that of a family that does not work.
 	if err := ctx.Err(); err != nil {
