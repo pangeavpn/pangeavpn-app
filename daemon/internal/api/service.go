@@ -3725,6 +3725,10 @@ func (s *Service) rebuildSilentSession(ctx context.Context, profile state.Profil
 		stopCancel()
 	}
 	s.setActiveTransportKind("")
+	if keepDevice {
+		// Its routes are still there, and those around it may lead to a card that has gone since.
+		s.ensureEndpointRoutes(ctx, live)
+	}
 
 	if err := s.bringUpAfterKillSwitch(ctx, profile, opts); err != nil {
 		// Preempted means the interrupting operation owns the device: a Switch

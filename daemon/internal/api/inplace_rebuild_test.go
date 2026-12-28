@@ -114,11 +114,20 @@ func TestHealthCheck_InPlaceRebuildKeepsDeviceThroughOfflineHold(t *testing.T) {
 	shadowsocks.mu.Unlock()
 	probe.reset(map[string]bool{"shadowsocks": true})
 	ageHandshake(wgMgr)
+	wgMgr.mu.Lock()
+	pinned := wgMgr.routeGuardCalls
+	wgMgr.mu.Unlock()
 	svc.onNetworkChanged()
 	svc.runHealthCheck(context.Background())
 
 	if st := svc.Status(context.Background()).State; st != state.StateConnected {
 		t.Fatalf("state = %q, want CONNECTED once the link is back", st)
+	}
+	wgMgr.mu.Lock()
+	pinned = wgMgr.routeGuardCalls - pinned
+	wgMgr.mu.Unlock()
+	if pinned == 0 {
+		t.Error("the kept device's routes still lead to the old network while the transports dial")
 	}
 	if got := svc.activeTransportKindSnapshot(); got != "shadowsocks" {
 		t.Fatalf("active transport = %q, want shadowsocks", got)
