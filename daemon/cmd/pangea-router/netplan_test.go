@@ -135,3 +135,14 @@ func TestDNSServers(t *testing.T) {
 		}
 	}
 }
+
+func TestTailnetComesBeforeTheTunnel(t *testing.T) {
+	v4, _ := guardRules()
+	tailnet := slices.IndexFunc(v4, func(r []string) bool { return slices.Contains(r, tailnetTable) })
+	if tailnet < 0 || v4[tailnet][1] >= prefTunnel {
+		t.Fatal("the tunnel's rule takes the tailnet's packets")
+	}
+	if !slices.Contains(v4[tailnet], "suppress_prefixlength") {
+		t.Error("an exit node would carry the LAN past the VPN")
+	}
+}

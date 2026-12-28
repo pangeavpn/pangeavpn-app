@@ -9,16 +9,18 @@ import (
 // the LAN's packets sent into the tunnel, NAT, no way into the LAN through the lock's permits, and
 // nothing let out while there is no tunnel.
 
-// Ahead of the rules GL.iNet's firmware sends a LAN's packets to the main table by (6000), behind
-// Tailscale's on OpenWrt (1310 to 1370).
+// Ahead of the rules GL.iNet's firmware sends a LAN's packets to the main table by (6000). Tailscale's
+// own are ahead of these or behind them, depending on its build, so the LAN gets one to its table.
 const (
-	prefLocal  = "1400"
-	prefTunnel = "1401"
-	prefBlock  = "1402"
+	prefLocal   = "1400"
+	prefTailnet = "1401"
+	prefTunnel  = "1402"
+	prefBlock   = "1403"
 
-	tunnelTable = "51820"
-	tailscaleIf = "tailscale0"
-	chainName   = "PANGEA_ROUTER"
+	tunnelTable  = "51820"
+	tailnetTable = "52"
+	tailscaleIf  = "tailscale0"
+	chainName    = "PANGEA_ROUTER"
 )
 
 var lanBridges = []string{"br-lan", "br-guest"}
@@ -29,6 +31,8 @@ func guardRules() (v4, v6 [][]string) {
 	for _, br := range lanBridges {
 		v4 = append(v4,
 			[]string{"pref", prefLocal, "iif", br, "lookup", "main", "suppress_prefixlength", "0"},
+			// Not its default route: an exit node never takes the VPN's place.
+			[]string{"pref", prefTailnet, "iif", br, "lookup", tailnetTable, "suppress_prefixlength", "0"},
 			[]string{"pref", prefTunnel, "iif", br, "lookup", tunnelTable},
 			[]string{"pref", prefBlock, "iif", br, "prohibit"},
 		)
