@@ -185,6 +185,9 @@ func (m *wireGuardGoManager) startLinux(ctx context.Context, profile state.WireG
 		linuxDNS = override
 		symlinkBackup = backup
 		m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("applied DNS servers %s via %s", strings.Join(parsed.dnsServers, ", "), override.mode))
+		if override.mode == linuxDNSModeResolvedLink && !resolvedAnswersLookups() {
+			m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("%s can't be changed and names other resolvers: lookups go to those, through the tunnel", resolvConfPath))
+		}
 	}
 
 	m.storeSession(tunnelKey, &tunnelSession{

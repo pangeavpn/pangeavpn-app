@@ -591,8 +591,24 @@ type linuxResolvSymlinkBackup struct {
 	target     string
 }
 
-// applyLinuxDNSServers tries systemd-resolved via D-Bus first, falling back
-// to editing /etc/resolv.conf. keep is told what was there before that file changes.
+// setResolvedLink is applyLinuxDNSResolved, a var for tests.
+var setResolvedLink = applyLinuxDNSResolved
+
+// resolvedAnswersLookups reports whether programs ask systemd-resolved at all. It may run without: then
+// resolv.conf names other resolvers, as one written by hand does. Some programs may still reach it
+// through nsswitch.conf, but not all of them go by that.
+func resolvedAnswersLookups() bool {
+	data, err := os.ReadFile(resolvConfPath)
+	if err != nil {
+		return false
+	}
+	servers, _ := resolvConfEntries(string(data))
+	return len(servers) > 0 && !slices.ContainsFunc(servers, func(s string) bool { return s != "127.0.0.53" && s != "127.0.0.54" })
+}
+
+// applyLinuxDNSServers tells systemd-resolved over D-Bus, and edits /etc/resolv.conf unless that is
+// enough. keep is told what was there before that file changes. If only the file refuses, lookups go
+// where it says, and the override's mode is that of systemd-resolved.
 func applyLinuxDNSServers(interfaceName string, dnsServers []string, keep func(*linuxDNSOverride, linuxResolvSymlinkBackup)) (*linuxDNSOverride, linuxResolvSymlinkBackup, error) {
 	if strings.TrimSpace(interfaceName) == "" {
 		return nil, linuxResolvSymlinkBackup{}, errors.New("interface name required for DNS")
@@ -603,14 +619,18 @@ func applyLinuxDNSServers(interfaceName string, dnsServers []string, keep func(*
 		return nil, linuxResolvSymlinkBackup{}, nil
 	}
 
-	override, err := applyLinuxDNSResolved(interfaceName, normalized)
-	if err == nil {
-		return override, linuxResolvSymlinkBackup{}, nil
+	link, err := setResolvedLink(interfaceName, normalized)
+	if err == nil && resolvedAnswersLookups() {
+		return link, linuxResolvSymlinkBackup{}, nil
 	}
 
+	// What the link was told goes when the link does.
 	override, backup, fallbackErr := applyLinuxDNSResolvConf(normalized, keep)
 	if fallbackErr == nil {
 		return override, backup, nil
+	}
+	if err == nil {
+		return link, linuxResolvSymlinkBackup{}, nil
 	}
 
 	return nil, linuxResolvSymlinkBackup{}, fmt.Errorf(
@@ -683,7 +703,7 @@ func applyLinuxDNSResolved(interfaceName string, dnsServers []string) (*linuxDNS
 	}, nil
 }
 
-// Tailscale writes resolv.conf itself where systemd-resolved doesn't run. It moves the file it finds
+// Tailscale writes resolv.conf itself where systemd-resolved isn't asked. It moves the file it finds
 // to the backup, forwards to the resolvers named there, and moves it back when it is turned off. To a
 // change it answers by doing the same again. Vars for tests only.
 var (
