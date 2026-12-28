@@ -557,7 +557,9 @@ busy machine.
 
 If `nft` itself is removed while it holds the lock, iptables takes the lock over
 and the daemon has the kernel delete the nftables table, which outlives the
-program.
+program. If nftables refuses the rules, iptables holds the lock, and the log says
+why. A kernel that lacks only nftables' `fib` part gets the nftables lock without
+the second look at packets the system itself sends, which is logged too.
 
 **When a tunnel goes**, its permit goes first, so nothing is let into an
 interface that no longer exists. A daemon that crashes can't do that. macOS deals

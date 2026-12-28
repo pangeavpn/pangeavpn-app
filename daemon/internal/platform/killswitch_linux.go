@@ -125,21 +125,24 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	// Re-apply unconditionally rather than trusting in-memory state: an
 	// external actor can remove the live rules without this process knowing.
 	rules := ksRules{EndpointIPs: ips, Tunnel: tunnelInterface, AllowLAN: allowLAN, Split: ks.split, Bridges: ks.lookAtBridges()}
-	useNFT, nftWorks := false, nftAvailable(ctx)
+	nftWorks := nftAvailable(ctx)
+	nftErr := errors.New("not installed")
 	if nftWorks {
-		if err := nftApply(ctx, rules); err == nil {
-			useNFT = true
-		} else {
+		if nftErr = nftApply(ctx, rules); nftErr != nil {
 			undo(nftRemove)
 			if ctx.Err() != nil {
-				return fmt.Errorf("kill switch enable (nft): %w", err)
+				return fmt.Errorf("kill switch enable (nft): %w", nftErr)
 			}
 		}
 	}
+	useNFT := nftErr == nil
 	if !useNFT {
 		if err := iptApply(ctx, rules); err != nil {
 			undo(iptRemove)
-			return fmt.Errorf("kill switch enable (iptables): %w", err)
+			return fmt.Errorf("kill switch enable: neither iptables nor nft holds the lock: %w; nft: %w", err, nftErr)
+		}
+		if nftWorks {
+			KillSwitchWarn("kill switch: nft refused the lock, so iptables holds it: %v", nftErr)
 		}
 	}
 	ks.useNFT, ks.bridges = useNFT, rules.Bridges
@@ -449,10 +452,24 @@ func applyNFTRules(ctx context.Context, r ksRules) error {
 
 	// nft -f runs the whole script as one kernel transaction, so there is never a moment with no
 	// rules in place.
-	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(nftScript(r))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	script := nftScript(r)
+	err := runNFT(ctx, script, "-f", "-")
+	if err == nil || ctx.Err() != nil || runNFT(ctx, nftFIBProbe, "-c", "-f", "-") == nil {
+		return err
+	}
+	// The kernel has no fib module, or lost it with an update that waits for a restart. The lock needs it
+	// for one rule only, by which it judges again what no program of this host sent.
+	if runNFT(ctx, strings.Replace(script, nftFIBRule, "", 1), "-f", "-") != nil {
+		return err
+	}
+	KillSwitchWarn("kill switch: this kernel lacks a part of nftables (fib), so the lock is on without the second look at packets the system itself sends: %v", err)
+	return nil
+}
+
+func runNFT(ctx context.Context, script string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "nft", args...)
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("apply nft rules: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -5,6 +5,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -444,6 +445,32 @@ func TestLinuxClearWithoutNFT(t *testing.T) {
 	h.removeErr = errNFTUnusable
 	if err := (&linuxKillSwitch{}).Clear(ctx); err == nil {
 		t.Fatal("a lock made by nft was called gone, with nothing there to remove it")
+	}
+}
+
+// A fallback is a lock with one look less, so it has to be said, and when both fail the first reason
+// is the one that matters.
+func TestLinuxEnableSaysWhyNFTRefused(t *testing.T) {
+	h := newLinuxSplitHarness(t, true)
+	var said []string
+	prev := KillSwitchWarnf
+	t.Cleanup(func() { KillSwitchWarnf = prev })
+	KillSwitchWarnf = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+
+	h.failNFT = 1
+	if err := h.ks.Enable(t.Context(), nil, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "nft: rejected") {
+		t.Errorf("said %q", said)
+	}
+	h.failNFT, h.failIPT = 1, 1
+	if err := h.ks.Enable(t.Context(), nil, false, false); err == nil || !strings.Contains(err.Error(), "nft: rejected") || !strings.Contains(err.Error(), "iptables: rejected") {
+		t.Errorf("both refused: %v", err)
+	}
+	said, h.nft = nil, false
+	if err := h.ks.Enable(t.Context(), nil, false, false); err != nil || len(said) > 0 {
+		t.Errorf("a host without nft: %v, %q", err, said)
 	}
 }
 

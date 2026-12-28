@@ -99,6 +99,12 @@ func writeNFTTailscale(b *strings.Builder) {
 	fmt.Fprintf(b, "    oifname \"%s\" drop\n", TailscaleInterface)
 }
 
+// nftFIBRule is the one rule that needs the kernel's fib module, and nftFIBProbe asks for that alone.
+const (
+	nftFIBRule  = "    fib saddr type local goto host_rules\n"
+	nftFIBProbe = "table inet pangeavpn_probe {\n  chain leaving {\n    type filter hook postrouting priority 99;\n    fib saddr type local accept\n  }\n}\n"
+)
+
 // writeNFTLeavingChain judges the host's packets again by the interface they really leave by. The
 // output hook names the one of the first route: a NAT rule or a mark of another program then has the
 // kernel pick a new one, and what was bound for the tunnel is on the network card. This hook comes
@@ -113,7 +119,7 @@ func writeNFTLeavingChain(b *strings.Builder, bridges []hostBridge) {
 	if match, ok := nftInnerBridge(bridges); ok {
 		fmt.Fprintf(b, "    %s accept\n", match)
 	}
-	fmt.Fprintf(b, "    fib saddr type local goto host_rules\n")
+	b.WriteString(nftFIBRule)
 	fmt.Fprintf(b, "    meta skuid != 4294967295 goto host_rules\n") // a transparent proxy sends from addresses not ours
 	fmt.Fprintf(b, "  }\n")
 }
