@@ -109,6 +109,7 @@ type linuxClassifier struct {
 var (
 	_ StatsSource   = (*linuxClassifier)(nil)
 	_ RulesObserver = (*linuxClassifier)(nil)
+	_ UDPSockets    = (*linuxClassifier)(nil)
 )
 
 func NewClassifier(opts Options) (Classifier, error) {
@@ -338,6 +339,14 @@ func (c *linuxClassifier) Validate(checks []SocketCheck) []bool {
 		out[i] = hit && ok
 	}
 	return out
+}
+
+func (c *linuxClassifier) UDPSocket(app, remote netip.AddrPort, ifIndex int) (uint64, error) {
+	rows, err := c.diag.udpLookup(app, remote, ifIndex)
+	if err != nil || len(rows) == 0 {
+		return 0, err
+	}
+	return rows[0].cookie, nil
 }
 
 // flowRows looks up every flow's candidate sockets: TCP by exact 4-tuple, UDP (and TCP without

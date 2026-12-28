@@ -143,6 +143,16 @@ func (d *fakeDiag) tcpLookup(app, remote netip.AddrPort) ([]diagRow, error) {
 	return nil, nil
 }
 
+func (d *fakeDiag) udpLookup(app, remote netip.AddrPort, _ int) ([]diagRow, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err != nil {
+		return nil, d.err
+	}
+	rows := diagRowsFor(d.udp, protoUDP, app, remote)
+	return rows[:min(len(rows), 1)], nil
+}
+
 func (d *fakeDiag) dump(proto uint8, sport uint16, states uint32) ([]diagRow, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -492,6 +502,29 @@ func TestLinuxFakeUDPAmbiguity(t *testing.T) {
 	d.udp[3] = udpSock("[::]:3076", 1000, 6007, 6)
 	if got := c.Validate(check); got[0] {
 		t.Fatal("port joined by another socket still validates")
+	}
+}
+
+func TestLinuxFakeUDPSocket(t *testing.T) {
+	f := newFakeProcRoot(t)
+	stdTree(f)
+	d := stdDiag()
+	c := newFakeLinux(t, f.root, d)
+	owner := c.Classify(compileIn(t, linuxEnv(), exeGame), []FlowID{flowGameUDP})[0].Owner
+	if id, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err != nil || id == 0 || id != owner.SockID {
+		t.Fatalf("socket of the port = %#x, %v, want the owner's %#x", id, err, owner.SockID)
+	}
+	d.set(protoUDP, udpSock("10.64.0.2:3075", 1000, 5009, 0xa009))
+	if id, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err != nil || id != 0xa009 {
+		t.Fatalf("the port's next socket = %#x, %v", id, err)
+	}
+	d.set(protoUDP)
+	if id, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err != nil || id != 0 {
+		t.Fatalf("closed port = %#x, %v", id, err)
+	}
+	d.err = errDiagMalformed
+	if _, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err == nil {
+		t.Fatal("a failed lookup passed for a closed port")
 	}
 }
 

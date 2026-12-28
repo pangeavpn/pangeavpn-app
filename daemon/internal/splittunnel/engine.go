@@ -160,9 +160,11 @@ type flow struct {
 	phys      net.Conn
 
 	sess         *udpSession
+	heldAt       time.Time // the read batch for which the port's socket was last confirmed
 	validatedAt  time.Time
 	lastSeen     time.Time
 	expiresAt    time.Time
+	heldSince    time.Time
 	holdDeadline time.Time
 	failStreak   uint8
 	failSafe     bool
@@ -214,6 +216,8 @@ type engine struct {
 	ipID   atomic.Uint32
 	// ownTTL is what the host's own packets carry, 0 where a guest's can't be told by theirs.
 	ownTTL atomic.Uint32
+	// ifIndex is the tunnel's interface, 0 if unknown.
+	ifIndex int
 
 	mu          sync.Mutex
 	closed      bool
@@ -269,6 +273,7 @@ func newEngine(d *Device, bufLen, offset int) (*engine, error) {
 		e.batch[i] = make([]byte, bufLen)
 	}
 	e.readOwnTTL()
+	e.ifIndex = tunIndex(d.inner)
 	e.tunnelTCP.init(lim.cacheEntries)
 	e.endedTCP.init(lim.cacheEntries)
 	e.rechecked.init(lim.cacheEntries)

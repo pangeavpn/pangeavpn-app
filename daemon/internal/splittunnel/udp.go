@@ -53,7 +53,15 @@ func (e *engine) udpLocked(info *pktInfo, pkt []byte, now time.Time, frag bool) 
 	if s == nil {
 		return actTunnel, nil, false
 	}
-	if s.knows(info.dst) || (!f.holding && now.Sub(f.validatedAt) <= e.lim.udpFresh) {
+	holder := e.portHolderLocked(f, dst, now)
+	if holder == holderGone {
+		// Whoever sent this has closed the port since, and may not be the app. The next owner check ends
+		// the session, so the port's next socket is classified from scratch.
+		e.valDue = true
+		e.kickWorker()
+		return actTunnel, nil, false
+	}
+	if holder == holderSame && (s.knows(info.dst) || (!f.holding && now.Sub(f.validatedAt) <= e.lim.udpFresh)) {
 		if frag {
 			s.admit(info.dst, now)
 			return actStack, f, false
@@ -62,15 +70,45 @@ func (e *engine) udpLocked(info *pktInfo, pkt []byte, now time.Time, frag bool) 
 		s.send(udpOut{dst: dst, p: copyPacket(pkt[lo:hi])}, now)
 		return actHeld, f, false
 	}
-	// A new destination is only trusted on a fresh owner check (UST-1): hold it for Validate.
+	// A new destination is only trusted on a fresh owner check (UST-1), and so is another socket on the
+	// port: hold it for Validate.
 	if !f.holding {
 		f.holding = true
+		f.heldSince = now
 		f.holdDeadline = now.Add(e.lim.pendingTimeout)
 		e.holdQ = append(e.holdQ, f)
 		e.valDue = true
 		e.kickWorker()
 	}
 	return e.enqueueUDPLocked(f, pkt), f, true
+}
+
+type portHolder uint8
+
+const (
+	holderSame portHolder = iota // or nobody can tell, where the periodic owner check has to do
+	holderOther
+	holderGone
+)
+
+// portHolderLocked asks the kernel, once per read batch, whether the port is still open in the socket
+// that was classified: the moment an excluded app closes it, any program may open it.
+func (e *engine) portHolderLocked(f *flow, dst netip.AddrPort, now time.Time) portHolder {
+	sockets := e.c.sockets.Load()
+	if sockets == nil || f.heldAt.Equal(now) {
+		return holderSame
+	}
+	id, err := (*sockets).UDPSocket(netip.AddrPortFrom(e.d.addr, f.key.srcPort), dst, e.ifIndex)
+	switch {
+	case err != nil:
+		return holderOther
+	case id == 0:
+		return holderGone
+	case id != f.owner.SockID:
+		return holderOther
+	}
+	f.heldAt = now
+	return holderSame
 }
 
 // newUDPLocked starts classifying a source port; at a cap no entry is made so the next
@@ -319,7 +357,8 @@ func (e *engine) validateOnce() bool {
 			}
 			if ok != nil && ok[i] {
 				f.validatedAt = snapAt
-				if f.holding && !f.draining {
+				// One held since the check began waits for the next.
+				if f.holding && !f.draining && !f.heldSince.After(snapAt) {
 					f.holding = false
 					f.draining = true
 					releases = append(releases, drainJob{f: f, q: e.takeQueueLocked(f)})

@@ -4,6 +4,7 @@ package procmatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -141,6 +142,73 @@ func TestLinuxLiveNetlinkDiag(t *testing.T) {
 	tcpAll, err := d.dump(protoTCP, addrPortOf(conn.LocalAddr()).Port(), diagLiveTCPStates)
 	if err != nil || len(tcpAll) != 1 || tcpAll[0].cookie != r.cookie {
 		t.Fatalf("tcp port dump = %+v, %v", tcpAll, err)
+	}
+}
+
+func TestLinuxLiveUDPLookup(t *testing.T) {
+	d := newNetlinkDiag()
+	defer d.close()
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	peer := netip.MustParseAddrPort("127.0.0.1:9")
+	connected, err := net.Dial("udp4", peer.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) (err error) {
+		cerr := c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), "lo") })
+		return errors.Join(cerr, err)
+	}}
+	for _, tc := range []struct {
+		name string
+		open func() (net.PacketConn, error)
+	}{
+		{"one address", func() (net.PacketConn, error) { return net.ListenPacket("udp4", "127.0.0.1:0") }},
+		{"any address", func() (net.PacketConn, error) { return net.ListenPacket("udp4", ":0") }},
+		{"dual stack", func() (net.PacketConn, error) { return net.ListenPacket("udp", ":0") }},
+		{"connected", func() (net.PacketConn, error) { return connected.(*net.UDPConn), nil }},
+		{"bound to the interface", func() (net.PacketConn, error) { return bound.ListenPacket(context.Background(), "udp4", ":0") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pc, err := tc.open()
+			if errors.Is(err, unix.EPERM) {
+				t.Skip(err)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pc.Close()
+			app := netip.AddrPortFrom(peer.Addr(), addrPortOf(pc.LocalAddr()).Port())
+			rows, err := d.udpLookup(app, peer, lo.Index)
+			if err != nil || len(rows) != 1 || uint64(rows[0].inode) != sockInode(t, pc.(*net.UDPConn)) {
+				t.Fatalf("lookup = %+v, %v", rows, err)
+			}
+			all, err := d.dump(protoUDP, app.Port(), diagAllStates)
+			if err != nil || len(all) != 1 || all[0].cookie != rows[0].cookie {
+				t.Fatalf("the port's dump = %+v, %v, want cookie %#x", all, err, rows[0].cookie)
+			}
+			pc.Close()
+			if rows, err := d.udpLookup(app, peer, lo.Index); err != nil || len(rows) != 0 {
+				t.Fatalf("closed socket = %+v, %v", rows, err)
+			}
+		})
+	}
+}
+
+func BenchmarkLinuxLiveUDPLookup(b *testing.B) {
+	d := newNetlinkDiag()
+	defer d.close()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer pc.Close()
+	for b.Loop() {
+		if rows, err := d.udpLookup(addrPortOf(pc.LocalAddr()), netip.MustParseAddrPort("127.0.0.1:9"), 0); err != nil || len(rows) != 1 {
+			b.Fatal(rows, err)
+		}
 	}
 }
 

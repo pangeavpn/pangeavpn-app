@@ -1,9 +1,12 @@
 package splittunnel
 
 import (
+	"net"
 	"os"
 	"strconv"
 	"strings"
+
+	"golang.zx2c4.com/wireguard/tun"
 )
 
 // hostTTL is the TTL this machine gives its own packets. One it forwards for a container, a VM or
@@ -15,4 +18,17 @@ func hostTTL() uint8 {
 		}
 	}
 	return 64
+}
+
+// tunIndex is the interface the engine's packets come from. A socket tied to it is only found by name.
+func tunIndex(dev tun.Device) int {
+	name, err := dev.Name()
+	if err != nil {
+		return 0
+	}
+	ifc, err := net.InterfaceByName(name)
+	if err != nil {
+		return 0
+	}
+	return ifc.Index
 }

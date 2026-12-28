@@ -117,6 +117,9 @@ type Controller struct {
 	permitFailed atomic.Bool
 	engDown      atomic.Bool
 	permitKick   chan struct{}
+	// The classifier, if it can name a port's socket. Engines read it under their own lock, inside
+	// which mu must not be taken.
+	sockets atomic.Pointer[procmatch.UDPSockets]
 
 	netMu    sync.Mutex
 	netGen   atomic.Uint64
@@ -495,6 +498,9 @@ func (c *Controller) startEngines(needCls, needEg bool) {
 	}
 	if cls != nil {
 		c.classifier = cls
+		if s, ok := cls.(procmatch.UDPSockets); ok {
+			c.sockets.Store(&s)
+		}
 	}
 	if dl != nil {
 		c.dialer = dl
