@@ -31,6 +31,8 @@ const usage = `usage: pangea-router <command>
   connect [id]      connect, and stay connected across restarts. Only the server named is used;
                     "connect auto" goes back to the least busy one
   transport <name>  auto, or the one transport to use, such as tectonic; from the next connect on
+  dns <servers>     the resolvers to use through the tunnel: addresses, "adguard", or "default" for
+                    the VPN's own; from the next connect on
   gaming on|off     send game traffic over two Tectonic lanes; from the next connect on
   disconnect        disconnect; the LAN then uses the internet without the VPN
   status            show the connection
@@ -104,8 +106,8 @@ func dispatch(args []string) error {
 			return err
 		}
 		return ask(request{Command: "login", Arg: number})
-	case "servers", "connect", "disconnect", "status", "logout", "transport", "gaming", "devices", "remove-device":
-		return ask(request{Command: args[0], Arg: arg})
+	case "servers", "connect", "disconnect", "status", "logout", "transport", "gaming", "devices", "remove-device", "dns":
+		return ask(request{Command: args[0], Arg: strings.Join(args[1:], " ")})
 	}
 	return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 }

@@ -124,3 +124,14 @@ func TestForwardAllowsOnlyTheLANOut(t *testing.T) {
 		}
 	}
 }
+
+func TestDNSServers(t *testing.T) {
+	if got, err := dnsServers("9.9.9.9, 1.1.1.1"); err != nil || !slices.Equal(got, []string{"9.9.9.9", "1.1.1.1"}) {
+		t.Errorf("%v %v", got, err)
+	}
+	for _, bad := range []string{"", "dns.example.org", "1.1.1.1 x"} {
+		if got, err := dnsServers(bad); err == nil {
+			t.Errorf("%q taken as %v", bad, got)
+		}
+	}
+}

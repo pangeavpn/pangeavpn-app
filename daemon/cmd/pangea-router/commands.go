@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -75,6 +76,8 @@ func (s *service) handle(req request) (string, error) {
 		return s.disconnect()
 	case "transport":
 		return s.setTransport(req.Arg)
+	case "dns":
+		return s.setDNS(req.Arg)
 	case "gaming":
 		return s.setGaming(req.Arg)
 	case "status":
@@ -267,4 +270,48 @@ func deviceList(raw json.RawMessage) (string, error) {
 		b.WriteString(strings.Join(fields, "  ") + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// dnsServers reads the argument of the dns command. None stands for the VPN's own.
+func dnsServers(arg string) ([]string, error) {
+	switch arg {
+	case "":
+		return nil, errors.New("which servers? addresses, adguard or default")
+	case "default":
+		return []string{}, nil
+	case "adguard":
+		return []string{"94.140.14.14", "94.140.15.15"}, nil
+	}
+	servers := strings.FieldsFunc(arg, func(r rune) bool { return r == ' ' || r == ',' })
+	for _, server := range servers {
+		if addr, err := netip.ParseAddr(server); err != nil || !addr.Is4() {
+			return nil, fmt.Errorf("%q is not an IPv4 address", server)
+		}
+	}
+	return servers, nil
+}
+
+func (s *service) setDNS(arg string) (string, error) {
+	servers, err := dnsServers(arg)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.channel(bridge.ChSetCustomDns, servers); err != nil {
+		return "", err
+	}
+	raw, err := s.channel(bridge.ChGetCustomDns)
+	if err != nil {
+		return "", err
+	}
+	var got []string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		return "", err
+	}
+	if !slices.Equal(got, servers) {
+		return "", fmt.Errorf("the core took over %v instead", got)
+	}
+	if len(got) == 0 {
+		return "DNS: the VPN's own.", nil
+	}
+	return "DNS: " + strings.Join(got, ", ") + ".", nil
 }
