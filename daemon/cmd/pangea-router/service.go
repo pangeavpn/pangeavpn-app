@@ -114,6 +114,7 @@ func (s *service) shell() {
 		if raw == nil {
 			continue
 		}
+		s.logSignIn(raw)
 		var ev struct {
 			Type string `json:"type"`
 			Data struct {
@@ -146,6 +147,22 @@ func (s *service) shell() {
 			log.Printf("answer %s: %v", ev.Data.Method, err)
 		}
 	}
+}
+
+// logSignIn: a browser sign-in that ends by its redirect has nobody waiting for the answer.
+func (s *service) logSignIn(raw []byte) {
+	var ev struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || ev.Type != bridge.ChAuthBrowserSignInResult {
+		return
+	}
+	text, err := s.signInAnswer(ev.Data, nil)
+	if err != nil {
+		text = err.Error()
+	}
+	log.Printf("browser sign-in: %s", text)
 }
 
 // call runs a method of the core with an object, or an IPC channel with a list of arguments.

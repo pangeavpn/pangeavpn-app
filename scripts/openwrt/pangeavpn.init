@@ -12,6 +12,11 @@ EXTRA_HELP="	unlock	Stop, and take the kill switch and every rule away"
 
 start_service() {
 	mkdir -p "$DIR" /tmp/dnsmasq.d
+	# A firmware update that keeps settings would drop all of this otherwise.
+	local f
+	for f in "$DIR/" /usr/bin/pangea-daemon /usr/bin/pangea-router /etc/init.d/pangeavpn; do
+		grep -qxF "$f" /etc/sysupgrade.conf || echo "$f" >> /etc/sysupgrade.conf
+	done
 	PANGEA_APP_SUPPORT_DIR="$DIR" /usr/bin/pangea-router guard
 
 	procd_open_instance daemon

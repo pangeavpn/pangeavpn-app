@@ -65,7 +65,17 @@ func firewallPlan(tun string) []chainRules {
 		fwd.rules = append(fwd.rules, "-o "+br+" -m conntrack --ctstate INVALID,NEW -j DROP")
 	}
 	nat.rules = append(nat.rules, "-o "+tailscaleIf+" -j MASQUERADE")
-	return []chainRules{fwd, in, nat}
+	// Where nftables holds the lock, the firmware's own firewall still judges what is forwarded, and it
+	// knows neither interface. Its chain for custom rules comes behind the lock and its list of blocked
+	// devices.
+	allow := chainRules{table: "filter", hook: "forwarding_rule", chain: chainName + "_A"}
+	for _, br := range lanBridges {
+		if tun != "" {
+			allow.rules = append(allow.rules, "-i "+br+" -o "+tun+" -j ACCEPT")
+		}
+		allow.rules = append(allow.rules, "-i "+br+" -o "+tailscaleIf+" -j ACCEPT")
+	}
+	return []chainRules{fwd, in, nat, allow}
 }
 
 // restoreScript loads one chain in a single transaction. The jump is only added when it is missing.

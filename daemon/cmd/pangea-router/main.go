@@ -24,6 +24,9 @@ const usage = `usage: pangea-router <command>
   login             sign in with an account number (read from the terminal)
   login --browser   sign in with a browser on any device
   login --code      enter the code of a browser sign-in begun before
+  login --retry     finish a browser sign-in that found the account's devices full
+  devices           list the account's devices
+  remove-device <id>  sign a device out, which frees its place
   servers           list the servers
   connect [id]      connect, and stay connected across restarts. Only the server named is used;
                     "connect auto" goes back to the least busy one
@@ -80,6 +83,9 @@ func dispatch(args []string) error {
 		removeNetwork()
 		return nil
 	case "login":
+		if arg == "--retry" {
+			return ask(request{Command: "browser-retry"})
+		}
 		if arg == "--browser" || arg == "--code" {
 			if arg == "--browser" {
 				if err := ask(request{Command: "browser-start"}); err != nil {
@@ -98,7 +104,7 @@ func dispatch(args []string) error {
 			return err
 		}
 		return ask(request{Command: "login", Arg: number})
-	case "servers", "connect", "disconnect", "status", "logout", "transport", "gaming":
+	case "servers", "connect", "disconnect", "status", "logout", "transport", "gaming", "devices", "remove-device":
 		return ask(request{Command: args[0], Arg: arg})
 	}
 	return fmt.Errorf("unknown command %q\n%s", args[0], usage)

@@ -108,3 +108,19 @@ func TestNeedsConnect(t *testing.T) {
 		}
 	}
 }
+
+func TestForwardAllowsOnlyTheLANOut(t *testing.T) {
+	for _, c := range firewallPlan("tun9") {
+		if c.table != "filter" {
+			continue
+		}
+		if !slices.Contains(c.rules, "-i br-lan -o tun9 -j ACCEPT") {
+			t.Error("the LAN can't enter the tunnel")
+		}
+		for _, r := range c.rules {
+			if !strings.HasPrefix(r, "-i br-") {
+				t.Errorf("lets others through: %s", r)
+			}
+		}
+	}
+}

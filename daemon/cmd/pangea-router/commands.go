@@ -39,6 +39,20 @@ func (s *service) handle(req request) (string, error) {
 		return s.browserStart()
 	case "browser-code":
 		return s.signInAnswer(s.channel(bridge.ChAuthBrowserSignInCode, req.Arg))
+	case "browser-retry":
+		return s.signInAnswer(s.channel(bridge.ChAuthBrowserSignInRetry))
+	case "devices":
+		raw, err := s.channel(bridge.ChListDevices)
+		if err != nil {
+			return "", err
+		}
+		return deviceList(raw)
+	case "remove-device":
+		if req.Arg == "" {
+			return "", errors.New("which device? run: pangea-router devices")
+		}
+		_, err := s.channel(bridge.ChRemoveDevice, req.Arg)
+		return "Removed.", err
 	case "logout":
 		if _, err := s.disconnect(); err != nil {
 			return "", err
@@ -80,6 +94,9 @@ func (s *service) signInAnswer(raw json.RawMessage, err error) (string, error) {
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return "", err
+	}
+	if st.Error == "DEVICE_LIMIT_REACHED" {
+		return "", errors.New("the account has no place for another device; remove one (pangea-router devices), then: pangea-router login --retry")
 	}
 	if !st.Authenticated {
 		return "", fmt.Errorf("sign-in failed: %s", st.Error)
@@ -230,4 +247,24 @@ func (s *service) setGaming(value string) (string, error) {
 		return "", errors.New("the core did not take the setting over")
 	}
 	return "Gaming mode: " + value + ".", nil
+}
+
+// deviceList shows what the hub knows of each device, whatever fields it sends.
+func deviceList(raw json.RawMessage) (string, error) {
+	var devices []map[string]any
+	if err := json.Unmarshal(raw, &devices); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, d := range devices {
+		var fields []string
+		for key, value := range d {
+			if value != nil && value != "" && !strings.Contains(strings.ToLower(key), "key") {
+				fields = append(fields, fmt.Sprintf("%s=%v", key, value))
+			}
+		}
+		slices.Sort(fields)
+		b.WriteString(strings.Join(fields, "  ") + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
 }
