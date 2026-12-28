@@ -15,7 +15,14 @@ import (
 )
 
 func sortByLoad(list []server) {
-	slices.SortStableFunc(list, func(a, b server) int { return cmp.Compare(a.Load, b.Load) })
+	// Load is in percent. A server without one may well be down.
+	load := func(sv server) float64 {
+		if sv.Load == nil {
+			return 100
+		}
+		return *sv.Load
+	}
+	slices.SortStableFunc(list, func(a, b server) int { return cmp.Compare(load(a), load(b)) })
 }
 
 func (s *service) serve(conn net.Conn) {
@@ -168,8 +175,20 @@ func (s *service) connectCommand(id string) (string, error) {
 
 // notConnected adds to err where that leaves the LAN.
 func (s *service) notConnected(err error) error {
+	chosen := s.chosen()
+	switch {
+	case errors.Is(err, errStopped):
+		return err
+	case errors.Is(err, errConnecting) && chosen != "":
+		return fmt.Errorf("%w; the router goes to %s after that", err, chosen)
+	case errors.Is(err, errConnecting):
+		return err
+	}
 	if st, serr := s.status(); serr == nil && st.State == "CONNECTED" {
-		if st.ServerID == s.chosen() {
+		switch chosen {
+		case "":
+			return fmt.Errorf("%w\nThe router stays on %s; to try again: pangea-router connect auto", err, st.ServerID)
+		case st.ServerID:
 			return fmt.Errorf("%w\nThe router is still on %s and keeps trying", err, st.ServerID)
 		}
 		return fmt.Errorf("%w\nThe router is still on %s and keeps trying; pangea-router connect %s ends that", err, st.ServerID, st.ServerID)
@@ -190,6 +209,12 @@ func (s *service) disconnect() (string, error) {
 	clear(s.chains)
 	s.lastTun = ""
 	return "Disconnected. The LAN is not behind the VPN now.", err
+}
+
+func (s *service) wantsOn() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.want.On
 }
 
 func (s *service) chosen() string {

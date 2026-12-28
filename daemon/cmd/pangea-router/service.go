@@ -22,6 +22,9 @@ import (
 const (
 	tickInterval = 3 * time.Second
 	maxBackoff   = 60 * time.Second
+	// rebuildPatience is how long the daemon may go on rebuilding a session by itself. It only has the key it
+	// was given; a new one comes from connecting again.
+	rebuildPatience = 90 * time.Second
 )
 
 // version is set with -ldflags "-X main.version=...".
@@ -45,9 +48,11 @@ type service struct {
 	retryAt    time.Time
 	backoff    time.Duration
 	lastError  string
-	// suspect: a connect beside a held session failed. The hub may have dropped the device from the server it
-	// is still on.
-	suspect bool
+	avoid      string // the server the last failed attempt began with
+	// suspectAt is when a connect beside a live session failed. The hub may have dropped the device from the
+	// server it is still on; a later handshake shows that it hasn't.
+	suspectAt   time.Time
+	brokenSince time.Time // since when the daemon has had a session to rebuild
 
 	netMu   sync.Mutex // the network is changed by one goroutine at a time
 	chains  map[string]string
@@ -218,6 +223,9 @@ type status struct {
 	Reconnecting     bool   `json:"reconnecting"`
 	Offline          bool   `json:"offline"`
 	Exhausted        bool   `json:"transportsExhausted"`
+	WireGuard        struct {
+		LastHandshakeUnix int64 `json:"lastHandshakeUnix"`
+	} `json:"wireguard"`
 }
 
 func (s *service) status() (status, error) {
@@ -241,16 +249,10 @@ func (s *service) signedIn() bool {
 func (s *service) tick() {
 	st, err := s.status()
 	s.mu.Lock()
-	want, suspect := s.want, s.suspect
+	want := s.want
 	s.mu.Unlock()
 	s.syncNetwork(want, st, err == nil)
-	if err != nil || !want.On || !needsConnect(st, want.Server, suspect) {
-		return
-	}
-	s.mu.Lock()
-	due := !s.connecting && !time.Now().Before(s.retryAt)
-	s.mu.Unlock()
-	if due && s.signedIn() {
+	if err == nil && s.due(st, time.Now()) && s.signedIn() {
 		go func() {
 			if _, err := s.connect(false); err != nil {
 				log.Printf("connect: %v", err)
@@ -259,36 +261,46 @@ func (s *service) tick() {
 	}
 }
 
+// due says whether it is time to connect, for a daemon in state st.
+func (s *service) due(st status, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st.State != "ERROR" && st.State != "CONNECTING" || st.Offline {
+		s.brokenSince = time.Time{}
+	} else if s.brokenSince.IsZero() {
+		s.brokenSince = now
+	}
+	stuck := !s.brokenSince.IsZero() && now.Sub(s.brokenSince) >= rebuildPatience ||
+		!s.suspectAt.IsZero() && st.WireGuard.LastHandshakeUnix <= s.suspectAt.Unix()
+	return s.want.On && !s.connecting && !now.Before(s.retryAt) && needsConnect(st, s.want.Server, stuck)
+}
+
 // needsConnect: the daemon rebuilds a session of its own, and waits by itself for a lost uplink. But it
-// can't choose another server, and the core only does so beside a tray.
-func needsConnect(st status, chosen string, suspect bool) bool {
+// can't choose another server, and the core only does so beside a tray. stuck: the session's key may be one
+// the hub has dropped, which the daemon can't mend either.
+func needsConnect(st status, chosen string, stuck bool) bool {
+	elsewhere := chosen != "" && st.ServerID != "" && st.ServerID != chosen
 	switch st.State {
 	case "DISCONNECTED":
 		return true
 	case "CONNECTED":
-		return !st.Offline && (st.elsewhere(chosen) || suspect)
+		return !st.Offline && (elsewhere || stuck)
 	case "ERROR":
-		return !st.Offline && (st.elsewhere(chosen) || !st.Reconnecting || st.Exhausted)
+		return !st.Offline && (elsewhere || stuck || !st.Reconnecting || st.Exhausted)
 	}
 	return false
 }
 
-// elsewhere: the daemon holds a session on another server than the chosen one.
-func (st status) elsewhere(chosen string) bool {
-	return chosen != "" && st.ServerID != "" && st.ServerID != chosen
-}
-
-// provisionChannel: the hub gives the device to the new server before the daemon hears of it, and the daemon
-// refuses to connect beside a live session. That would leave the router on a server that no longer knows it,
-// so a session is switched instead, which also keeps the lock up. A broken one on the right server, or without
-// a chosen one, is connected again: only then does the core try the last working profile when it can't reach
-// the hub.
-func provisionChannel(st status, chosen string) string {
+// provisionChannel is the way to first, the server a plan begins with. The hub gives the device to that server
+// before the daemon hears of it, and the daemon refuses to connect beside a live session: that would leave the
+// router on a server that no longer knows it. A session is switched instead, which also keeps the lock up. A
+// broken one on the same server is connected again.
+func provisionChannel(st status, first string) string {
 	switch st.State {
 	case "CONNECTED":
 		return bridge.ChProvisionAndSwitch
 	case "CONNECTING", "ERROR":
-		if st.elsewhere(chosen) {
+		if st.ServerID != "" && st.ServerID != first {
 			return bridge.ChProvisionAndSwitch
 		}
 	}
@@ -329,9 +341,9 @@ func (s *service) syncNetwork(want wanted, st status, known bool) {
 }
 
 type server struct {
-	ID   string  `json:"id"`
-	Name string  `json:"name"`
-	Load float64 `json:"load"`
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Load *float64 `json:"load"` // nil for a server the hub can't reach itself
 }
 
 func (s *service) servers() ([]server, error) {
@@ -350,8 +362,8 @@ func (s *service) servers() ([]server, error) {
 }
 
 // serverPlan is the order to try servers in: the chosen one alone, as another may be in another
-// country, or without a choice all of them from the least busy.
-func serverPlan(list []server, chosen string) []string {
+// country, or without a choice all of them from the least busy. stay goes first then, and avoid last.
+func serverPlan(list []server, chosen, stay, avoid string) []string {
 	if chosen != "" {
 		return []string{chosen}
 	}
@@ -361,10 +373,19 @@ func serverPlan(list []server, chosen string) []string {
 	for _, r := range rest {
 		plan = append(plan, r.ID)
 	}
+	if i := slices.Index(plan, stay); i > 0 {
+		plan = slices.Insert(slices.Delete(plan, i, i+1), 0, stay)
+	}
+	if i := slices.Index(plan, avoid); i >= 0 {
+		plan = append(slices.Delete(plan, i, i+1), avoid)
+	}
 	return plan
 }
 
-var errConnecting = errors.New("already connecting; the router goes to the chosen server after that")
+var (
+	errConnecting = errors.New("already connecting")
+	errStopped    = errors.New("disconnected meanwhile")
+)
 
 // connect goes to the chosen server. Without one a live session stays where it is, unless leave asks for the
 // least busy server.
@@ -375,15 +396,23 @@ func (s *service) connect(leave bool) (text string, err error) {
 		return "", errConnecting
 	}
 	s.connecting = true
-	chosen := s.want.Server
 	s.mu.Unlock()
+	var first string
+	var beside bool // a live session
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.connecting = false
+		s.brokenSince = time.Time{}
 		if err == nil {
-			s.backoff, s.lastError, s.retryAt, s.suspect = 0, "", time.Time{}, false
+			s.backoff, s.lastError, s.retryAt, s.suspectAt, s.avoid = 0, "", time.Time{}, time.Time{}, ""
 			return
+		}
+		if first != "" {
+			s.avoid = first
+		}
+		if beside {
+			s.suspectAt = time.Now()
 		}
 		s.backoff = min(max(2*s.backoff, 5*time.Second), maxBackoff)
 		s.retryAt = time.Now().Add(s.backoff)
@@ -401,22 +430,34 @@ func (s *service) connect(leave bool) (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	plan := serverPlan(list, chosen)
 	st, err := s.status()
 	if err != nil {
 		return "", fmt.Errorf("the daemon does not answer: %w", err)
 	}
-	if i := slices.Index(plan, st.ServerID); i > 0 && st.State == "CONNECTED" && !leave {
-		plan = slices.Insert(slices.Delete(plan, i, i+1), 0, st.ServerID)
+	stay := ""
+	if st.State == "CONNECTED" && !leave {
+		stay = st.ServerID
 	}
-	if st.ServerID != "" {
-		s.mu.Lock()
-		s.suspect = true
-		s.mu.Unlock()
+	// Read now, as the list can take long: disconnect or another choice may have come in.
+	s.mu.Lock()
+	want, avoid := s.want, s.avoid
+	s.mu.Unlock()
+	if !want.On {
+		return "", errStopped
 	}
-	raw, err := s.channel(provisionChannel(st, chosen), plan)
+	plan := serverPlan(list, want.Server, stay, avoid)
+	first, beside = plan[0], st.State == "CONNECTED"
+	raw, err := s.channel(provisionChannel(st, first), plan)
 	if err != nil {
 		return "", err
+	}
+	if !s.wantsOn() {
+		// Disconnect came before the core had an attempt to cancel. Its network rules are gone, so a session
+		// that came up all the same would only cut the LAN off.
+		if _, err := s.channel(bridge.ChDisconnect); err != nil {
+			return "", err
+		}
+		return "", errStopped
 	}
 	var res struct {
 		OK       bool   `json:"ok"`

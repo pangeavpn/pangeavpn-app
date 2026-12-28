@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -83,21 +84,30 @@ func TestTunnelOf(t *testing.T) {
 }
 
 func TestServerPlan(t *testing.T) {
-	list := []server{{ID: "busy", Load: 0.9}, {ID: "idle", Load: 0.1}}
-	if got := serverPlan(list, "busy"); !slices.Equal(got, []string{"busy"}) {
-		t.Errorf("a chosen server is left for another: %v", got)
+	var list []server
+	if err := json.Unmarshal([]byte(`[{"id":"dead","load":null},{"id":"busy","load":90},{"id":"idle","load":10}]`), &list); err != nil {
+		t.Fatal(err)
 	}
-	if got := serverPlan(list, ""); !slices.Equal(got, []string{"idle", "busy"}) {
-		t.Errorf("auto: %v", got)
+	for _, c := range []struct{ chosen, stay, avoid, want string }{
+		{chosen: "busy", stay: "idle", avoid: "busy", want: "busy"},
+		{want: "idle busy dead"},
+		{stay: "busy", want: "busy idle dead"},
+		{stay: "gone", want: "idle busy dead"},
+		{avoid: "idle", want: "busy dead idle"},
+		{stay: "busy", avoid: "busy", want: "idle dead busy"},
+	} {
+		if got := strings.Join(serverPlan(list, c.chosen, c.stay, c.avoid), " "); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
 	}
 }
 
 func TestNeedsConnect(t *testing.T) {
 	for _, c := range []struct {
-		st      status
-		chosen  string
-		suspect bool
-		want    bool
+		st     status
+		chosen string
+		stuck  bool
+		want   bool
 	}{
 		{st: status{State: "DISCONNECTED"}, want: true},
 		{st: status{State: "CONNECTED"}, want: false},
@@ -108,15 +118,16 @@ func TestNeedsConnect(t *testing.T) {
 		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "lon1", want: false},
 		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "lon2", want: true},
 		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "", want: false},
-		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "", suspect: true, want: true},
-		{st: status{State: "CONNECTED", ServerID: "lon1", Offline: true}, chosen: "lon2", suspect: true, want: false},
+		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "", stuck: true, want: true},
+		{st: status{State: "CONNECTED", ServerID: "lon1", Offline: true}, chosen: "lon2", stuck: true, want: false},
 		{st: status{State: "CONNECTED"}, chosen: "lon2", want: false},
 		{st: status{State: "CONNECTING", ServerID: "lon1"}, chosen: "lon2", want: false},
 		{st: status{State: "ERROR", ServerID: "lon1", Reconnecting: true}, chosen: "lon2", want: true},
 		{st: status{State: "ERROR", ServerID: "lon1", Reconnecting: true}, chosen: "lon1", want: false},
-		{st: status{State: "ERROR", ServerID: "lon1", Offline: true}, chosen: "lon2", want: false},
+		{st: status{State: "ERROR", ServerID: "lon1", Reconnecting: true}, chosen: "lon1", stuck: true, want: true},
+		{st: status{State: "ERROR", ServerID: "lon1", Offline: true}, chosen: "lon2", stuck: true, want: false},
 	} {
-		if got := needsConnect(c.st, c.chosen, c.suspect); got != c.want {
+		if got := needsConnect(c.st, c.chosen, c.stuck); got != c.want {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
