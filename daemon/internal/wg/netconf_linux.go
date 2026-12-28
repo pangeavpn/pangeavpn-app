@@ -979,12 +979,30 @@ func atomicReplaceSymlink(path, target string) error {
 	return nil
 }
 
+// remindTailscale puts our file in place once more after Tailscale has set it aside. Tailscale may have
+// read the one before just as we wrote ours, and then goes on asking the old resolvers. Once will do:
+// from now on it finds ours whenever it looks.
+func remindTailscale(dns *linuxDNSOverride) error {
+	if dns.tailscaleTold || resolvConfOwnerOf(dns.resolvConfPath) != resolvConfTailscale || resolvConfOwnerOf(tailscaleResolvConfBackup) != resolvConfOurs {
+		return nil
+	}
+	ours, err := os.ReadFile(tailscaleResolvConfBackup)
+	if err == nil {
+		err = atomicReplaceFile(dns.resolvConfPath, ours, dns.resolvConfMode)
+	}
+	dns.tailscaleTold = err == nil
+	return err
+}
+
 // ensureSessionDNS writes resolv.conf again once another program has, as NetworkManager does on a new
 // network. What that wrote is then what a disconnect puts back. A resolved link keeps its servers.
 func ensureSessionDNS(session *tunnelSession, want []string) (bool, error) {
 	dns := session.linuxDNSOverride
-	if dns == nil || dns.mode != linuxDNSModeResolvConf || resolvConfInUse(dns.resolvConfPath) {
+	if dns == nil || dns.mode != linuxDNSModeResolvConf {
 		return false, nil
+	}
+	if resolvConfInUse(dns.resolvConfPath) {
+		return false, remindTailscale(dns)
 	}
 	tunnelKey, extra := linuxExtraOf(session.interfaceName)
 	if extra == nil {

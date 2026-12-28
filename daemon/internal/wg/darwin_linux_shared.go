@@ -109,6 +109,8 @@ type linuxDNSOverride struct {
 	resolvConfData []byte
 	resolvConfMode os.FileMode
 	resolvConfHad  bool
+	// tailscaleTold is set once remindTailscale has done its work for this file.
+	tailscaleTold bool
 }
 
 type parsedUserlandConfig struct {

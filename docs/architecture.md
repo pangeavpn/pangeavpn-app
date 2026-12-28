@@ -825,7 +825,9 @@ On Linux three more things keep Tailscale from opening a way round:
   and forwards public names to the resolvers in there. It does so with ours too,
   and takes the VPN's resolvers from it. A disconnect puts back the file that was
   there before either of us, and the health tick writes ours again when another
-  program, such as NetworkManager, has written a new one.
+  program, such as NetworkManager, has written a new one. It also writes ours once
+  more after Tailscale has set it aside, since Tailscale may have read the old one
+  just before and would go on asking the network's resolvers.
 - Where the LAN is open, the lock drops what Tailscale would ask the router for a
   port mapping with: UDP 1900 and 5351, and all its own TCP to LAN addresses. A
   Tailscale control server at such an address is therefore out of reach.

@@ -305,6 +305,47 @@ func TestResolvedThatNobodyAsksIsNotEnough(t *testing.T) {
 	}
 }
 
+// Tailscale reads the resolvers first and sets the file aside after. If ours comes in between, it goes
+// on asking the old ones, which the lock blocks: no name would be found for as long as the VPN is up.
+func TestTailscaleThatReadTooEarlyIsToldAgain(t *testing.T) {
+	useTestResolvConf(t, testBefore, false)
+	ts := &fakeTailscale{t: t}
+	ts.sync()
+	old := ts.resolvers
+	override, backup, err := applyLinuxDNSResolvConf([]string{testResolver}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.sync()
+	ts.resolvers = old
+
+	session := &tunnelSession{interfaceName: "pangea0", linuxDNSOverride: override}
+	storeLinuxExtra("t", &linuxSessionExtra{interfaceName: "pangea0", dnsSymlinkBackup: backup})
+	t.Cleanup(func() { takeLinuxExtra("t") })
+	for tick := range 3 {
+		if changed, err := ensureSessionDNS(session, []string{testResolver}); err != nil || changed {
+			t.Fatalf("changed=%t, %v", changed, err)
+		}
+		if told := !ts.owns(); told != (tick == 0) { // each time costs a lookup or two
+			t.Fatalf("tick %d: told Tailscale: %t", tick, told)
+		}
+		if !ts.owns() {
+			ts.sync()
+		}
+	}
+	if got := strings.Join(ts.resolvers, " "); got != testResolver {
+		t.Errorf("Tailscale asks %q, want the VPN's resolver", got)
+	}
+	if err := restoreLinuxDNSServers(session.linuxDNSOverride, backup); err != nil {
+		t.Fatal(err)
+	}
+	ts.sync()
+	ts.off()
+	if got := readTestFile(t, resolvConfPath); got != testBefore {
+		t.Errorf("after the disconnect resolv.conf holds\n%s", got)
+	}
+}
+
 // NetworkManager writes resolv.conf anew on each new network, also while the VPN is up. The health
 // tick has to take it back, or names go to that network's resolver until the next connect.
 func TestResolvConfRewrittenDuringASessionIsTakenBack(t *testing.T) {
