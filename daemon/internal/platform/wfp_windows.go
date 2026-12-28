@@ -117,7 +117,6 @@ const (
 	weightSplitPermit   uint8 = 10
 	weightDNSBlock      uint8 = 11
 	weightTrustedPermit uint8 = 12
-	weightSharedBlock   uint8 = 13
 )
 
 const (
@@ -1003,11 +1002,11 @@ func (e *wfpEngine) addBlockGuests() (uint64, error) {
 	return e.addFilterKeyed(cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET, pangeaBlockGuestsFilterKey, "PangeaVPN Block Guests", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
 }
 
-// addBlockGuestsAt does the same at one adapter, whatever its address, and no permit overrules it.
+// addBlockGuestsAt does the same at one adapter, whatever its address.
 func (e *wfpEngine) addBlockGuestsAt(key windows.GUID, luid uint64) (uint64, error) {
 	var pins runtime.Pinner
 	defer pins.Unpin()
-	return e.addCardFilter(key, "PangeaVPN Block Shared Connection", weightSharedBlock, cFWP_ACTION_BLOCK, append(guestFrameConditions(), luidCondition(&pins, cFWP_MATCH_EQUAL, luid)))
+	return e.addCardFilter(key, "PangeaVPN Block Shared Connection", weightBlockAll, cFWP_ACTION_BLOCK, append(guestFrameConditions(), luidCondition(&pins, cFWP_MATCH_EQUAL, luid)))
 }
 
 // addPermitOwnCard excepts one adapter from addBlockGuests. The other layers still hold there. It

@@ -21,7 +21,8 @@ import (
 // connection send, past every layer that knows addresses. Only as raw frames, coming in at this
 // machine's adapter on their network, can it be stopped. There it says nothing of where it will
 // go, so the lock holds back all of it, and guestGate lets it through while the tunnel leads out.
-// Only a shared connection (ICS, Mobile hotspot) stays shut: its NAT doesn't follow the routes.
+// A shared connection's NAT (ICS, Mobile hotspot) doesn't follow the routes, but what it sends is
+// forwarded, and the lock's rules on that let it into the tunnel only.
 
 // guestGate opens the lock for guests while whatever this machine sends to the internet goes into
 // the tunnel. Its permit belongs to a session that ends with this process: a crash shuts the gate.
@@ -380,14 +381,19 @@ func (ks *windowsKillSwitch) followGuestCards() {
 			ks.guestCards, ks.guestCardFilterIds = cards, ids
 		}
 	}
+	tunnel := len(ks.tunnelFilterIds) > 0
 	note := ""
 	if err != nil {
-		note = err.Error()
+		note = "the adapters that lead to guests could not be told apart: " + err.Error()
+	} else if tunnel && len(cards.shared) > 0 {
+		note = "devices on the shared connection or hotspot are online only if it is the VPN's connection that is shared, and Allow LAN is on"
 	}
 	if note != "" && note != ks.guestCardsWarned {
-		KillSwitchWarn("kill switch: the adapters that lead to guests could not be told apart: %s", note)
+		KillSwitchWarn("kill switch: %s", note)
 	}
-	ks.guestCardsWarned = note
+	if note != "" || tunnel { // a rebuild has none for a moment, and that is no news
+		ks.guestCardsWarned = note
+	}
 }
 
 // cardFacts is what tells an adapter that leads to guests from one of this machine's own.

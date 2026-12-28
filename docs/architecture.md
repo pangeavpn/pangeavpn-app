@@ -562,14 +562,18 @@ with the daemon. The results:
 - With the lock on and no tunnel, guests are offline, also towards the host's own
   addresses and also with Allow LAN on. A process-isolated container is offline
   for as long as the lock is on.
-- Devices on a shared connection (ICS, Mobile hotspot) are offline for as long as
-  the lock is on, also beside a tunnel: Windows sends their traffic out of the
-  connection that is shared, whatever the routes say. The filter for them names the
-  adapter, so a hotspot switched on while the daemon isn't running is held back
-  only once it is.
+- Devices on a shared connection (ICS, Mobile hotspot) are online beside a tunnel
+  only if it is the tunnel's own connection that is shared, and only with Allow LAN
+  on. Windows sends their traffic out of the connection that is shared, whatever the
+  routes say. But it forwards that traffic, so the `IPFORWARD` rules hold it: they
+  let it into the tunnel only, and the answers go to a private address, which takes
+  Allow LAN. The filter for these devices names the adapter, so for a hotspot that is
+  switched on while the daemon isn't running, those rules alone hold until it is.
 - If the tunnel's adapter goes behind the daemon's back, or another VPN takes the
-  default route, the packets that guests have under way at that moment get out, a
-  dozen or so.
+  default route, some of what guests send around that moment gets out: a few dozen
+  packets that Windows held back while it changed the routes (up to about 0.1 s), and
+  what follows until the daemon has heard of it (1 to 20 ms). When the daemon itself
+  takes the tunnel down, or crashes, nothing does.
 - Beside a tunnel, guests reach the local network directly even with Allow LAN
   off, because the host's route there isn't through the tunnel. That includes DNS
   if a guest asks a server on that network. WSL2 and the Default Switch ask the

@@ -869,7 +869,7 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
 	ks.tailscaleFilterIds, ks.tailscaleLUID, ks.tailscaleRetry = nil, 0, tickBackoff{}
 	ks.guestsBlocked, ks.guestCards, ks.guestCardFilterIds, ks.guestCardsKnown = false, guestCards{}, nil, false
-	ks.guestsRetry = tickBackoff{}
+	ks.guestsRetry, ks.guestCardsWarned = tickBackoff{}, ""
 
 	if err := removeKillSwitchState(); err != nil {
 		return fmt.Errorf("kill switch clear: remove state: %w", err)

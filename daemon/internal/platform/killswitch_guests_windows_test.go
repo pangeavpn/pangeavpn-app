@@ -240,8 +240,8 @@ func (h *windowsSplitHarness) assertCards(own [][6]byte, shared []uint64) {
 			} else if f.flags == cFWPM_FILTER_FLAG_PERSISTENT {
 				gotOwn = append(gotOwn, c[0].low)
 			}
-		case sharedCardName: // the gate's permit must not overrule it
-			if f.layer != cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET || f.action != cFWP_ACTION_BLOCK || f.weight <= weightTrustedPermit || len(c) != 4 || c[3].field != cFWPM_CONDITION_IP_LOCAL_INTERFACE || c[3].match != cFWP_MATCH_EQUAL {
+		case sharedCardName: // the gate's permit has to overrule it
+			if f.layer != cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET || f.action != cFWP_ACTION_BLOCK || f.weight != weightBlockAll || len(c) != 4 || c[3].field != cFWPM_CONDITION_IP_LOCAL_INTERFACE || c[3].match != cFWP_MATCH_EQUAL {
 				h.t.Fatalf("block for a shared connection %+v", f)
 			}
 			if f.flags == cFWPM_FILTER_FLAG_BOOTTIME {
@@ -323,6 +323,25 @@ func TestWindowsOwnAdapterOutlivesTheProcess(t *testing.T) {
 	findGuestCards, h.cards = list, guestCards{} // it is another PC's disk now
 	h.reassert(false)
 	h.assertCards(nil, nil)
+}
+
+// Its devices go online for one kind of sharing only, so the log says that once.
+func TestWindowsASharedConnectionIsToldOnce(t *testing.T) {
+	h := newReassertHarness(t)
+	h.cards.shared = []uint64{8}
+	h.arm([]string{"203.0.113.5"}, false)
+	h.reassert(false)
+	if len(h.warnings) != 0 {
+		t.Fatalf("told without a tunnel: %q", h.warnings)
+	}
+	h.up()
+	h.reassert(false)
+	h.bfe.filterDeleteByKey(0, &pangeaBlockAllOutboundV4FilterKey)
+	h.reassert(true)
+	h.reassert(false)
+	if len(h.warnings) != 2 || !strings.Contains(h.warnings[0], "only if it is the VPN's connection that is shared") {
+		t.Fatalf("told %q, want that and the rebuild", h.warnings)
+	}
 }
 
 // While the adapters can't be listed, the filters stay as they are.
@@ -621,7 +640,7 @@ func TestLiveWFPGateForGuests(t *testing.T) {
 		t.Error(err)
 	}
 	ks = next
-	if len(warned) != 1 { // about the filter that was taken away
+	if len(warned) != 2 { // about the filter that was taken away, and once about the shared connection
 		t.Errorf("warnings: %q", warned)
 	}
 }
