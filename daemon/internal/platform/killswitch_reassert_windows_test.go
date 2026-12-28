@@ -69,6 +69,7 @@ func (h *windowsSplitHarness) assertConnected() {
 	if n, m := len(h.bfe.named(guestsToTunnel)), len(h.bfe.withPrefix(guestsToLANStart)); n != 1 || m != len(LANAllowPrefixes) {
 		h.t.Fatalf("guests have %d tunnel and %d LAN permits", n, m)
 	}
+	h.assertGate(true)
 	h.assertSplitInstalled(true, 0x5001, "198.51.100.0/24")
 	st, err := loadKillSwitchState()
 	if err != nil || !st.Active || !st.Locked || !st.AllowLAN || !slices.Equal(st.EndpointIPs, []string{"203.0.113.5"}) {

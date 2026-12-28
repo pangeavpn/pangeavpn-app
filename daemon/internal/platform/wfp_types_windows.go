@@ -339,6 +339,38 @@ var cFWPM_LAYER_INBOUND_MAC_FRAME_NATIVE = windows.GUID{
 	Data4: [8]byte{0xae, 0x88, 0xb5, 0x6e, 0x85, 0x26, 0xdf, 0x50},
 }
 
+// FWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET (effb7edb-0055-4f9a-a231-4ff8131ad191) defined in fwpmu.h
+var cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET = windows.GUID{
+	Data1: 0xeffb7edb,
+	Data2: 0x0055,
+	Data3: 0x4f9a,
+	Data4: [8]byte{0xa2, 0x31, 0x4f, 0xf8, 0x13, 0x1a, 0xd1, 0x91},
+}
+
+// FWPM_CONDITION_INTERFACE_MAC_ADDRESS (f6e63dce-1f4b-4c6b-b6ef-1165e71f8ee7) defined in fwpmu.h
+var cFWPM_CONDITION_INTERFACE_MAC_ADDRESS = windows.GUID{
+	Data1: 0xf6e63dce,
+	Data2: 0x1f4b,
+	Data3: 0x4c6b,
+	Data4: [8]byte{0xb6, 0xef, 0x11, 0x65, 0xe7, 0x1f, 0x8e, 0xe7},
+}
+
+// FWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE (cc31355c-3073-4ffb-a14f-79415cb1ead1) defined in fwpmu.h
+var cFWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE = windows.GUID{
+	Data1: 0xcc31355c,
+	Data2: 0x3073,
+	Data3: 0x4ffb,
+	Data4: [8]byte{0xa1, 0x4f, 0x79, 0x41, 0x5c, 0xb1, 0xea, 0xd1},
+}
+
+// FWPM_CONDITION_ETHER_TYPE (fd08948d-a219-4d52-bb98-1a5540ee7b4e) defined in fwpmu.h
+var cFWPM_CONDITION_ETHER_TYPE = windows.GUID{
+	Data1: 0xfd08948d,
+	Data2: 0xa219,
+	Data3: 0x4d52,
+	Data4: [8]byte{0xbb, 0x98, 0x1a, 0x55, 0x40, 0xee, 0x7b, 0x4e},
+}
+
 // FWP_BITMAP_ARRAY64 defined in fwtypes.h
 type wtFwpBitmapArray64 struct {
 	bitmapArray64 [8]uint8 // Windows type: [8]UINT8
@@ -412,6 +444,13 @@ type wtFwpV6AddrAndMask struct {
 type wtFwpValue0 struct {
 	_type wtFwpDataType
 	value uintptr
+}
+
+// FWP_RANGE0 defined in fwptypes.h
+// (https://docs.microsoft.com/en-us/windows/desktop/api/fwptypes/ns-fwptypes-fwp_range0).
+type wtFwpRange0 struct {
+	valueLow  wtFwpValue0
+	valueHigh wtFwpValue0
 }
 
 // FWPM_DISPLAY_DATA0 defined in fwptypes.h

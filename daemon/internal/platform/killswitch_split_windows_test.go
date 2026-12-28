@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf16"
 	"unsafe"
@@ -35,6 +36,8 @@ type fakeCondition struct {
 	addr  wtFwpV4AddrAndMask
 	addr6 wtFwpV6AddrAndMask
 	blob  string
+	// low and high are the ends of a range of MAC addresses.
+	low, high [6]byte
 }
 
 type fakeFilter struct {
@@ -47,6 +50,8 @@ type fakeFilter struct {
 	action     wtFwpActionType
 	flags      wtFwpmFilterFlags
 	conditions []fakeCondition
+	// session is the dynamic session it ends with, 0 for none.
+	session windows.Handle
 }
 
 // fakeBFE is an in-memory filter engine with BFE's transaction semantics: an
@@ -69,6 +74,8 @@ type fakeBFE struct {
 	unreachable bool
 	// restarts makes the handles from before the last one dead. 0 is another program's.
 	restarts int
+	// sessions are the open dynamic sessions, with the value of restarts each was opened at.
+	sessions map[windows.Handle]int
 
 	ops        []string
 	failAdd    func(name string) bool
@@ -76,7 +83,16 @@ type fakeBFE struct {
 }
 
 func newFakeBFE() *fakeBFE {
-	return &fakeBFE{installed: map[uint64]*fakeFilter{}}
+	return &fakeBFE{installed: map[uint64]*fakeFilter{}, sessions: map[windows.Handle]int{}}
+}
+
+// openDynamic starts a session whose filters go when it is closed.
+func (b *fakeBFE) openDynamic() windows.Handle {
+	h := windows.Handle(1000 + len(b.ops))
+	for ; b.sessions[h] != 0; h++ {
+	}
+	b.sessions[h] = 1 + b.restarts
+	return h
 }
 
 // restart is BFE's service stopping and starting: only the lasting filters are there again.
@@ -88,11 +104,20 @@ func (b *fakeBFE) restart() {
 }
 
 func (b *fakeBFE) dead(h windows.Handle) bool {
+	if opened, ok := b.sessions[h]; ok {
+		return b.unreachable || opened != 1+b.restarts
+	}
 	return h != 0 && (b.unreachable || h != windows.Handle(1+b.restarts))
 }
 
 func (b *fakeBFE) engineClose(h windows.Handle) uintptr {
-	if b.dead(h) {
+	dead := b.dead(h)
+	if _, ok := b.sessions[h]; ok {
+		delete(b.sessions, h)
+		maps.DeleteFunc(b.installed, func(_ uint64, f *fakeFilter) bool { return f.session == h })
+		b.ops = append(b.ops, "end session")
+	}
+	if dead {
 		return uintptr(rpcSServerUnavailable)
 	}
 	return 0
@@ -188,6 +213,9 @@ func (b *fakeBFE) filterAdd(h windows.Handle, filter *wtFwpmFilter0, id *uint64)
 		flags:      filter.flags,
 		conditions: decodeFakeConditions(filter),
 	}
+	if _, ok := b.sessions[h]; ok {
+		b.installed[b.nextID].session = h
+	}
 	*id = b.nextID
 	b.added++
 	b.ops = append(b.ops, "add "+name)
@@ -216,13 +244,19 @@ func decodeFakeConditions(filter *wtFwpmFilter0) []fakeCondition {
 		case cFWP_BYTE_BLOB_TYPE:
 			blob := (*wtFwpByteBlob)(ptr)
 			fc.blob = string(unsafe.Slice(blob.data, blob.size))
+		case cFWP_BYTE_ARRAY6_TYPE:
+			fc.low = *(*[6]byte)(ptr)
+		case cFWP_RANGE_TYPE:
+			r := (*wtFwpRange0)(ptr)
+			fc.low = **(**[6]byte)(unsafe.Pointer(&r.valueLow.value))
+			fc.high = **(**[6]byte)(unsafe.Pointer(&r.valueHigh.value))
 		}
 		out = append(out, fc)
 	}
 	return out
 }
 
-func (b *fakeBFE) remove(f *fakeFilter) uintptr {
+func (b *fakeBFE) remove(h windows.Handle, f *fakeFilter) uintptr {
 	if b.failDelete != nil && b.failDelete(f) {
 		return uintptr(windows.ERROR_ACCESS_DENIED)
 	}
@@ -239,7 +273,7 @@ func (b *fakeBFE) filterDeleteByID(h windows.Handle, id uint64) uintptr {
 	if !ok {
 		return uintptr(fwpEFilterNotFound)
 	}
-	return b.remove(f)
+	return b.remove(h, f)
 }
 
 func (b *fakeBFE) filterDeleteByKey(h windows.Handle, key *windows.GUID) uintptr {
@@ -250,7 +284,7 @@ func (b *fakeBFE) filterDeleteByKey(h windows.Handle, key *windows.GUID) uintptr
 	if f == nil {
 		return uintptr(fwpEFilterNotFound)
 	}
-	return b.remove(f)
+	return b.remove(h, f)
 }
 
 func (b *fakeBFE) filterExistsByKey(h windows.Handle, key *windows.GUID) (bool, uintptr) {
@@ -345,6 +379,9 @@ type windowsSplitHarness struct {
 	connsErr     error
 	addresses    map[netip.Addr]uint64
 	addressesErr error
+	// leadsOut is the adapter that the routes to the internet use, any adapter if it is 0.
+	leadsOut atomic.Uint64
+	cards    guestCards
 }
 
 func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
@@ -362,6 +399,21 @@ func newWindowsSplitHarness(t *testing.T) *windowsSplitHarness {
 	t.Cleanup(func() { tcpConnections, closeConnection, addressesInUse = prevConns, prevClose, prevAddresses })
 	tcpConnections = func() ([]winiphlpapi.MibTcpRowOwnerPid, error) { return h.conns, h.connsErr }
 	addressesInUse = func() (map[netip.Addr]uint64, error) { return h.addresses, h.addressesErr }
+	prevSession, prevLeadsOut, prevCards := openGuestSession, tunnelLeadsOut, findGuestCards
+	t.Cleanup(func() { openGuestSession, tunnelLeadsOut, findGuestCards = prevSession, prevLeadsOut, prevCards })
+	openGuestSession = func() (*wfpEngine, error) {
+		if h.bfe.unreachable {
+			return nil, errors.New("BFE is not running")
+		}
+		return &wfpEngine{handle: h.bfe.openDynamic(), calls: h.bfe}, nil
+	}
+	tunnelLeadsOut = func(luid uint64, _ []netip.Prefix) error {
+		if adapter := h.leadsOut.Load(); adapter != 0 && adapter != luid {
+			return errors.New("the routes lead elsewhere")
+		}
+		return nil
+	}
+	findGuestCards = func() (guestCards, error) { return h.cards, nil }
 	closeConnection = func(row winiphlpapi.MibTcpRowOwnerPid) error {
 		if h.onEnd != nil {
 			h.onEnd()

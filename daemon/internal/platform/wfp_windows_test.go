@@ -30,6 +30,7 @@ func TestWFPStructLayoutsMatchSDK(t *testing.T) {
 		{"wtFwpmSublayer0", unsafe.Sizeof(wtFwpmSublayer0{}), wtFwpmSublayer0_Size},
 		{"wtFwpmFilterCondition0", unsafe.Sizeof(wtFwpmFilterCondition0{}), wtFwpmFilterCondition0_Size},
 		{"wtFwpmFilter0", unsafe.Sizeof(wtFwpmFilter0{}), wtFwpmFilter0_Size},
+		{"wtFwpRange0", unsafe.Sizeof(wtFwpRange0{}), 2 * wtFwpValue0_Size},
 		{"wtFwpV4AddrAndMask", unsafe.Sizeof(wtFwpV4AddrAndMask{}), wtFwpV4AddrAndMask_Size},
 		{"wtFwpV6AddrAndMask", unsafe.Sizeof(wtFwpV6AddrAndMask{}), wtFwpV6AddrAndMask_Size},
 	}
@@ -94,6 +95,10 @@ func TestWFPConstantsMatchSDK(t *testing.T) {
 		{"FWP_UINT64", uint64(cFWP_UINT64), 4},
 		{"FWP_V4_ADDR_MASK", uint64(cFWP_V4_ADDR_MASK), 0x100},
 		{"FWP_V6_ADDR_MASK", uint64(cFWP_V6_ADDR_MASK), 0x101},
+		{"FWP_BYTE_ARRAY6_TYPE", uint64(cFWP_BYTE_ARRAY6_TYPE), 18},
+		{"FWP_RANGE_TYPE", uint64(cFWP_RANGE_TYPE), 0x102},
+		{"FWP_MATCH_RANGE", uint64(cFWP_MATCH_RANGE), 5},
+		{"FWPM_SESSION_FLAG_DYNAMIC", uint64(cFWPM_SESSION_FLAG_DYNAMIC), 1},
 		{"FWP_MATCH_EQUAL", uint64(cFWP_MATCH_EQUAL), 0},
 		{"FWP_MATCH_FLAGS_ALL_SET", uint64(cFWP_MATCH_FLAGS_ALL_SET), 6},
 		{"FWP_MATCH_FLAGS_NONE_SET", uint64(cFWP_MATCH_FLAGS_NONE_SET), 8},
@@ -151,6 +156,11 @@ func TestWFPGUIDsMatchFwpmu(t *testing.T) {
 		"LAYER_IPFORWARD_V6":                    {cFWPM_LAYER_IPFORWARD_V6, "{7B964818-19C7-493A-B71F-832C3684D28C}"},
 		"CONDITION_IP_DESTINATION_ADDRESS":      {cFWPM_CONDITION_IP_DESTINATION_ADDRESS, "{2D79133B-B390-45C6-8699-ACACEAAFED33}"},
 		"CONDITION_DESTINATION_INTERFACE_INDEX": {cFWPM_CONDITION_DESTINATION_INTERFACE_INDEX, "{35CF6522-4139-45EE-A0D5-67B80949D879}"},
+		// What Windows' NAT passes on is only seen as raw frames.
+		"LAYER_INBOUND_MAC_FRAME_ETHERNET": {cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET, "{EFFB7EDB-0055-4F9A-A231-4FF8131AD191}"},
+		"CONDITION_INTERFACE_MAC_ADDRESS":  {cFWPM_CONDITION_INTERFACE_MAC_ADDRESS, "{F6E63DCE-1F4B-4C6B-B6EF-1165E71F8EE7}"},
+		"CONDITION_MAC_LOCAL_ADDRESS_TYPE": {cFWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE, "{CC31355C-3073-4FFB-A14F-79415CB1EAD1}"},
+		"CONDITION_ETHER_TYPE":             {cFWPM_CONDITION_ETHER_TYPE, "{FD08948D-A219-4D52-BB98-1A5540EE7B4E}"},
 	}
 	for name, tc := range want {
 		canonical, err := windows.GUIDFromString(tc.key)

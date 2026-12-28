@@ -85,12 +85,18 @@ var (
 	pangeaBlockDoTTCPV4FilterKey = windows.GUID{Data1: 0xa9d3e905, Data2: 0x4b7c, Data3: 0x4d2a, Data4: [8]byte{0x9e, 0x6f, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x83}}
 )
 
-// Traffic the host forwards for WSL2, Hyper-V NAT or ICS guests never reaches
-// the ALE layers, so the lock has to block it at the IPFORWARD layers too.
+// Traffic the host routes for other machines never reaches the ALE layers, so the lock has to
+// block it at the IPFORWARD layers too.
 var (
 	pangeaBlockForwardV4FilterKey = windows.GUID{Data1: 0xa9d3e902, Data2: 0x4b7c, Data3: 0x4d2a, Data4: [8]byte{0x9e, 0x6f, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x80}}
 	pangeaBlockForwardV6FilterKey = windows.GUID{Data1: 0xa9d3e903, Data2: 0x4b7c, Data3: 0x4d2a, Data4: [8]byte{0x9e, 0x6f, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x81}}
 )
+
+// What Windows' NAT passes on for WSL2 and Hyper-V guests reaches none of those layers.
+var pangeaBlockGuestsFilterKey = windows.GUID{Data1: 0xa9d3e906, Data2: 0x4b7c, Data3: 0x4d2a, Data4: [8]byte{0x9e, 0x6f, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x84}}
+
+// pangeaGuestCardFilterKey is the first of maxLastingCards keys, which differ in the last byte.
+var pangeaGuestCardFilterKey = windows.GUID{Data1: 0xa9d3e907, Data2: 0x4b7c, Data3: 0x4d2a, Data4: [8]byte{0x9e, 0x6f, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x90}}
 
 // bootTimeKeyData2 replaces Data2 (0x4b7c in every persistent key) so the
 // boot-time twin of a filter gets a key BFE will accept beside the original.
@@ -111,6 +117,7 @@ const (
 	weightSplitPermit   uint8 = 10
 	weightDNSBlock      uint8 = 11
 	weightTrustedPermit uint8 = 12
+	weightSharedBlock   uint8 = 13
 )
 
 const (
@@ -292,15 +299,20 @@ func longPathName(path string) string {
 	return windows.UTF16ToString(buf[:n])
 }
 
-func wfpOpen() (*wfpEngine, error) {
+// wfpOpen starts a static session: its filters survive this process dying, so a crash, kill or OOM
+// doesn't silently open the firewall.
+func wfpOpen() (*wfpEngine, error) { return wfpOpenSession(0) }
+
+// wfpOpenDynamic starts a session whose filters Windows deletes when it ends, with this process at the latest.
+func wfpOpenDynamic() (*wfpEngine, error) { return wfpOpenSession(cFWPM_SESSION_FLAG_DYNAMIC) }
+
+func wfpOpenSession(flags wtFwpmSessionFlagsValue) (*wfpEngine, error) {
 	name, err := windows.UTF16PtrFromString("PangeaVPN Kill Switch")
 	if err != nil {
 		return nil, fmt.Errorf("session display name: %w", err)
 	}
 
-	// Static (non-dynamic) session: filters survive this process dying, so a
-	// crash/kill/OOM doesn't silently open the firewall.
-	session := wtFwpmSession0{}
+	session := wtFwpmSession0{flags: flags}
 	session.displayData.name = name
 
 	var handle windows.Handle
@@ -949,14 +961,79 @@ func (e *wfpEngine) addPermitLoopbackSubnetV6(layer, filterKey windows.GUID, fil
 	return e.addFilterKeyed(layer, filterKey, filterName, weightTrustedPermit, cFWP_ACTION_PERMIT, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
 }
 
-// addBlockAllForwardV4 and its IPv6 twin close the path the ALE blocks never
-// see: packets the host forwards for WSL2, Hyper-V NAT or ICS guests.
+// addBlockAllForwardV4 and its IPv6 twin close the path the ALE blocks never see: packets the host
+// routes for other machines. Those that pass Windows' NAT aren't seen here either; see addBlockGuests.
 func (e *wfpEngine) addBlockAllForwardV4() (uint64, error) {
 	return e.addFilterKeyed(cFWPM_LAYER_IPFORWARD_V4, pangeaBlockForwardV4FilterKey, "PangeaVPN Block Forwarded IPv4", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, nil)
 }
 
 func (e *wfpEngine) addBlockAllForwardV6() (uint64, error) {
 	return e.addFilterKeyed(cFWPM_LAYER_IPFORWARD_V6, pangeaBlockForwardV6FilterKey, "PangeaVPN Block Forwarded IPv6", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, nil)
+}
+
+// guestFrameConditions match what another machine sends through this one, or to it. ARP and
+// broadcasts are left out, so a guest keeps its address and its way back.
+func guestFrameConditions() []wtFwpmFilterCondition0 {
+	const unicast = 0 // DL_ADDRESS_TYPE DlUnicast
+	etherType := func(v uintptr) wtFwpmFilterCondition0 {
+		return wtFwpmFilterCondition0{fieldKey: cFWPM_CONDITION_ETHER_TYPE, matchType: cFWP_MATCH_EQUAL, conditionValue: wtFwpConditionValue0{_type: cFWP_UINT16, value: v}}
+	}
+	return []wtFwpmFilterCondition0{
+		{fieldKey: cFWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE, matchType: cFWP_MATCH_EQUAL, conditionValue: wtFwpConditionValue0{_type: cFWP_UINT8, value: unicast}},
+		etherType(0x0800), etherType(0x86dd), // two values of one field: either
+	}
+}
+
+// hyperVMACs is the range Hyper-V takes the addresses of its adapters from.
+var hyperVMACs = [2]wtFwpByteArray6{{[6]byte{0x00, 0x15, 0x5d, 0, 0, 0}}, {[6]byte{0x00, 0x15, 0x5d, 0xff, 0xff, 0xff}}}
+
+// addBlockGuests drops what WSL2 and Hyper-V's machines and containers send, as it arrives at this
+// machine's adapter on their network. Naming no adapter, it also holds for those yet to come.
+func (e *wfpEngine) addBlockGuests() (uint64, error) {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	mac := func(v wtFwpByteArray6) wtFwpValue0 {
+		return wtFwpValue0{_type: cFWP_BYTE_ARRAY6_TYPE, value: pinned(&pins, v)}
+	}
+	conditions := append(guestFrameConditions(), wtFwpmFilterCondition0{
+		fieldKey:       cFWPM_CONDITION_INTERFACE_MAC_ADDRESS,
+		matchType:      cFWP_MATCH_RANGE,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_RANGE_TYPE, value: pinned(&pins, wtFwpRange0{mac(hyperVMACs[0]), mac(hyperVMACs[1])})},
+	})
+	return e.addFilterKeyed(cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET, pangeaBlockGuestsFilterKey, "PangeaVPN Block Guests", weightBlockAll, cFWP_ACTION_BLOCK, cFWPM_FILTER_FLAG_PERSISTENT, conditions)
+}
+
+// addBlockGuestsAt does the same at one adapter, whatever its address, and no permit overrules it.
+func (e *wfpEngine) addBlockGuestsAt(key windows.GUID, luid uint64) (uint64, error) {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	return e.addCardFilter(key, "PangeaVPN Block Shared Connection", weightSharedBlock, cFWP_ACTION_BLOCK, append(guestFrameConditions(), luidCondition(&pins, cFWP_MATCH_EQUAL, luid)))
+}
+
+// addPermitOwnCard excepts one adapter from addBlockGuests. The other layers still hold there. It
+// goes by the address: after a restart of Windows, another virtual adapter can have this one's LUID.
+func (e *wfpEngine) addPermitOwnCard(key windows.GUID, mac [6]byte) (uint64, error) {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	return e.addCardFilter(key, "PangeaVPN Allow Own Card", weightTrustedPermit, cFWP_ACTION_PERMIT, []wtFwpmFilterCondition0{{
+		fieldKey:       cFWPM_CONDITION_INTERFACE_MAC_ADDRESS,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_BYTE_ARRAY6_TYPE, value: pinned(&pins, wtFwpByteArray6{mac})},
+	}})
+}
+
+// addCardFilter adds a lasting filter, or without a key one that a restart of Windows ends.
+func (e *wfpEngine) addCardFilter(key windows.GUID, name string, weight uint8, action wtFwpActionType, conditions []wtFwpmFilterCondition0) (uint64, error) {
+	var flags wtFwpmFilterFlags
+	if key != (windows.GUID{}) {
+		flags = cFWPM_FILTER_FLAG_PERSISTENT
+	}
+	return e.addFilterKeyed(cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET, key, name, weight, action, flags, conditions)
+}
+
+// addPermitGuests overrules addBlockGuests.
+func (e *wfpEngine) addPermitGuests() (uint64, error) {
+	return e.addFilter(cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET, "PangeaVPN Allow Guests", weightTrustedPermit, cFWP_ACTION_PERMIT, guestFrameConditions())
 }
 
 // notLoopbackCondition is everything but this machine's talk with itself.

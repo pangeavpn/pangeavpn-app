@@ -524,22 +524,58 @@ Because of that ordering, a failed connection fails closed. If every transport
 fails, the kill switch stays on until a disconnect or an explicit recovery
 clears it.
 
-**Forwarded traffic.** The lock also covers traffic the host forwards for guests
-(WSL2, Hyper-V NAT, Docker, libvirt), which never reaches the socket-level
-rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
-the tunnel interface; nftables and iptables carry a `forward` chain beside
-`output`. Frames bridged between containers on the same bridge keep working.
-nftables lets guests reach each other only over bridges it has seen to lead
-nowhere off the host. Nothing passes over a bridge just made until the health
-loop's next look, a second or so later, and none at boot until the daemon runs.
-A bridge once seen to lead outside counts as one for as long as it exists and
-the lock is on. Guests may reach [excluded ranges](#split-tunnelling) too. On
-Linux the `forward` chain lets traffic from an excluded range through only as
-the reply to a connection a guest opened (conntrack's reply direction). A guest
-whose own subnet lies inside an excluded range therefore can't open connections
-to anywhere else off-tunnel. It is still an excluded destination, though, so
-connections other hosts open to it (a published or port-forwarded service, say)
-are forwarded and its replies pass.
+**Forwarded traffic.** The lock also covers traffic the host passes on for
+guests (WSL2, Hyper-V NAT, Docker, libvirt, a hotspot), which never reaches the
+socket-level rules. nftables and iptables carry a `forward` chain beside
+`output`; Windows is described below. Frames bridged between containers on the
+same bridge keep working. nftables lets guests reach each other only over
+bridges it has seen to lead nowhere off the host. Nothing passes over a bridge
+just made until the health loop's next look, a second or so later, and none at
+boot until the daemon runs. A bridge once seen to lead outside counts as one for
+as long as it exists and the lock is on. Guests may reach [excluded
+ranges](#split-tunnelling) too. On Linux the `forward` chain lets traffic from
+an excluded range through only as the reply to a connection a guest opened
+(conntrack's reply direction). A guest whose own subnet lies inside an excluded
+range therefore can't open connections to anywhere else off-tunnel. It is still
+an excluded destination, though, so connections other hosts open to it (a
+published or port-forwarded service, say) are forwarded and its replies pass.
+
+**Guests on Windows.** What the host merely routes is blocked at the `IPFORWARD`
+layers, except onto the tunnel. But Windows' own NAT, which WSL2, Hyper-V's
+"Default Switch", containers with Hyper-V isolation, connection sharing and Mobile
+hotspot go through, passes every WFP layer that knows IP addresses. Only as raw
+Ethernet frames, coming in at the host's adapter on the guest's network, can such
+traffic be stopped, and there it doesn't say where it will go. So the lock holds
+back all of it: a persistent filter with a boot-time twin blocks unicast IP frames
+at adapters with a Hyper-V address (`00-15-5D-…`), and another one those at an
+adapter with a shared connection. An adapter with such an address that is the
+machine's own way out, as in a VM, is excepted.
+
+A permit lets guests through while there is a tunnel and everything Windows would
+send to the internet goes into it, but for [excluded ranges](#split-tunnelling) and
+the VPN's servers. For that the daemon reads the whole routing table at every
+change of routes: a network's DHCP server can hand out a route for a part of the
+internet, and that one wins over the tunnel's. If there is one, guests stay
+offline and the log names it. The permit is in a dynamic WFP session, so it dies
+with the daemon. The results:
+
+- With the lock on and no tunnel, guests are offline, also towards the host's own
+  addresses and also with Allow LAN on. A process-isolated container is offline
+  for as long as the lock is on.
+- Devices on a shared connection (ICS, Mobile hotspot) are offline for as long as
+  the lock is on, also beside a tunnel: Windows sends their traffic out of the
+  connection that is shared, whatever the routes say. The filter for them names the
+  adapter, so a hotspot switched on while the daemon isn't running is held back
+  only once it is.
+- If the tunnel's adapter goes behind the daemon's back, or another VPN takes the
+  default route, the packets that guests have under way at that moment get out, a
+  dozen or so.
+- Beside a tunnel, guests reach the local network directly even with Allow LAN
+  off, because the host's route there isn't through the tunnel. That includes DNS
+  if a guest asks a server on that network. WSL2 and the Default Switch ask the
+  host, whose own lookups the lock covers; a container with Hyper-V isolation is
+  given the network's servers. No filter without a kernel driver can tell this
+  traffic apart.
 
 **Guests the lock doesn't cover.** A guest with its own place on the physical
 network isn't covered on any platform: everything it sends, DNS included, leaves
@@ -629,9 +665,7 @@ holds back IPv6 TCP packets for as long as it is on, except Tailscale's.
 **Allow LAN** opens the local ranges but not the resolvers on them. DNS and
 DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every
 platform, because a router that forwards lookups upstream is a DNS leak. On
-Windows that goes for the machine's own programs. A WSL2, Hyper-V or Docker
-guest sends its packets through the machine, where Windows judges them by
-address only, so a guest that asks the router for a name still gets an answer.
+Windows that goes for the machine's own programs, not for guests (see above).
 A resolver named in the profile gets a route of its own into the tunnel,
 whatever else is carved out, so it doesn't need a permit. On macOS the pf
 anchor also blocks unsolicited inbound traffic, letting in only loopback, the
@@ -887,9 +921,9 @@ Limits:
 - Guests (WSL2, Docker) and serving as a subnet router or exit node:
   - Linux: both work. A subnet router needs Allow LAN, as guests do under iptables,
     and what an exit node's users send leaves through the VPN.
-  - Windows: guests reach the tailnet only with Allow LAN on. Serving works, because
-    Tailscale does it with ordinary sockets: what it serves leaves through our
-    tunnel, or for the LAN with Allow LAN on.
+  - Windows: guests reach the tailnet while there is a tunnel, and nothing without
+    one. Serving works, because Tailscale does it with ordinary sockets: what it
+    serves leaves through our tunnel, or for the LAN with Allow LAN on.
   - macOS: neither works while the lock is on.
 - On Linux, uploads to the tailnet crawl with a tunnel MTU below 1340, which is what
   Shadowsocks gives: Tailscale sends in batches that don't fit then.

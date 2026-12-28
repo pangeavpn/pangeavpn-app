@@ -145,8 +145,8 @@ func TestLiveWFPLockOutlivesARestart(t *testing.T) {
 	defer engine.close()
 	for name, flag := range map[string]wtFwpmFilterFlags{"lasting": cFWPM_FILTER_FLAG_PERSISTENT, "boot-time": cFWPM_FILTER_FLAG_BOOTTIME} {
 		ids, err := engine.sublayerFilterIds(pangeaVPNSublayerKey, func(f *wtFwpmFilter0) bool { return f.flags&flag != 0 })
-		if err != nil || len(ids) != len(persistentLockFilters) {
-			t.Errorf("%d %s filters (%v), want %d", len(ids), name, err, len(persistentLockFilters))
+		if want := len(persistentLockFilters) + 1; err != nil || len(ids) != want { // and the one for guests
+			t.Errorf("%d %s filters (%v), want %d", len(ids), name, err, want)
 		}
 	}
 }
