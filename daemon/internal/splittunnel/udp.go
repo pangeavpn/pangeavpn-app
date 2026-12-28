@@ -74,7 +74,7 @@ func (e *engine) udpLocked(info *pktInfo, pkt []byte, now time.Time, frag bool) 
 	// port: hold it for Validate.
 	if !f.holding {
 		f.holding = true
-		f.heldSince = now
+		f.heldAfter = e.valBegun
 		f.holdDeadline = now.Add(e.lim.pendingTimeout)
 		e.holdQ = append(e.holdQ, f)
 		e.valDue = true
@@ -325,11 +325,14 @@ func (e *engine) validateOnce() bool {
 	var ports []*flow
 	var sessions []*udpSession
 	var checks []procmatch.SocketCheck
+	var begun uint64
 	e.withLock(func() {
 		if e.closed || !e.valDue || st != engineReady || cls == nil {
 			return
 		}
 		e.valDue = false
+		e.valBegun++
+		begun = e.valBegun
 		ports = make([]*flow, 0, len(e.udpLive))
 		sessions = make([]*udpSession, 0, len(e.udpLive))
 		checks = make([]procmatch.SocketCheck, 0, len(e.udpLive))
@@ -357,8 +360,8 @@ func (e *engine) validateOnce() bool {
 			}
 			if ok != nil && ok[i] {
 				f.validatedAt = snapAt
-				// One held since the check began waits for the next.
-				if f.holding && !f.draining && !f.heldSince.After(snapAt) {
+				// One held since the check began waits for the next. Windows' clock is too coarse to tell.
+				if f.holding && !f.draining && f.heldAfter < begun {
 					f.holding = false
 					f.draining = true
 					releases = append(releases, drainJob{f: f, q: e.takeQueueLocked(f)})

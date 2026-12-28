@@ -164,7 +164,7 @@ type flow struct {
 	validatedAt  time.Time
 	lastSeen     time.Time
 	expiresAt    time.Time
-	heldSince    time.Time
+	heldAfter    uint64 // owner checks begun before the first packet was held
 	holdDeadline time.Time
 	failStreak   uint8
 	failSafe     bool
@@ -245,6 +245,7 @@ type engine struct {
 	udpCreating  int
 	egressDownTo time.Time
 	valDue       bool
+	valBegun     uint64 // owner checks begun so far
 	lastValidate time.Time
 	endedUDP     fifoCache
 	frags        fragTracker
