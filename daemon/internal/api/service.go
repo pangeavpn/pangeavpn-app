@@ -804,6 +804,9 @@ func (s *Service) Connect(ctx context.Context, profileID string, opts ConnectOpt
 	if currentState == state.StateConnected {
 		if active, ok := s.getCurrentProfile(); ok {
 			if active.ID == profile.ID {
+				if keyReplaced(active, profile) {
+					return s.switchLocked(ctx, currentState, active, profile, opts)
+				}
 				s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("profile %s already connected", profile.ID))
 				return nil
 			}
@@ -811,6 +814,13 @@ func (s *Service) Connect(ctx context.Context, profileID string, opts ConnectOpt
 			s.setError(err.Error())
 			return err
 		}
+	}
+	// That refusal leaves ERROR over a session that is still up. Every profile's device has the same name, so
+	// the attach below would take it for this one's.
+	if held, ok := s.getCurrentProfile(); ok && currentState == state.StateError &&
+		(held.ID != profile.ID || keyReplaced(held, profile)) &&
+		s.activeTransportKindSnapshot() != "" && s.deviceRunning(ctx, held) {
+		return s.switchLocked(ctx, currentState, held, profile, opts)
 	}
 
 	// A connect that fails after interrupting the repair must re-run it, or a
@@ -1993,15 +2003,25 @@ func (s *Service) Switch(ctx context.Context, newProfileID string, opts ConnectO
 	if !found {
 		return fmt.Errorf("profile not found: %s", newProfileID)
 	}
-	if newProfile.ID == oldProfile.ID {
+	if newProfile.ID == oldProfile.ID && !keyReplaced(oldProfile, newProfile) {
 		s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("switch: already on %s, no-op", newProfile.ID))
 		return nil
 	}
 	if err := validateProfile(newProfile); err != nil {
 		return err
 	}
-	newProfile = state.ApplyHop(newProfile)
+	return s.switchLocked(ctx, currentState, oldProfile, state.ApplyHop(newProfile), opts)
+}
 
+// keyReplaced reports whether the hub has registered a profile again since the session took it. The ID stays,
+// but the node answers only the new key.
+func keyReplaced(live, stored state.Profile) bool {
+	return live.ID == stored.ID && wg.KeyReplaced(live.WireGuard.ConfigText, stored.WireGuard.ConfigText)
+}
+
+// switchLocked moves the session from oldProfile to newProfile. Assumes opMu held, and that currentState has a
+// session to move.
+func (s *Service) switchLocked(ctx context.Context, currentState state.DaemonState, oldProfile, newProfile state.Profile, opts ConnectOptions) error {
 	s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("switch requested: %s -> %s (kill switch stays active)", oldProfile.ID, newProfile.ID))
 
 	// Anything that can refuse the new server runs before the teardown, so a failure
@@ -2036,8 +2056,9 @@ func (s *Service) Switch(ctx context.Context, newProfileID string, opts ConnectO
 
 	// Adapter reuse: pin the new server's bypass routes while the old tunnel
 	// still owns the default route, then let wg.Start re-point the live device.
+	// Not for a new key on the same server: the device would still show the old key's handshake.
 	keepDevice := false
-	if pinner, ok := s.wg.(wgInPlaceSwitcher); ok && s.deviceRunning(ctx, oldProfile) {
+	if pinner, ok := s.wg.(wgInPlaceSwitcher); ok && newProfile.ID != oldProfile.ID && s.deviceRunning(ctx, oldProfile) {
 		if err := pinner.PinEndpointRoutes(ctx, wireGuardProfile); err != nil {
 			s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("switch: could not pre-route the new endpoints (%v); rebuilding the device", err))
 		} else {

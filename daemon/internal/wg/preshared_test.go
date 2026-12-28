@@ -62,3 +62,21 @@ AllowedIPs = 0.0.0.0/0
 		})
 	}
 }
+
+func TestKeyReplaced(t *testing.T) {
+	config := func(key, dns string) string {
+		return "[Interface]\nPrivateKey = " + key + "\nDNS = " + dns + "\n[Peer]\nPublicKey = eHl6\n"
+	}
+	for name, c := range map[string]struct {
+		before, after string
+		want          bool
+	}{
+		"another key":           {config("YWJj", "10.8.0.1"), config("ZGVm", "10.8.0.1"), true},
+		"only the rest changed": {config("YWJj", "10.8.0.1"), config("YWJj", "1.1.1.1"), false},
+		"no key to compare":     {config("YWJj", "10.8.0.1"), "[Peer]\nPublicKey = eHl6\n", false},
+	} {
+		if got := KeyReplaced(c.before, c.after); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

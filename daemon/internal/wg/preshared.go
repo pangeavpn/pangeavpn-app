@@ -27,3 +27,22 @@ func peerHasPresharedKey(peer []kv) bool {
 	}
 	return false
 }
+
+// KeyReplaced reports whether two configs hold different private keys. One without a key says nothing.
+func KeyReplaced(before, after string) bool {
+	a, b := privateKey(before), privateKey(after)
+	return a != "" && b != "" && a != b
+}
+
+func privateKey(wgConfig string) string {
+	iface, _, err := parseUAPISource(wgConfig)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range iface {
+		if strings.EqualFold(entry.key, "PrivateKey") {
+			return entry.value
+		}
+	}
+	return ""
+}
