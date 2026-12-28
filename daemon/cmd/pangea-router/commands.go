@@ -158,12 +158,23 @@ func (s *service) connectCommand(id string) (string, error) {
 		return "", err
 	}
 	s.syncNetwork(w, status{}, false)
-	text, err := s.connect()
+	text, err := s.connect(id == "auto")
 	if err != nil {
-		return "", fmt.Errorf("%w\nThe LAN stays offline while the router keeps trying; pangea-router disconnect ends that", err)
+		return "", s.notConnected(err)
 	}
 	s.tick()
 	return text, nil
+}
+
+// notConnected adds to err where that leaves the LAN.
+func (s *service) notConnected(err error) error {
+	if st, serr := s.status(); serr == nil && st.State == "CONNECTED" {
+		if st.ServerID == s.chosen() {
+			return fmt.Errorf("%w\nThe router is still on %s and keeps trying", err, st.ServerID)
+		}
+		return fmt.Errorf("%w\nThe router is still on %s and keeps trying; pangea-router connect %s ends that", err, st.ServerID, st.ServerID)
+	}
+	return fmt.Errorf("%w\nThe LAN stays offline while the router keeps trying; pangea-router disconnect ends that", err)
 }
 
 func (s *service) disconnect() (string, error) {

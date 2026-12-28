@@ -94,17 +94,30 @@ func TestServerPlan(t *testing.T) {
 
 func TestNeedsConnect(t *testing.T) {
 	for _, c := range []struct {
-		st   status
-		want bool
+		st      status
+		chosen  string
+		suspect bool
+		want    bool
 	}{
-		{status{State: "DISCONNECTED"}, true},
-		{status{State: "CONNECTED"}, false},
-		{status{State: "ERROR", Reconnecting: true}, false},
-		{status{State: "ERROR", Reconnecting: true, Exhausted: true}, true},
-		{status{State: "ERROR", Offline: true, Exhausted: true}, false},
+		{st: status{State: "DISCONNECTED"}, want: true},
+		{st: status{State: "CONNECTED"}, want: false},
+		{st: status{State: "ERROR", Reconnecting: true}, want: false},
+		{st: status{State: "ERROR", Reconnecting: true, Exhausted: true}, want: true},
+		{st: status{State: "ERROR", Offline: true, Exhausted: true}, want: false},
+
+		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "lon1", want: false},
+		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "lon2", want: true},
+		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "", want: false},
+		{st: status{State: "CONNECTED", ServerID: "lon1"}, chosen: "", suspect: true, want: true},
+		{st: status{State: "CONNECTED", ServerID: "lon1", Offline: true}, chosen: "lon2", suspect: true, want: false},
+		{st: status{State: "CONNECTED"}, chosen: "lon2", want: false},
+		{st: status{State: "CONNECTING", ServerID: "lon1"}, chosen: "lon2", want: false},
+		{st: status{State: "ERROR", ServerID: "lon1", Reconnecting: true}, chosen: "lon2", want: true},
+		{st: status{State: "ERROR", ServerID: "lon1", Reconnecting: true}, chosen: "lon1", want: false},
+		{st: status{State: "ERROR", ServerID: "lon1", Offline: true}, chosen: "lon2", want: false},
 	} {
-		if got := needsConnect(c.st); got != c.want {
-			t.Errorf("%+v: %v", c.st, got)
+		if got := needsConnect(c.st, c.chosen, c.suspect); got != c.want {
+			t.Errorf("%+v: %v", c, got)
 		}
 	}
 }

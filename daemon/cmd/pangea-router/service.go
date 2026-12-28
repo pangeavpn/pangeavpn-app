@@ -27,8 +27,15 @@ const (
 // version is set with -ldflags "-X main.version=...".
 var version = "0.0.0-router"
 
+// core is what the service needs of the desktop core.
+type core interface {
+	Call(name string, args []byte) []byte
+	NextEvent(timeout time.Duration) []byte
+	Close()
+}
+
 type service struct {
-	core *desktopcore.Core
+	core core
 	dir  string
 
 	mu         sync.Mutex
@@ -38,6 +45,9 @@ type service struct {
 	retryAt    time.Time
 	backoff    time.Duration
 	lastError  string
+	// suspect: a connect beside a held session failed. The hub may have dropped the device from the server it
+	// is still on.
+	suspect bool
 
 	netMu   sync.Mutex // the network is changed by one goroutine at a time
 	chains  map[string]string
@@ -231,10 +241,10 @@ func (s *service) signedIn() bool {
 func (s *service) tick() {
 	st, err := s.status()
 	s.mu.Lock()
-	want := s.want
+	want, suspect := s.want, s.suspect
 	s.mu.Unlock()
 	s.syncNetwork(want, st, err == nil)
-	if err != nil || !want.On || !needsConnect(st) {
+	if err != nil || !want.On || !needsConnect(st, want.Server, suspect) {
 		return
 	}
 	s.mu.Lock()
@@ -242,7 +252,7 @@ func (s *service) tick() {
 	s.mu.Unlock()
 	if due && s.signedIn() {
 		go func() {
-			if _, err := s.connect(); err != nil {
+			if _, err := s.connect(false); err != nil {
 				log.Printf("connect: %v", err)
 			}
 		}()
@@ -251,14 +261,38 @@ func (s *service) tick() {
 
 // needsConnect: the daemon rebuilds a session of its own, and waits by itself for a lost uplink. But it
 // can't choose another server, and the core only does so beside a tray.
-func needsConnect(st status) bool {
+func needsConnect(st status, chosen string, suspect bool) bool {
 	switch st.State {
 	case "DISCONNECTED":
 		return true
+	case "CONNECTED":
+		return !st.Offline && (st.elsewhere(chosen) || suspect)
 	case "ERROR":
-		return !st.Offline && (!st.Reconnecting || st.Exhausted)
+		return !st.Offline && (st.elsewhere(chosen) || !st.Reconnecting || st.Exhausted)
 	}
 	return false
+}
+
+// elsewhere: the daemon holds a session on another server than the chosen one.
+func (st status) elsewhere(chosen string) bool {
+	return chosen != "" && st.ServerID != "" && st.ServerID != chosen
+}
+
+// provisionChannel: the hub gives the device to the new server before the daemon hears of it, and the daemon
+// refuses to connect beside a live session. That would leave the router on a server that no longer knows it,
+// so a session is switched instead, which also keeps the lock up. A broken one on the right server, or without
+// a chosen one, is connected again: only then does the core try the last working profile when it can't reach
+// the hub.
+func provisionChannel(st status, chosen string) string {
+	switch st.State {
+	case "CONNECTED":
+		return bridge.ChProvisionAndSwitch
+	case "CONNECTING", "ERROR":
+		if st.elsewhere(chosen) {
+			return bridge.ChProvisionAndSwitch
+		}
+	}
+	return bridge.ChProvisionAndConnect
 }
 
 func (s *service) syncNetwork(want wanted, st status, known bool) {
@@ -330,11 +364,15 @@ func serverPlan(list []server, chosen string) []string {
 	return plan
 }
 
-func (s *service) connect() (text string, err error) {
+var errConnecting = errors.New("already connecting; the router goes to the chosen server after that")
+
+// connect goes to the chosen server. Without one a live session stays where it is, unless leave asks for the
+// least busy server.
+func (s *service) connect(leave bool) (text string, err error) {
 	s.mu.Lock()
 	if s.connecting {
 		s.mu.Unlock()
-		return "", errors.New("already connecting")
+		return "", errConnecting
 	}
 	s.connecting = true
 	chosen := s.want.Server
@@ -344,7 +382,7 @@ func (s *service) connect() (text string, err error) {
 		defer s.mu.Unlock()
 		s.connecting = false
 		if err == nil {
-			s.backoff, s.lastError, s.retryAt = 0, "", time.Time{}
+			s.backoff, s.lastError, s.retryAt, s.suspect = 0, "", time.Time{}, false
 			return
 		}
 		s.backoff = min(max(2*s.backoff, 5*time.Second), maxBackoff)
@@ -363,7 +401,20 @@ func (s *service) connect() (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	raw, err := s.channel(bridge.ChProvisionAndConnect, serverPlan(list, chosen))
+	plan := serverPlan(list, chosen)
+	st, err := s.status()
+	if err != nil {
+		return "", fmt.Errorf("the daemon does not answer: %w", err)
+	}
+	if i := slices.Index(plan, st.ServerID); i > 0 && st.State == "CONNECTED" && !leave {
+		plan = slices.Insert(slices.Delete(plan, i, i+1), 0, st.ServerID)
+	}
+	if st.ServerID != "" {
+		s.mu.Lock()
+		s.suspect = true
+		s.mu.Unlock()
+	}
+	raw, err := s.channel(provisionChannel(st, chosen), plan)
 	if err != nil {
 		return "", err
 	}

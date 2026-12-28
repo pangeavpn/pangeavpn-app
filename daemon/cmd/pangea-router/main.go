@@ -29,7 +29,8 @@ const usage = `usage: pangea-router <command>
   remove-device <id>  sign a device out, which frees its place
   servers           list the servers
   connect [id]      connect, and stay connected across restarts. Only the server named is used;
-                    "connect auto" goes back to the least busy one
+                    "connect auto" goes back to the least busy one. While connected it moves to the
+                    other server, and the LAN waits until it is there
   transport <name>  auto, or the one transport to use, such as tectonic; from the next connect on
   dns <servers>     the resolvers to use through the tunnel: addresses, "adguard", or "default" for
                     the VPN's own; from the next connect on
