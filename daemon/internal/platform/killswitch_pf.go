@@ -95,6 +95,21 @@ func pfCallsAnchor(mainRules, anchor string) bool {
 	})
 }
 
+// pfOwnMainRules is a main ruleset for when /etc/pf.conf doesn't load: a mistake in it, or a file it
+// names that is gone, fails it as a whole. It has the anchors macOS uses, and ours. The installer's
+// boot job loads the same lines.
+func pfOwnMainRules(anchorLine, loadLine string) []string {
+	return []string{
+		`scrub-anchor "com.apple/*"`,
+		`nat-anchor "com.apple/*"`,
+		`rdr-anchor "com.apple/*"`,
+		`dummynet-anchor "com.apple/*"`,
+		`anchor "com.apple/*"`,
+		anchorLine,
+		loadLine,
+	}
+}
+
 // pfConfWithAnchor returns conf with our two lines at its end, and whether that changed it: one of
 // them alone loads a lock that pf never evaluates, or evaluates one that is never loaded.
 func pfConfWithAnchor(conf, anchorLine, loadLine string) (string, bool) {

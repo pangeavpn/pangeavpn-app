@@ -3,6 +3,7 @@ package platform
 import (
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -335,6 +336,36 @@ func TestPFConfWithAnchorHasBothLinesLast(t *testing.T) {
 	if got, _ := pfConfWithAnchor(commented, anchor, load); got != commented+anchor+"\n"+load+"\n" {
 		t.Errorf("commented lines counted as ours:\n%s", got)
 	}
+}
+
+// The boot job runs before the daemon does, so it carries the same main ruleset in its own words.
+func TestTheBootJobHasTheSameMainRules(t *testing.T) {
+	const ours, file = "com.pangeavpn.killswitch", "/etc/pf.anchors/com.pangeavpn.killswitch"
+	job := bootJob(t, file)
+	last := 0
+	for _, rule := range pfOwnMainRules(`anchor "`+ours+`"`, `load anchor "`+ours+`" from "`+file+`"`) {
+		at := strings.Index(job, "'"+rule+"'")
+		if at < last {
+			t.Errorf("%s is missing or out of order in\n%s", rule, job)
+		}
+		last = at
+	}
+}
+
+// bootJob is the command that the installer has launchd run at boot.
+func bootJob(t *testing.T, anchorFile string) string {
+	t.Helper()
+	script, err := os.ReadFile("../../../apps/desktop/build/pkg-scripts/postinstall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(script), "\n") {
+		if job, found := strings.CutPrefix(strings.TrimSpace(line), "<string>test -s "); found {
+			return strings.ReplaceAll("test -s "+strings.TrimSuffix(job, "</string>"), "${PF_ANCHOR_FILE}", anchorFile)
+		}
+	}
+	t.Fatal("no boot job in postinstall")
+	return ""
 }
 
 // pfState mirrors XNU's DIOCKILLSTATES view: an outbound state's source is its

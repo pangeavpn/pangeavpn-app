@@ -269,8 +269,9 @@ fi
 PLIST
 
 # ── Hold a persisted lock from boot ─────────────────────────────────────────
-# pf loads at boot but stays disabled, so a persisted lock needs re-arming here. It goes on
-# whatever the reload says: Apple's own job has loaded the same rules before.
+# pf loads at boot but stays disabled, so a persisted lock needs re-arming here. If /etc/pf.conf
+# has a mistake, none of it loads: then the lock gets the main rules the daemon would give it,
+# pfOwnMainRules. pf goes on whatever the reload says.
 /bin/rm -f "${PF_PLIST}"
 /bin/cat > "${PF_PLIST}" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -283,7 +284,7 @@ PLIST
     <array>
       <string>/bin/sh</string>
       <string>-c</string>
-      <string>test -s ${PF_ANCHOR_FILE} || exit 0; /sbin/pfctl -f /etc/pf.conf; /sbin/pfctl -E</string>
+      <string>test -s ${PF_ANCHOR_FILE} || exit 0; /sbin/pfctl -f /etc/pf.conf || printf '%s\n' 'scrub-anchor "com.apple/*"' 'nat-anchor "com.apple/*"' 'rdr-anchor "com.apple/*"' 'dummynet-anchor "com.apple/*"' 'anchor "com.apple/*"' 'anchor "com.pangeavpn.killswitch"' 'load anchor "com.pangeavpn.killswitch" from "${PF_ANCHOR_FILE}"' | /sbin/pfctl -f -; /sbin/pfctl -E</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
