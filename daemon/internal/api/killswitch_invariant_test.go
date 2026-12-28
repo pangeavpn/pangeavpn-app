@@ -543,3 +543,24 @@ func TestReplacedAdapterTakesItsPermitAlong(t *testing.T) {
 		t.Fatalf("permit dropped %d times, lock cleared %d times; want 1 and 0", ks.dropTunnelCount, ks.clearCount)
 	}
 }
+
+// After a Lockdown disconnect the server just left loses its permit too: only the hub keeps one.
+func TestDisconnect_LockdownDropsTheServersPermit(t *testing.T) {
+	profile := testProfile()
+	profile.Cloak.RemoteHost = "192.0.2.50"
+	profile.WireGuard.BypassHosts = []string{"203.0.113.7"}
+	ks := &fakeKillSwitch{}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, ks, profile)
+	if err := svc.Connect(context.Background(), profile.ID, ConnectOptions{Lockdown: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(ks.enableEndpoints, "192.0.2.50") {
+		t.Fatal("the server was never permitted")
+	}
+	if err := svc.Disconnect(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"203.0.113.7"}; !slices.Equal(ks.enableEndpoints, want) {
+		t.Errorf("permitted afterwards: %v, want %v", ks.enableEndpoints, want)
+	}
+}
