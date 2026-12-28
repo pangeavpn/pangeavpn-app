@@ -34,12 +34,14 @@ func (e *engine) handleTCP(r *tcp.ForwarderRequest) {
 		srcPort: id.RemotePort,
 		dst:     netip.AddrPortFrom(netip.AddrFrom4(id.LocalAddress.As4()), id.LocalPort),
 	}
-	f := e.takeDialMark(key)
+	ctx, cancel := context.WithTimeout(e.d.ctx, e.lim.dialTimeout)
+	defer cancel()
+	f := e.takeDialMark(key, cancel)
 	if f == nil {
 		r.Complete(true)
 		return
 	}
-	conn, err := e.dial(key.dst)
+	conn, err := e.dial(ctx, key.dst)
 	if err != nil {
 		r.Complete(true)
 		e.finishFlow(f, e.lim.dialFailLinger)
@@ -74,15 +76,16 @@ func (e *engine) handleTCP(r *tcp.ForwarderRequest) {
 	e.splice(f, gonet.NewTCPConn(&wq, ep), ep, conn)
 }
 
-// takeDialMark consumes the mark the worker set when it injected a freshly classified bypass SYN.
-func (e *engine) takeDialMark(key flowKey) *flow {
+// takeDialMark consumes the mark the worker set when it injected a freshly classified bypass SYN;
+// cancel ends the dial that follows, should the flow be reset meanwhile.
+func (e *engine) takeDialMark(key flowKey, cancel context.CancelFunc) *flow {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	f := e.tcp[key]
 	if e.closed || f == nil || f.state != stateBypass || !f.awaitingDial || f.aborted {
 		return nil
 	}
-	f.awaitingDial = false
+	f.awaitingDial, f.cancelDial = false, cancel
 	return f
 }
 
@@ -103,13 +106,11 @@ func (e *engine) abortHandshakes(created <-chan struct{}) {
 	}
 }
 
-func (e *engine) dial(dst netip.AddrPort) (net.Conn, error) {
+func (e *engine) dial(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
 	dl := e.c.egressDialer()
 	if dl == nil {
 		return nil, egress.ErrUnsupported
 	}
-	ctx, cancel := context.WithTimeout(e.d.ctx, e.lim.dialTimeout)
-	defer cancel()
 	conn, err := dl.DialTCP(ctx, dst)
 	if err != nil && egress.IsUnreachable(err) && ctx.Err() == nil {
 		if rerr := e.c.refreshNetwork(); rerr == nil {
@@ -117,7 +118,7 @@ func (e *engine) dial(dst netip.AddrPort) (net.Conn, error) {
 		}
 	}
 	if err != nil {
-		if e.d.ctx.Err() == nil {
+		if !errors.Is(ctx.Err(), context.Canceled) {
 			e.c.log.limited("dial", "split tunnel: off-tunnel connect failed: %s", errClass(err))
 		}
 		return nil, err

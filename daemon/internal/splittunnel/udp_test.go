@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -307,12 +309,13 @@ func TestUDPOwnerChangeTearsSessionDown(t *testing.T) {
 	udpExchange(t, c, a, []byte("mine"), []byte("mine"))
 	egressAddr := srv.lastSource(t)
 	writes := h.eg.udpWrites.Load()
+	waitFor(t, 3*time.Second, "the first owner check", func() bool { return h.cls.valCalls.Load() > 0 })
 
 	h.cls.setOwner(43060, 4242, false, appChat)
 	start := time.Now()
 	waitFor(t, 3*time.Second, "session torn", func() bool { return h.c.Status().BypassUDP == 0 })
-	if d := time.Since(start); d > 1600*time.Millisecond {
-		t.Fatalf("session torn after %v; the revalidator runs every second", d)
+	if d := time.Since(start); d > 900*time.Millisecond {
+		t.Fatalf("session torn after %v; the revalidator runs four times a second", d)
 	}
 	send(t, c, a, "old peer")
 	send(t, c, dst(remoteB, 9401), "new peer")
@@ -325,6 +328,231 @@ func TestUDPOwnerChangeTearsSessionDown(t *testing.T) {
 	expectNoUDP(t, c, 300*time.Millisecond)
 	if n := h.c.Status().Counters.Torn; n != 1 {
 		t.Fatalf("Torn = %d", n)
+	}
+}
+
+func withTTL(p []byte, ttl uint8) []byte {
+	ip := header.IPv4(p)
+	ip.SetTTL(ttl)
+	ip.SetChecksum(0)
+	ip.SetChecksum(^ip.CalculateChecksum())
+	return p
+}
+
+// A container's or VM's datagram keeps its source port behind the host's NAT, so the port may well be
+// one an excluded app has open. Only its TTL, counted down on the way, tells the two apart.
+func TestForwardedUDPGoesToTunnel(t *testing.T) {
+	h := newHarness(t, harnessOpts{kind: kindLinux})
+	ttl := uint8(64)
+	h.c.hostTTL = func() uint8 { return ttl }
+	a, b := dst(remoteA, 9450), dst(remoteB, 9451)
+	h.udpServer(a)
+	h.cls.set(43065, true, appGame)
+	h.cls.set(43066, true, appGame)
+	h.setRules(appGame)
+	c := h.udpApp(43065)
+	udpExchange(t, c, a, []byte("the app"), []byte("the app"))
+
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43065), b, []byte("a guest")), 63))
+	h.waitTunnelUDP(43065, 9451)
+	frags := fragment(udpPacket(dst(tunAddr, 43065), b, pattern(3000)), 77, testMTU)
+	for _, f := range frags {
+		h.tun.fromOS(withTTL(f, 63))
+	}
+	waitFor(t, 3*time.Second, "the guest's fragments in the tunnel", func() bool {
+		n := 0
+		for _, p := range h.tunnelPackets() {
+			if info, ok := parseIPv4(p); ok && info.frag {
+				n++
+			}
+		}
+		return n == len(frags)
+	})
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43066), a, []byte("a guest first")), 127))
+	h.waitTunnelUDP(43066, 9450)
+	if len(h.eg.writesTo(b)) != 0 || h.cls.classifiedPort(43066) {
+		t.Fatal("a guest's datagram was taken for the excluded app's")
+	}
+	udpExchange(t, c, a, []byte("the app again"), []byte("the app again"))
+
+	// The system's TTL may change under a running engine: the next rule change reads it again.
+	ttl = 65
+	h.cls.set(43067, true, appGame)
+	h.setRules(appGame, appChat)
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43067), b, []byte("new TTL")), 65))
+	waitFor(t, 3*time.Second, "the app leaving with the new TTL", func() bool { return len(h.eg.writesTo(b)) == 1 })
+	h.tun.fromOS(withTTL(udpPacket(dst(tunAddr, 43067), dst(remoteB, 9452), []byte("a guest")), 64))
+	h.waitTunnelUDP(43067, 9452)
+}
+
+// socketClassifier also names the socket behind a port, as the Linux one does; a process has one per port.
+type socketClassifier struct {
+	*fakeClassifier
+	lookups atomic.Int64
+	broken  atomic.Bool
+}
+
+func (c *socketClassifier) id(port uint16) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return uint64(c.owners[port].PID)
+}
+
+func (c *socketClassifier) Classify(r *procmatch.Rules, flows []procmatch.FlowID) []procmatch.Result {
+	out := c.fakeClassifier.Classify(r, flows)
+	for i := range out {
+		out[i].Owner.SockID = uint64(out[i].Owner.PID)
+	}
+	return out
+}
+
+func (c *socketClassifier) UDPSocket(app, _ netip.AddrPort, _ int) (uint64, error) {
+	c.lookups.Add(1)
+	if c.broken.Load() {
+		return 0, errors.New("no answer")
+	}
+	return c.id(app.Port()), nil
+}
+
+func (c *socketClassifier) closePort(port uint16) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.owners, port)
+}
+
+// newSocketHarness has the periodic owner check switched off: only the lookup before sending is left.
+func newSocketHarness(t *testing.T) (*harness, *socketClassifier) {
+	h := newHarness(t, harnessOpts{kind: kindLinux, lim: func(l *limits) {
+		l.udpFresh = time.Hour
+		l.validateEvery = time.Hour
+		l.validateStale = time.Hour
+	}})
+	cls := &socketClassifier{fakeClassifier: h.cls}
+	h.c.opts.NewClassifier = func() (procmatch.Classifier, error) { return cls, nil }
+	return h, cls
+}
+
+// The next program on a port an excluded app gave up must not send a single datagram from its session.
+func TestUDPPortTakenOverGoesToTunnel(t *testing.T) {
+	h, cls := newSocketHarness(t)
+	a, b := dst(remoteA, 9410), dst(remoteB, 9411)
+	h.udpServer(a)
+	cls.set(43061, true, appGame)
+	h.setRules(appGame)
+	c := h.udpApp(43061)
+	udpExchange(t, c, a, []byte("mine"), []byte("mine"))
+	before := h.eg.udpWrites.Load()
+
+	cls.setOwner(43061, 4242, false, appChat)
+	send(t, c, a, "to the old peer")
+	send(t, c, b, "to a new one")
+	h.waitTunnelUDP(43061, 9410)
+	h.waitTunnelUDP(43061, 9411)
+	for _, p := range fragment(udpPacket(dst(tunAddr, 43061), a, pattern(3000)), 78, testMTU) {
+		h.tun.fromOS(p)
+	}
+	if !h.waitTunnel(3*time.Second, func(i pktInfo) bool { return i.frag && !i.more }) {
+		t.Fatal("the fragments did not reach the tunnel")
+	}
+	if n := h.eg.udpWrites.Load() - before; n != 0 || h.c.Status().BypassUDP != 0 {
+		t.Fatalf("%d datagrams of the port's next owner left beside the VPN", n)
+	}
+}
+
+// What an app sent right before it closed its socket can't be told from the next program's. It must
+// not leave the port in the tunnel for the app's next run, though.
+func TestUDPClosedPortStartsAfresh(t *testing.T) {
+	h, cls := newSocketHarness(t)
+	a := dst(remoteA, 9420)
+	h.udpServer(a)
+	cls.set(43062, true, appGame)
+	h.setRules(appGame)
+	c := h.udpApp(43062)
+	udpExchange(t, c, a, []byte("first run"), []byte("first run"))
+	before := h.eg.udpWrites.Load()
+
+	cls.closePort(43062)
+	send(t, c, a, "goodbye")
+	h.waitTunnelUDP(43062, 9420)
+	if h.eg.udpWrites.Load() != before {
+		t.Fatal("a datagram from a port nobody holds left beside the VPN")
+	}
+	waitFor(t, 2*time.Second, "the session's end", func() bool { return h.c.Status().BypassUDP == 0 })
+	cls.setOwner(43062, 77, true, appGame)
+	udpExchange(t, c, a, []byte("second run"), []byte("second run"))
+}
+
+func TestUDPSocketLookupKeepsTheAppGoing(t *testing.T) {
+	h, cls := newSocketHarness(t)
+	a, b := dst(remoteA, 9430), dst(remoteB, 9431)
+	h.udpServer(a)
+	h.udpServer(b)
+	cls.set(43063, true, appGame)
+	h.setRules(appGame)
+	c := h.udpApp(43063)
+	for i := range 20 {
+		msg := []byte(strconv.Itoa(i))
+		udpExchange(t, c, a, msg, msg)
+		udpExchange(t, c, b, msg, msg)
+	}
+	if n := cls.lookups.Load(); n == 0 {
+		t.Fatal("the port's socket was never looked up")
+	}
+	// Without an answer the full owner check decides, and the app keeps its session.
+	cls.broken.Store(true)
+	udpExchange(t, c, a, []byte("no answer"), []byte("no answer"))
+	udpExchange(t, c, b, []byte("again"), []byte("again"))
+	if h.cls.valCalls.Load() == 0 || h.tunnelHasPort(43063) || h.eg.listens.Load() != 1 {
+		t.Fatalf("after a failed lookup: %d owner checks, %d sessions", h.cls.valCalls.Load(), h.eg.listens.Load())
+	}
+}
+
+// earlyClassifier answers an owner check with what was true when it began.
+type earlyClassifier struct {
+	*socketClassifier
+	gate chan chan struct{}
+}
+
+func (c *earlyClassifier) Validate(checks []procmatch.SocketCheck) []bool {
+	out := c.socketClassifier.Validate(checks)
+	select {
+	case g := <-c.gate:
+		<-g
+	default:
+	}
+	return out
+}
+
+// An owner check that began before the port changed hands says nothing about what was sent after.
+func TestUDPHeldPacketNeedsAnOwnerCheckBegunAfterIt(t *testing.T) {
+	h, cls := newSocketHarness(t)
+	early := &earlyClassifier{socketClassifier: cls, gate: make(chan chan struct{}, 1)}
+	h.c.opts.NewClassifier = func() (procmatch.Classifier, error) { return early, nil }
+	a := dst(remoteA, 9440)
+	h.udpServer(a)
+	cls.set(43064, true, appGame)
+	h.setRules(appGame)
+	c := h.udpApp(43064)
+	udpExchange(t, c, a, []byte("mine"), []byte("mine"))
+	before := h.eg.udpWrites.Load()
+
+	g := make(chan struct{})
+	early.gate <- g
+	e := h.engine()
+	e.withLock(func() { e.valDue = true })
+	e.kickWorker()
+	waitFor(t, 2*time.Second, "an owner check under way", func() bool { return len(early.gate) == 0 })
+	cls.setOwner(43064, 4242, false, appChat)
+	send(t, c, a, "the next owner's")
+	waitFor(t, 2*time.Second, "the datagram held", func() bool {
+		held := false
+		e.withLock(func() { held = e.udp[43064] != nil && e.udp[43064].holding })
+		return held
+	})
+	close(g)
+	h.waitTunnelUDP(43064, 9440)
+	if h.eg.udpWrites.Load() != before {
+		t.Fatal("an owner check from before the change of hands let the next owner's datagram out")
 	}
 }
 

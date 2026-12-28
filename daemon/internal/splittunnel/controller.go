@@ -117,11 +117,15 @@ type Controller struct {
 	permitFailed atomic.Bool
 	engDown      atomic.Bool
 	permitKick   chan struct{}
+	// The classifier, if it can name a port's socket. Engines read it under their own lock, inside
+	// which mu must not be taken.
+	sockets atomic.Pointer[procmatch.UDPSockets]
 
 	netMu    sync.Mutex
 	netGen   atomic.Uint64
 	lastHint atomic.Int64
 	upAddrs  func() (map[netip.Addr]struct{}, error)
+	hostTTL  func() uint8
 }
 
 func NewController(opts ControllerOptions) *Controller {
@@ -136,6 +140,7 @@ func NewController(opts ControllerOptions) *Controller {
 		devices:    make(map[*Device]struct{}),
 		permitKick: make(chan struct{}, 1),
 		upAddrs:    interfaceAddrs,
+		hostTTL:    hostTTL,
 	}
 }
 
@@ -493,6 +498,9 @@ func (c *Controller) startEngines(needCls, needEg bool) {
 	}
 	if cls != nil {
 		c.classifier = cls
+		if s, ok := cls.(procmatch.UDPSockets); ok {
+			c.sockets.Store(&s)
+		}
 	}
 	if dl != nil {
 		c.dialer = dl

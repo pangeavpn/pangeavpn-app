@@ -371,9 +371,20 @@ func (p *procFS) openPID(pid int, start int64) (int, error) {
 	return fd, nil
 }
 
-// socketInodes calls fn with the inode of every socket the process behind dirfd holds.
-func (p *procFS) socketInodes(dirfd int, fn func(inode uint32)) error {
-	fd, err := unix.Openat(dirfd, "fd", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+// euid is the user a process runs as, who owns its directory: much cheaper to ask than its status.
+func (p *procFS) euid(pid int) (uint32, error) {
+	var st unix.Stat_t
+	err := unix.Fstatat(p.rootfd, pidName(pid, ""), &st, 0)
+	return st.Uid, err
+}
+
+// socketInodes calls fn with the inode of every socket the process holds.
+func (p *procFS) socketInodes(dirfd, pid int, fn func(inode uint32)) error {
+	name := "fd"
+	if dirfd < 0 {
+		dirfd, name = p.rootfd, pidName(pid, name)
+	}
+	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}

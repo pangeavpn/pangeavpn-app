@@ -3,6 +3,7 @@
 package procmatch
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -17,25 +18,30 @@ const diagTimeout = 100 * time.Millisecond
 // sockSource answers socket lookups; the classifier's tests substitute a fake.
 type sockSource interface {
 	tcpLookup(app, remote netip.AddrPort) ([]diagRow, error)
+	udpLookup(app, remote netip.AddrPort, ifIndex int) ([]diagRow, error)
 	dump(proto uint8, sport uint16, states uint32) ([]diagRow, error)
 	close()
 }
 
 // diagConn is one persistent NETLINK_SOCK_DIAG socket; requests on it are serialised.
 type diagConn struct {
-	mu     sync.Mutex
-	fd     int
-	seq    uint32
-	buf    []byte
-	closed bool
+	mu        sync.Mutex
+	fd        int
+	recvFlags int
+	seq       uint32
+	buf       []byte
+	closed    bool
 }
 
 type netlinkDiag struct {
 	tcp, udp diagConn
+	// udpOne serves the goroutine that reads the tunnel: it neither waits for a dump on udp nor for
+	// an answer, which the kernel has queued by the time the request is written.
+	udpOne diagConn
 }
 
 func newNetlinkDiag() *netlinkDiag {
-	return &netlinkDiag{tcp: diagConn{fd: -1}, udp: diagConn{fd: -1}}
+	return &netlinkDiag{tcp: diagConn{fd: -1}, udp: diagConn{fd: -1}, udpOne: diagConn{fd: -1, recvFlags: unix.MSG_DONTWAIT}}
 }
 
 func (n *netlinkDiag) conn(proto uint8) *diagConn {
@@ -48,6 +54,20 @@ func (n *netlinkDiag) conn(proto uint8) *diagConn {
 func (n *netlinkDiag) tcpLookup(app, remote netip.AddrPort) ([]diagRow, error) {
 	rows, err := n.tcp.request(func(seq uint32) []byte {
 		return packDiagRequest(seq, afInet, protoTCP, 0, app, remote, false)
+	}, false)
+	if errors.Is(err, errDiagNotFound) {
+		return nil, nil
+	}
+	return rows, err
+}
+
+// udpLookup finds the socket that a datagram from remote to app would reach, which is the one that
+// sends the other way. The kernel takes the two ends of a UDP request swapped.
+func (n *netlinkDiag) udpLookup(app, remote netip.AddrPort, ifIndex int) ([]diagRow, error) {
+	rows, err := n.udpOne.request(func(seq uint32) []byte {
+		b := packDiagRequest(seq, afInet, protoUDP, 0, remote, app, false)
+		binary.NativeEndian.PutUint32(b[60:], uint32(ifIndex))
+		return b
 	}, false)
 	if errors.Is(err, errDiagNotFound) {
 		return nil, nil
@@ -79,6 +99,7 @@ func (n *netlinkDiag) dump(proto uint8, sport uint16, states uint32) ([]diagRow,
 func (n *netlinkDiag) close() {
 	n.tcp.close()
 	n.udp.close()
+	n.udpOne.close()
 }
 
 func (c *diagConn) close() {
@@ -152,7 +173,7 @@ func (c *diagConn) exchangeLocked(req []byte, seq uint32, dump bool) ([]diagRow,
 	}
 	var rows []diagRow
 	for {
-		n, _, err := unix.Recvfrom(c.fd, c.buf, 0)
+		n, _, err := unix.Recvfrom(c.fd, c.buf, c.recvFlags)
 		if err != nil {
 			if err == unix.EINTR {
 				continue
