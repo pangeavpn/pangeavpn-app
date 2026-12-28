@@ -541,11 +541,14 @@ emptying the kernel's rules; it tries three times before it gives up. macOS
 enables pf from a LaunchDaemon whenever a kill switch anchor is on disk.
 
 **While it's on**, the health loop looks at the live rules every few seconds,
-connected or not, and puts them back if another program has flushed, disabled or
-overruled them. That program needs root, and until the next look the traffic it
-let out is out. Reloading the lock never opens it: nftables keeps its chains and
-swaps their contents, iptables fills a second chain first, and pf replaces an
-anchor's rules in one step.
+connected or not, and puts them back if another program has flushed, edited,
+disabled or overruled them. That program needs root, and until the next look the
+traffic it let out is out. Reloading the lock never opens it: nftables keeps its
+chains and swaps their contents, iptables fills a second chain and changes over
+to it, and pf replaces an anchor's rules in one step. iptables does that in one
+transaction through `iptables-restore`, or command by command where that is
+missing or refuses a rule the lock can do without. That way takes seconds on a
+busy machine.
 
 **When a tunnel goes**, its permit goes first, so nothing is let into an
 interface that no longer exists. A daemon that crashes can't do that. macOS deals

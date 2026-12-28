@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -270,17 +271,13 @@ var iptablesHalves = []struct{ binary, hook, chain, alternate string }{
 // none gets past its last one. Docker, libvirt and Tailscale put theirs first when they start, and
 // what those accept never reaches ours.
 func iptablesLockRules(ctx context.Context) (rules string, whole bool) {
+	tables, err := listBothIPTables(ctx)
+	if err != nil {
+		return "", false
+	}
 	var b strings.Builder
-	tables := map[string]iptablesTable{}
 	for _, half := range iptablesHalves {
-		table, listed := tables[half.binary]
-		if !listed {
-			var err error
-			if table, err = listIPTables(ctx, half.binary); err != nil {
-				return "", false
-			}
-			tables[half.binary] = table
-		}
+		table := tables[half.binary]
 		if len(table[half.hook]) == 0 {
 			return "", false
 		}
@@ -297,8 +294,21 @@ func iptablesLockRules(ctx context.Context) (rules string, whole bool) {
 	return b.String(), true
 }
 
-// iptablesTable is a family's filter table: the rules of each chain, in order.
+// iptablesTable is a family's filter table: every chain there is, with its rules in order.
 type iptablesTable map[string][]string
+
+// listBothIPTables reads the filter tables of both families, by the program each belongs to.
+func listBothIPTables(ctx context.Context) (map[string]iptablesTable, error) {
+	tables := map[string]iptablesTable{}
+	for _, binary := range []string{"iptables", "ip6tables"} {
+		table, err := listIPTables(ctx, binary)
+		if err != nil {
+			return nil, fmt.Errorf("list the rules of %s: %w", binary, err)
+		}
+		tables[binary] = table
+	}
+	return tables, nil
+}
 
 // listIPTables reads a family's filter table in one look, or else, when another program has put
 // something into it that iptables can't show, only our two hooks and the chains of ours they lead to.
@@ -321,6 +331,7 @@ func listIPTables(ctx context.Context, binary string) (iptablesTable, error) {
 			if !slices.Contains(table[half.hook], "-j "+chain) {
 				continue
 			}
+			table.add("-N " + chain) // it is there, if perhaps not to be shown
 			if rules, err := readIPTables(ctx, binary, withWait([]string{"-S", chain})...); err == nil {
 				table.add(rules)
 			}
@@ -331,16 +342,170 @@ func listIPTables(ctx context.Context, binary string) (iptablesTable, error) {
 
 func (t iptablesTable) add(rules string) {
 	for line := range strings.Lines(rules) {
-		if rule, ok := strings.CutPrefix(strings.TrimSpace(line), "-A "); ok {
-			chain, rule, _ := strings.Cut(rule, " ")
+		verb, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch chain, rule, _ := strings.Cut(rest, " "); verb {
+		case "-N":
+			if _, known := t[chain]; !known {
+				t[chain] = nil
+			}
+		case "-A":
 			t[chain] = append(t[chain], rule)
 		}
 	}
 }
 
-// Refuses rather than guesses when the live chain is unknown: guessing "nothing
-// installed" while a chain is live would stage into it and tear it down.
+// applyIPTablesRules puts the rules in force at one stroke where it can, and else command by command:
+// where iptables-restore is missing, or refuses because the kernel lacks one of the matches the lock
+// can do without.
 func applyIPTablesRules(ctx context.Context, r ksRules) error {
+	if err := restoreIPTablesRules(ctx, r); !errors.Is(err, errNoIPTablesRestore) {
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		KillSwitchInfo("kill switch: iptables didn't take the rules in one piece, so they are loaded one by one: %v", err)
+	}
+	return applyIPTablesRulesSingly(ctx, r)
+}
+
+var errNoIPTablesRestore = errors.New("no iptables-restore that belongs to iptables")
+
+// hasIPTablesRestore: there is a restore program, and it is the same as iptables under another name. The
+// legacy one and the one on top of nftables each keep rules that the other neither sees nor removes,
+// and a host can have both.
+var hasIPTablesRestore = func(binary string) bool {
+	var files [2]string
+	for i, name := range []string{binary, binary + "-restore"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			return false
+		}
+		if files[i], err = filepath.EvalSymlinks(path); err != nil {
+			return false
+		}
+	}
+	return files[0] == files[1]
+}
+
+var runIPTablesRestore = func(ctx context.Context, binary, script string) error {
+	cmd := exec.CommandContext(ctx, binary+"-restore", "-w", iptWaitSeconds, "--noflush")
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s-restore: %w (%s)", binary, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// restoreIPTablesRules has the kernel swap each family's rules in one transaction, so that a failure
+// leaves either family with the old lock or the new one.
+func restoreIPTablesRules(ctx context.Context, r ksRules) error {
+	if !hasIPTablesRestore("iptables") || !hasIPTablesRestore("ip6tables") {
+		return errNoIPTablesRestore
+	}
+	tables, err := listBothIPTables(ctx)
+	if err != nil {
+		return err
+	}
+	staging := make([]string, len(iptablesHalves))
+	for i, half := range iptablesHalves {
+		staging[i] = half.chain
+		if slices.Contains(tables[half.binary][half.hook], "-j "+half.chain) {
+			staging[i] = half.alternate
+		}
+	}
+	plan := slices.Concat(iptablesApplyPlan(staging[0], staging[2], r), iptablesForwardPlan(staging[1], staging[3], r))
+	for _, binary := range []string{"ip6tables", "iptables"} { // as in the plan: IPv4 permits move last
+		script, err := iptablesRestoreScript(binary, plan, tables[binary])
+		if err != nil {
+			return err
+		}
+		if err := runIPTablesRestore(ctx, binary, script); err != nil {
+			return err
+		}
+	}
+	// Its word is not enough: a chain that wasn't emptied first would keep the old permits.
+	if tables, err = listBothIPTables(ctx); err != nil {
+		return err
+	}
+	for i, half := range iptablesHalves {
+		table := tables[half.binary]
+		rules := table[staging[i]]
+		if want := iptablesRuleCount(plan, staging[i]); len(rules) != want || rules[want-1] != "-j DROP" || !slices.Contains(table[half.hook], "-j "+staging[i]) {
+			return fmt.Errorf("%s-restore left %d rules in %s where %d were loaded", half.binary, len(rules), staging[i], want)
+		}
+	}
+	return nil
+}
+
+// iptablesRestoreScript is one family's part of a plan as a transaction for iptables-restore. table is
+// what the family holds now: what is best effort as a command would have the whole script refused.
+func iptablesRestoreScript(binary string, plan []iptablesCommand, table iptablesTable) (string, error) {
+	created := map[string]bool{}
+	var chains, rules strings.Builder
+	for _, cmd := range plan {
+		if cmd.Binary == binary && stripIPTablesWait(cmd.Args)[0] == "-N" {
+			chain := stripIPTablesWait(cmd.Args)[1]
+			created[chain] = true
+			fmt.Fprintf(&chains, ":%s - [0:0]\n", chain) // empties a leftover of that name
+		}
+	}
+	for _, cmd := range plan {
+		if cmd.Binary != binary {
+			continue
+		}
+		args, times := stripIPTablesWait(cmd.Args), 1
+		switch args[0] {
+		case "-N":
+			continue
+		case "-D":
+			times = 0
+			for _, rule := range table[args[1]] {
+				if rule == strings.Join(args[2:], " ") {
+					times++
+				}
+			}
+		case "-F", "-X":
+			if _, there := table[args[1]]; !there || created[args[1]] {
+				continue
+			}
+		}
+		for _, arg := range args {
+			if arg == "" || strings.ContainsAny(arg, " \t\r\n\"'\\") {
+				return "", fmt.Errorf("%q can't be written into a script", arg)
+			}
+		}
+		rules.WriteString(strings.Repeat(strings.Join(args, " ")+"\n", times))
+	}
+	return "*filter\n" + chains.String() + rules.String() + "COMMIT\n", nil
+}
+
+// iptablesRuleCount is how many rules a plan makes in chain: iptables splits one with a list of
+// addresses into one for each.
+func iptablesRuleCount(plan []iptablesCommand, chain string) int {
+	count := 0
+	for _, cmd := range plan {
+		args := stripIPTablesWait(cmd.Args)
+		if args[0] != "-A" || args[1] != chain {
+			continue
+		}
+		rules := 1
+		for i, arg := range args {
+			if arg == "-d" || arg == "-s" {
+				rules *= strings.Count(args[i+1], ",") + 1
+			}
+		}
+		count += rules
+	}
+	return count
+}
+
+func stripIPTablesWait(args []string) []string {
+	return args[len(withWait(nil)):]
+}
+
+// applyIPTablesRulesSingly refuses rather than guesses when the live chain is unknown: guessing "nothing
+// installed" while a chain is live would stage into it and tear it down.
+func applyIPTablesRulesSingly(ctx context.Context, r ksRules) error {
 	live, ok := liveIPTablesChain(ctx, "iptables", "OUTPUT", iptChainName, iptChainNameAlt)
 	if !ok {
 		return errors.New("cannot determine the live IPv4 kill-switch chain; refusing to rebuild")

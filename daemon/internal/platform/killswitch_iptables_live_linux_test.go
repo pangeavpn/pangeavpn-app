@@ -45,7 +45,7 @@ func eachIPTables(t *testing.T, test func(t *testing.T, ks *linuxKillSwitch)) {
 				}
 			}
 			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-			if out, err := exec.Command("iptables", "--version").Output(); err != nil || strings.Contains(string(out), "legacy") != (kind == "legacy") {
+			if out, err := exec.Command("iptables", "--version").Output(); err != nil || strings.Contains(string(out), "nf_tables") != (kind == "nft") {
 				t.Fatalf("not the iptables this is about: %s (%v)", out, err)
 			}
 			test(t, iptablesOnly(t))

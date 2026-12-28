@@ -139,7 +139,7 @@ func TestLiveRestartOverAnOlderVersionsLockMovesToTheNewMark(t *testing.T) {
 				}
 				return run(ctx, binary, args...)
 			}
-			return applyIPTablesRules(ctx, old)
+			return applyIPTablesRulesSingly(ctx, old)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
