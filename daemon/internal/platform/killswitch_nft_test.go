@@ -136,13 +136,18 @@ func TestBuildNFTRuleset_ForwardChainWithoutTunnelPermitsNoEgress(t *testing.T) 
 	}
 }
 
-// br_netfilter runs bridged container-to-container frames through the forward
-// hook; they never leave the host, so they pass on the egress device kind.
+// br_netfilter runs bridged container-to-container frames through the forward hook; they never leave
+// the host, so they pass. That goes for bridges known to be of that kind, and no other: at boot the
+// one with the network card in it is made after the lock.
 func TestBuildNFTRuleset_ForwardChainKeepsBridgedTrafficWorking(t *testing.T) {
-	ruleset := buildNFTRuleset(lockRules([]string{"203.0.113.10"}, "wg-test", false))
-	forward := nftChainBody(t, ruleset, "forward")
-	if !strings.Contains(forward, `meta oifkind "bridge" accept`) {
-		t.Fatalf("forward chain would drop same-bridge container traffic:\n%s", forward)
+	r := lockRules([]string{"203.0.113.10"}, "wg-test", false)
+	if forward := nftChainBody(t, buildNFTRuleset(r), "forward"); strings.Contains(forward, "bridge") {
+		t.Errorf("a bridge nobody knows is let through:\n%s", forward)
+	}
+	r.Bridges = []hostBridge{{Name: "docker0"}, {Name: "virbr0", MAC: "52:54:00:12:34:57"}}
+	forward := nftChainBody(t, buildNFTRuleset(r), "forward")
+	if !strings.Contains(forward, `meta oifkind "bridge" oifname { "docker0", "virbr0" } accept`) {
+		t.Errorf("forward chain would drop same-bridge container traffic:\n%s", forward)
 	}
 }
 
@@ -150,23 +155,25 @@ func TestBuildNFTRuleset_ForwardChainKeepsBridgedTrafficWorking(t *testing.T) {
 // what the host routes. Those are addressed to it.
 func TestBuildNFTRuleset_ForwardChainLetsNothingRoutedOutByABridge(t *testing.T) {
 	r := lockRules([]string{"203.0.113.10"}, "wg-test", false)
-	r.OuterBridges = []outerBridge{{Name: "br0", MAC: "52:54:00:12:34:56"}, {Name: "br1"}}
+	r.Bridges = []hostBridge{{Name: "br0", MAC: "52:54:00:12:34:56", Outside: true}, {Name: "br1", Outside: true}, {Name: "docker0"}}
 	forward := nftChainBody(t, buildNFTRuleset(r), "forward")
 	for _, want := range []string{
-		`meta oifkind "bridge" oifname != { "br0", "br1" } accept`,
+		`meta oifkind "bridge" oifname { "docker0" } accept`,
 		`iifname "br0" oifname "br0" ether daddr != 52:54:00:12:34:56 accept`,
 	} {
 		if !strings.Contains(forward, want) {
 			t.Errorf("no %q in:\n%s", want, forward)
 		}
 	}
-	if strings.Contains(forward, `meta oifkind "bridge" accept`) || strings.Contains(forward, `iifname "br1"`) {
-		t.Errorf("a bridge without a known address, or every bridge, is let through:\n%s", forward)
+	if strings.Contains(forward, `"br1"`) || strings.Count(forward, `"br0"`) != 2 {
+		t.Errorf("a bridge that leads outside is let through:\n%s", forward)
 	}
 
-	r.OuterBridges = []outerBridge{{Name: `br"0`, MAC: "52:54:00:12:34:56"}}
-	if forward = nftChainBody(t, buildNFTRuleset(r), "forward"); strings.Contains(forward, "bridge") || strings.Contains(forward, "ether") {
-		t.Errorf("a bridge that can't be named, yet bridges are let through:\n%s", forward)
+	for _, name := range []string{`br"0`, `br\0`, "br*", "*", "br\n0", ""} {
+		r.Bridges = []hostBridge{{Name: name}, {Name: name, MAC: "52:54:00:12:34:56", Outside: true}}
+		if forward = nftChainBody(t, buildNFTRuleset(r), "forward"); strings.Contains(forward, "bridge") || strings.Contains(forward, "ether") {
+			t.Errorf("a bridge that can't be named is let through:\n%s", forward)
+		}
 	}
 }
 
@@ -209,10 +216,10 @@ func TestBuildNFTRuleset_AllowLANStillBlocksResolversOnTheLAN(t *testing.T) {
 // The host's own packets are judged by the same rules twice: on their way out, and once their
 // interface is final. A guest's must only meet the forward chain.
 func TestBuildNFTRuleset_JudgesTheHostsPacketsAgainAfterAReroute(t *testing.T) {
-	outer := []outerBridge{{Name: "br0", MAC: "02:00:00:00:00:01"}}
+	outer := hostBridge{Name: "br0", MAC: "02:00:00:00:00:01", Outside: true}
 	for want, r := range map[string]ksRules{
-		`meta oifkind "bridge" accept`:                      {Tunnel: "wg-test"},
-		`meta oifkind "bridge" oifname != { "br0" } accept`: {Tunnel: "wg-test", OuterBridges: outer},
+		"": {Tunnel: "wg-test", Bridges: []hostBridge{outer}},
+		`meta oifkind "bridge" oifname { "docker0" } accept`: {Tunnel: "wg-test", Bridges: []hostBridge{outer, {Name: "docker0"}}},
 	} {
 		ruleset := buildNFTRuleset(r)
 		if output := nftChainBody(t, ruleset, "output"); nftLineIndex(output, "goto host_rules") < 0 || strings.Contains(output, "accept") {
@@ -223,8 +230,12 @@ func TestBuildNFTRuleset_JudgesTheHostsPacketsAgainAfterAReroute(t *testing.T) {
 		}
 		leaving := nftChainBody(t, ruleset, "leaving")
 		bridge, local, socket := nftLineIndex(leaving, want), nftLineIndex(leaving, "fib saddr type local goto host_rules"), nftLineIndex(leaving, "meta skuid != 4294967295 goto host_rules")
-		if bridge < 0 || local < bridge || socket < bridge || strings.Count(leaving, "accept") != 2 {
-			t.Errorf("want one accept for %q, then both kinds of host packets:\n%s", want, leaving)
+		accepts := 2 // one is the policy
+		if want == "" {
+			bridge, accepts = 0, 1
+		}
+		if bridge < 0 || local < 0 || local < bridge || socket < 0 || socket < bridge || strings.Count(leaving, "accept") != accepts {
+			t.Errorf("want an accept for %q alone, then both kinds of host packets:\n%s", want, leaving)
 		}
 	}
 }

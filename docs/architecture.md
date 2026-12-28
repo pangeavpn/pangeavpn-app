@@ -513,7 +513,10 @@ clears it.
 (WSL2, Hyper-V NAT, Docker, libvirt), which never reaches the socket-level
 rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
 the tunnel interface; nftables and iptables carry a `forward` chain beside
-`output`. Frames bridged between containers on the same bridge keep working. When
+`output`. Frames bridged between containers on the same bridge keep working.
+nftables lets guests reach each other only over bridges it has seen to lead
+nowhere off the host. Nothing passes over a bridge just made until the health
+loop's next look, a second or so later, and none at boot until the daemon runs. When
 a network card is itself a port of the bridge, nftables also stops what the
 guests send out through it; the iptables fallback can't tell those frames apart
 and lets them pass. On Windows and macOS, VMs bridged straight onto the physical

@@ -28,7 +28,7 @@ type linuxSplitHarness struct {
 	// What the kernel is said to hold, and which backends were swept.
 	nftHeld, iptHeld bool
 	listed           string // by either program
-	bridges          []outerBridge
+	bridges          []hostBridge
 	removed          []string
 }
 
@@ -38,10 +38,10 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	h := &linuxSplitHarness{t: t, ks: &linuxKillSwitch{}, nft: nft}
 
 	prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove := nftAvailable, nftApply, nftRemove, iptApply, iptRemove
-	prevNFTLive, prevNFTRules, prevIPTLive, prevIPTRules, prevBridges := nftLive, nftRules, iptLive, iptRules, outerBridges
+	prevNFTLive, prevNFTRules, prevIPTLive, prevIPTRules, prevBridges := nftLive, nftRules, iptLive, iptRules, hostBridges
 	t.Cleanup(func() {
 		nftAvailable, nftApply, nftRemove, iptApply, iptRemove = prevAvail, prevNFT, prevNFTRemove, prevIPT, prevIPTRemove
-		nftLive, nftRules, iptLive, iptRules, outerBridges = prevNFTLive, prevNFTRules, prevIPTLive, prevIPTRules, prevBridges
+		nftLive, nftRules, iptLive, iptRules, hostBridges = prevNFTLive, prevNFTRules, prevIPTLive, prevIPTRules, prevBridges
 	})
 	record := func(backend string, r ksRules, fail *int) error {
 		r.EndpointIPs = slices.Clone(r.EndpointIPs)
@@ -63,7 +63,7 @@ func newLinuxSplitHarness(t *testing.T, nft bool) *linuxSplitHarness {
 	nftRules = func(ctx context.Context) (string, bool) { return h.listed, nftLive(ctx) }
 	iptLive = func(context.Context) bool { return h.iptHeld }
 	iptRules = func(ctx context.Context) (string, bool) { return h.listed, iptLive(ctx) }
-	outerBridges = func() []outerBridge { return h.bridges }
+	hostBridges = func() []hostBridge { return slices.Clone(h.bridges) }
 	return h
 }
 
@@ -465,25 +465,40 @@ func TestLinuxSplitPermitsDoNotUndoAClear(t *testing.T) {
 	}
 }
 
-// A card added to a bridge turns what stayed on the host into a way out.
+// A new bridge has to be let through or not, and a card added to one turns what stayed on the host into
+// a way out. What a guest changes about its bridge as it comes and goes is no reason to load the lock again.
 func TestLinuxReassertFollowsTheBridges(t *testing.T) {
 	h := newLinuxSplitHarness(t, true)
 	ctx := t.Context()
+	h.bridges = []hostBridge{{Name: "br0", MAC: "52:54:00:12:34:56"}}
 	if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
 		t.Fatal(err)
 	}
 	h.nftHeld = true
-	h.bridges = []outerBridge{{Name: "br0", MAC: "52:54:00:12:34:56"}}
-	for i := range 2 {
-		renders := len(h.renders)
-		if restored, err := h.ks.Reassert(ctx); restored || err != nil {
-			t.Fatalf("restored=%v err=%v; the rules were never gone", restored, err)
+	for _, step := range []struct {
+		what    string
+		bridges []hostBridge
+		renders int
+	}{
+		{"nothing", h.bridges, 0},
+		{"a guest joins", []hostBridge{{Name: "br0", MAC: "52:54:00:12:34:01"}}, 0},
+		{"the card joins", []hostBridge{{Name: "br0", MAC: "52:54:00:12:34:01", Outside: true}}, 1},
+		{"it gets the card's address", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55", Outside: true}}, 1},
+		{"another bridge", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55", Outside: true}, {Name: "docker0"}}, 1},
+		{"no bridge left", nil, 1},
+	} {
+		h.bridges = step.bridges
+		for i := range 2 {
+			renders := len(h.renders)
+			if restored, err := h.ks.Reassert(ctx); restored || err != nil {
+				t.Fatalf("%s: restored=%v err=%v; the rules were never gone", step.what, restored, err)
+			}
+			if got := len(h.renders) - renders; got != step.renders*(1-i) {
+				t.Fatalf("%s: tick %d rendered %d times", step.what, i, got)
+			}
 		}
-		if got := len(h.renders) - renders; got != 1-i {
-			t.Fatalf("tick %d rendered %d times", i, got)
+		if got := h.last().rules.Bridges; step.renders > 0 && !slices.Equal(got, h.bridges) {
+			t.Fatalf("%s: rendered bridges %v", step.what, got)
 		}
-	}
-	if got := h.last().rules.OuterBridges; !slices.Equal(got, h.bridges) {
-		t.Fatalf("rendered bridges %v", got)
 	}
 }
