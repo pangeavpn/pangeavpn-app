@@ -60,18 +60,19 @@ func jitterGap(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * (0.7 + 0.6*rand.Float64()))
 }
 
-// sessionMoved reports whether the live session is no longer profileID: a Switch
-// or Disconnect landed while a hub probe ran without opMu.
-func (s *Service) sessionMoved(profileID string) bool {
+// sessionMoved reports whether the live session is no longer the one profile was
+// read from: a Switch, maybe to a new key on the same server, or a Disconnect
+// landed while a probe ran without opMu.
+func (s *Service) sessionMoved(profile state.Profile) bool {
 	current, ok := s.getCurrentProfile()
-	return !ok || current.ID != profileID
+	return !ok || current.ID != profile.ID || keyReplaced(profile, current)
 }
 
 // holdForSilentNetwork parks a dead session when the hub is silent too: that is
 // the network's fault, which neither the cascade nor a new server can fix.
 func (s *Service) holdForSilentNetwork(ctx context.Context, profile state.Profile, what string) bool {
 	verdict, summary := s.reachVerdictFor(ctx, profile)
-	if s.sessionMoved(profile.ID) {
+	if s.sessionMoved(profile) {
 		return false
 	}
 	switch verdict {
@@ -93,7 +94,7 @@ func (s *Service) holdIfNetworkSilent(ctx context.Context, profile state.Profile
 		return false
 	}
 	held := s.holdForSilentNetwork(ctx, profile, "every transport failed")
-	if s.sessionMoved(profile.ID) {
+	if s.sessionMoved(profile) {
 		return true
 	}
 	if !held {
@@ -140,7 +141,7 @@ func (s *Service) tickUpstreamHold(ctx context.Context) bool {
 		return true
 	}
 	verdict, summary := s.reachVerdictFor(ctx, profile)
-	if s.sessionMoved(heldID) {
+	if s.sessionMoved(profile) {
 		s.clearUpstreamHold()
 		return true
 	}

@@ -660,6 +660,15 @@ func (s *Service) managerForKind(kind string) transport.Manager {
 	}
 }
 
+// transportRunning reports whether kind's own manager has it up; plain WireGuard has none to be down.
+func (s *Service) transportRunning(kind string) bool {
+	if kind == "cloak" {
+		return s.cloak.Status().Running
+	}
+	mgr, ok := s.managerForKind(kind).(statusManager)
+	return !ok || mgr.Status().Running
+}
+
 func (s *Service) setActiveTransportKind(kind string) {
 	s.activeMu.Lock()
 	defer s.activeMu.Unlock()
@@ -815,12 +824,17 @@ func (s *Service) Connect(ctx context.Context, profileID string, opts ConnectOpt
 			return err
 		}
 	}
-	// That refusal leaves ERROR over a session that is still up. Every profile's device has the same name, so
-	// the attach below would take it for this one's.
-	if held, ok := s.getCurrentProfile(); ok && currentState == state.StateError &&
-		(held.ID != profile.ID || keyReplaced(held, profile)) &&
-		s.activeTransportKindSnapshot() != "" && s.deviceRunning(ctx, held) {
-		return s.switchLocked(ctx, currentState, held, profile, opts)
+	// ERROR can be left over a tunnel that is still up, by that refusal or a transport that died. The attach
+	// below would take it for this session whatever it runs on: every profile's device has the same name.
+	adoptKind := opts.PreferredTransport
+	if held, ok := s.getCurrentProfile(); ok && currentState == state.StateError {
+		if kind := s.activeTransportKindSnapshot(); kind != "" && s.deviceRunning(ctx, held) {
+			fits := transport.IsAuto(opts.PreferredTransport) || opts.PreferredTransport == kind
+			if held.ID != profile.ID || keyReplaced(held, profile) || !fits || !s.transportRunning(kind) {
+				return s.switchLocked(ctx, currentState, held, profile, opts)
+			}
+			adoptKind = kind
+		}
 	}
 
 	// A connect that fails after interrupting the repair must re-run it, or a
@@ -831,7 +845,7 @@ func (s *Service) Connect(ctx context.Context, profileID string, opts ConnectOpt
 			s.startNetworkRepair(interruptedRepair)
 		}
 	}()
-	adopted, err := s.attachToRunningSession(ctx, profile, opts.PreferredTransport)
+	adopted, err := s.attachToRunningSession(ctx, profile, adoptKind)
 	if err != nil {
 		s.setError(err.Error())
 		return err
@@ -2003,7 +2017,7 @@ func (s *Service) Switch(ctx context.Context, newProfileID string, opts ConnectO
 	if !found {
 		return fmt.Errorf("profile not found: %s", newProfileID)
 	}
-	if newProfile.ID == oldProfile.ID && !keyReplaced(oldProfile, newProfile) {
+	if newProfile.ID == oldProfile.ID && !keyReplaced(oldProfile, newProfile) && currentState == state.StateConnected {
 		s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("switch: already on %s, no-op", newProfile.ID))
 		return nil
 	}
@@ -2056,7 +2070,7 @@ func (s *Service) switchLocked(ctx context.Context, currentState state.DaemonSta
 
 	// Adapter reuse: pin the new server's bypass routes while the old tunnel
 	// still owns the default route, then let wg.Start re-point the live device.
-	// Not for a new key on the same server: the device would still show the old key's handshake.
+	// Not on the same server: the device would still show the handshake from before.
 	keepDevice := false
 	if pinner, ok := s.wg.(wgInPlaceSwitcher); ok && newProfile.ID != oldProfile.ID && s.deviceRunning(ctx, oldProfile) {
 		if err := pinner.PinEndpointRoutes(ctx, wireGuardProfile); err != nil {
@@ -3297,7 +3311,7 @@ func (s *Service) escalateDeadDataPath(ctx context.Context, profile state.Profil
 		s.deferDataPathRebuild()
 		return
 	}
-	if s.sessionMoved(profile.ID) {
+	if s.sessionMoved(profile) {
 		return
 	}
 	s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf(

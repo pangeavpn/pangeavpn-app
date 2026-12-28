@@ -381,7 +381,7 @@ func (s *Service) dataPathIsDead(ctx context.Context, profile state.Profile) boo
 
 	// A round runs with opMu unheld; if a Switch landed during it, the failure
 	// belongs to a session that is no longer the live one.
-	if current, ok := s.getCurrentProfile(); !ok || current.ID != profile.ID {
+	if s.sessionMoved(profile) {
 		return false
 	}
 

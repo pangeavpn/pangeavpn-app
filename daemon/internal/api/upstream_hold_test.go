@@ -272,53 +272,70 @@ func TestConnect_ProvesTheHubRouteOncePerRefreshWindow(t *testing.T) {
 	}
 }
 
-// switchDuringProbe makes the next hub probe land a switch to another server,
-// as a user clicking a new server while the tunnel looks dead would.
-func switchDuringProbe(svc *Service, hub *fakeReach) {
+// movesDuringProbe are what can replace a session while a probe runs: a switch to another server, as a user
+// clicking a new one while the tunnel looks dead would, or the same server registered again with a new key.
+var movesDuringProbe = map[string]func(*state.Profile){
+	"another server": func(p *state.Profile) { p.ID = "p2" },
+	"a new key":      func(p *state.Profile) { *p = withKey(*p, "second") },
+}
+
+func moveDuringProbe(svc *Service, hub *fakeReach, move func(*state.Profile)) {
 	hub.duringProbe = func() {
-		other, _ := svc.getCurrentProfile()
-		other.ID = "p2"
-		svc.setCurrentProfile(other)
+		profile, _ := svc.getCurrentProfile()
+		move(&profile)
+		svc.setCurrentProfile(profile)
 		hub.duringProbe = nil
 	}
 }
 
 func TestHealthCheck_SwitchDuringTheHoldProbeRebuildsNothing(t *testing.T) {
-	svc, probe, hub, naive := holdTestService(t)
-	killDataPath(svc, probe)
-	hub.set(directRouteID, reach.Answered)
-	switchDuringProbe(svc, hub)
-	forceUpstreamProbeDue(svc)
-	svc.runHealthCheck(context.Background())
-	if transportRestarted(naive) {
-		t.Fatal("the hold rebuilt the old server over the one the user just switched to")
-	}
-	if svc.upstreamHoldActive() {
-		t.Fatal("the hold outlived the session it was holding")
+	for name, move := range movesDuringProbe {
+		t.Run(name, func(t *testing.T) {
+			svc, probe, hub, naive := holdTestService(t)
+			killDataPath(svc, probe)
+			hub.set(directRouteID, reach.Answered)
+			moveDuringProbe(svc, hub, move)
+			forceUpstreamProbeDue(svc)
+			svc.runHealthCheck(context.Background())
+			if transportRestarted(naive) {
+				t.Fatal("the hold rebuilt the old server over the one the user just switched to")
+			}
+			if svc.upstreamHoldActive() {
+				t.Fatal("the hold outlived the session it was holding")
+			}
+		})
 	}
 }
 
 func TestHealthCheck_SwitchDuringTheEscalationProbeRebuildsNothing(t *testing.T) {
-	svc, probe, hub, naive := holdTestService(t)
-	hub.set(directRouteID, reach.Answered)
-	switchDuringProbe(svc, hub)
-	killDataPath(svc, probe)
-	if transportRestarted(naive) {
-		t.Fatal("the dead-path escalation rebuilt the old server after a switch landed")
+	for name, move := range movesDuringProbe {
+		t.Run(name, func(t *testing.T) {
+			svc, probe, hub, naive := holdTestService(t)
+			hub.set(directRouteID, reach.Answered)
+			moveDuringProbe(svc, hub, move)
+			killDataPath(svc, probe)
+			if transportRestarted(naive) {
+				t.Fatal("the dead-path escalation rebuilt the old server after a switch landed")
+			}
+		})
 	}
 }
 
 func TestHoldIfNetworkSilent_SwitchDuringTheProbeBooksNothing(t *testing.T) {
-	svc, _, hub, _ := holdTestService(t)
-	profile, _ := svc.getCurrentProfile()
-	switchDuringProbe(svc, hub)
-	exhausted := fmt.Errorf("%w: %w", ErrTransportExhausted, errors.New("i/o timeout"))
-	if !svc.holdIfNetworkSilent(context.Background(), profile, exhausted) {
-		t.Fatal("a stale cascade result was handed back to be booked against the new session")
-	}
-	status := svc.Status(context.Background())
-	if svc.upstreamHoldActive() || status.State == state.StateError || status.Offline {
-		t.Fatalf("hold=%v status=%+v; nothing may be stamped on the session the user switched to", svc.upstreamHoldActive(), status)
+	for name, move := range movesDuringProbe {
+		t.Run(name, func(t *testing.T) {
+			svc, _, hub, _ := holdTestService(t)
+			profile, _ := svc.getCurrentProfile()
+			moveDuringProbe(svc, hub, move)
+			exhausted := fmt.Errorf("%w: %w", ErrTransportExhausted, errors.New("i/o timeout"))
+			if !svc.holdIfNetworkSilent(context.Background(), profile, exhausted) {
+				t.Fatal("a stale cascade result was handed back to be booked against the new session")
+			}
+			status := svc.Status(context.Background())
+			if svc.upstreamHoldActive() || status.State == state.StateError || status.Offline {
+				t.Fatalf("hold=%v status=%+v; nothing may be stamped on the session the user switched to", svc.upstreamHoldActive(), status)
+			}
+		})
 	}
 }
 
