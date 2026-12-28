@@ -59,10 +59,12 @@ type linuxConfig struct {
 	logf    func(string, ...any)
 	minScan time.Duration
 	maxDirs int
+	asRoot  bool // then a process whose descriptors can't be read is an exception
 }
 
 // linuxClassifier keeps the processes whose lineage matches the rules (candidates) and finds a
-// socket's owner by scanning only their descriptors.
+// socket's owner by scanning only their descriptors. The others' are only looked at to see whether
+// one of them holds a candidate's socket too.
 type linuxClassifier struct {
 	logf    func(string, ...any)
 	env     *ruleEnv
@@ -70,6 +72,7 @@ type linuxClassifier struct {
 	diag    sockSource
 	minScan time.Duration
 	maxDirs int
+	asRoot  bool
 	limiter logLimiter
 
 	mu         sync.Mutex
@@ -109,6 +112,7 @@ type linuxClassifier struct {
 var (
 	_ StatsSource   = (*linuxClassifier)(nil)
 	_ RulesObserver = (*linuxClassifier)(nil)
+	_ UDPSockets    = (*linuxClassifier)(nil)
 )
 
 func NewClassifier(opts Options) (Classifier, error) {
@@ -129,6 +133,7 @@ func NewClassifier(opts Options) (Classifier, error) {
 		logf:    opts.Logf,
 		minScan: minScanInterval,
 		maxDirs: maxCandidateDirs,
+		asRoot:  os.Geteuid() == 0,
 	})
 	if err != nil {
 		diag.close()
@@ -154,6 +159,7 @@ func newLinuxClassifier(cfg linuxConfig) (*linuxClassifier, error) {
 		diag:    cfg.diag,
 		minScan: cfg.minScan,
 		maxDirs: cfg.maxDirs,
+		asRoot:  cfg.asRoot,
 		fs:      fs,
 		lin:     newLineage(),
 		procs:   make(map[int]*procEntry),
@@ -340,6 +346,14 @@ func (c *linuxClassifier) Validate(checks []SocketCheck) []bool {
 	return out
 }
 
+func (c *linuxClassifier) UDPSocket(app, remote netip.AddrPort, ifIndex int) (uint64, error) {
+	rows, err := c.diag.udpLookup(app, remote, ifIndex)
+	if err != nil || len(rows) == 0 {
+		return 0, err
+	}
+	return rows[0].cookie, nil
+}
+
 // flowRows looks up every flow's candidate sockets: TCP by exact 4-tuple, UDP (and TCP without
 // a remote) by a port-filtered dump of both families.
 func (c *linuxClassifier) flowRows(flows []FlowID) ([][]diagRow, []error) {
@@ -459,6 +473,7 @@ func (c *linuxClassifier) resolveLocked(callStart time.Time, rows [][]diagRow) {
 		return
 	}
 	if now.Sub(c.scanAt) < scanReuseWindow {
+		pending = c.dropSharedLocked(callStart, pending)
 		if pending = c.assignLocked(pending, now, false); len(pending) == 0 {
 			return
 		}
@@ -484,7 +499,71 @@ func (c *linuxClassifier) resolveLocked(callStart time.Time, rows [][]diagRow) {
 		c.scanLocked(uids)
 		break
 	}
+	pending = c.dropSharedLocked(callStart, pending)
 	c.assignLocked(pending, time.Now(), true)
+}
+
+// dropSharedLocked takes the candidates' sockets that another program holds as well out of pending and
+// caches them for the tunnel: a child inherits descriptors, others are handed copies, and either may
+// have sent what is waiting. Only programs of the socket's own user are looked at, which keeps the
+// look short, and an app's own processes are all candidates.
+func (c *linuxClassifier) dropSharedLocked(callStart time.Time, pending []*diagRow) []*diagRow {
+	open := make(map[uint32]uint32) // inode to uid
+	uids := make(map[uint32]bool)
+	for _, r := range pending {
+		if key, ok := c.scanned[r.inode]; ok && c.liveCandLocked(key) {
+			open[r.inode] = r.uid
+			uids[r.uid] = true
+		}
+	}
+	if len(open) == 0 {
+		return pending
+	}
+	if c.refreshAt.Before(callStart) {
+		if err := c.refreshLocked(time.Now()); err != nil {
+			c.limiter.logf(c.logf, "refresh", "split tunnel: process listing failed: %v", err)
+		}
+	}
+	shared := make(map[uint32]bool)
+	for _, e := range c.procs {
+		if len(shared) == len(open) {
+			break
+		}
+		if e.cand || e.key == c.self {
+			continue
+		}
+		uid, err := c.fs.euid(e.key.pid)
+		if err != nil || !uids[uid] {
+			continue
+		}
+		err = c.fs.socketInodes(-1, e.key.pid, func(ino uint32) {
+			if u, ok := open[ino]; ok && u == uid {
+				shared[ino] = true
+			}
+		})
+		if err == nil || goneErr(err) || !c.asRoot {
+			continue
+		}
+		if _, err := c.fs.exeLink(-1, e.key.pid); goneErr(err) {
+			continue // on its way out
+		}
+		c.limiter.logf(c.logf, "shared", "split tunnel: reading process descriptors failed, so its user's apps stay in the tunnel: %v", err)
+		for ino, u := range open {
+			if u == uid {
+				shared[ino] = true
+			}
+		}
+	}
+	expires := time.Now().Add(tunnelCookieTTL)
+	rest := pending[:0]
+	for _, r := range pending {
+		if shared[r.inode] {
+			c.putCookieLocked(r.cookie, cookieEntry{expires: expires})
+			continue
+		}
+		rest = append(rest, r)
+	}
+	return rest
 }
 
 func coversUIDs(have, want map[uint32]bool) bool {
@@ -574,7 +653,7 @@ func (c *linuxClassifier) scanLocked(uids map[uint32]bool) {
 			}
 		}
 		key := e.key
-		err := c.fs.socketInodes(fd, func(ino uint32) {
+		err := c.fs.socketInodes(fd, e.key.pid, func(ino uint32) {
 			if prev, ok := c.scanned[ino]; !ok || key.start < prev.start {
 				c.scanned[ino] = key
 			}
@@ -967,7 +1046,7 @@ func (c *linuxClassifier) selfTest() error {
 	}
 	defer unix.Close(fd)
 	held := make(map[uint32]bool)
-	if err := c.fs.socketInodes(fd, func(ino uint32) { held[ino] = true }); err != nil {
+	if err := c.fs.socketInodes(fd, c.self.pid, func(ino uint32) { held[ino] = true }); err != nil {
 		return fmt.Errorf("self-test: /proc descriptor access: %w", err)
 	}
 	for i, proto := range protos {

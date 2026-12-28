@@ -65,7 +65,7 @@ public sealed class ToastHost : UserControl
             {
                 // What the container's padding leaves a toast (the window is 640 wide until it is laid out).
                 var room = (ActualWidth > 0 ? ActualWidth : 640) - stack.Padding.Left - stack.Padding.Right;
-                toast = new Toast(this, n.TextContent, n.Has("toast-success"), n.Has("toast-notice"), room);
+                toast = new Toast(this, n.TextContent, n.Has("toast-success"), n.Has("toast-notice"), n.Has("toast-info"), room);
                 byNid[n.Nid] = toast;
                 toasts.Add(toast);
                 stack.Children.Add(toast.Element);
@@ -117,18 +117,20 @@ public sealed class ToastHost : UserControl
         private static readonly Color Red = Color.FromArgb(255, 220, 38, 38);
         private static readonly Color Green = Color.FromArgb(255, 22, 163, 74);
         private static readonly Color Amber = Color.FromArgb(255, 180, 83, 9);
+        private static readonly Color Slate = Color.FromArgb(255, 51, 65, 85);
 
         private readonly ToastHost host;
         private readonly Border pill;
         private readonly TranslateTransform drop = new() { Y = -20 };
         private bool dismissed;
 
-        public Toast(ToastHost host, string message, bool success, bool notice, double room)
+        public Toast(ToastHost host, string message, bool success, bool notice, bool info, double room)
         {
             this.host = host;
-            // .toast.toast-notice follows .toast.toast-success in the sheet: 0.9 where the others are 0.82.
-            var color = notice ? Amber : success ? Green : Red;
-            var alpha = (byte)(notice ? 230 : 209);
+            // .toast.toast-notice follows .toast.toast-success in the sheet: 0.9 where they are 0.82,
+            // and .toast.toast-info, last, 0.92.
+            var color = info ? Slate : notice ? Amber : success ? Green : Red;
+            var alpha = (byte)(info ? 235 : notice ? 230 : 209);
             var text = new TextBlock
             {
                 Text = message,

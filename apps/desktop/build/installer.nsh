@@ -227,6 +227,9 @@
   ; The daemon keeps its lock across every stop; a real uninstall must lower
   ; it, or the machine stays blocked with nothing left to unblock it.
   ${ifNot} ${isUpdated}
+    ; A daemon that outlived the wait would put the lock back up right after.
+    nsExec::ExecToLog 'sc.exe failure PangeaDaemon reset= 0 actions= ""'
+    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM PangeaDaemon.exe'
     nsExec::ExecToLog '"$APPDATA\PangeaVPN\PangeaDaemon.exe" --clear-killswitch'
   ${endIf}
   nsExec::ExecToLog 'sc.exe delete PangeaDaemon'

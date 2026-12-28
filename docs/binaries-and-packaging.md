@@ -461,7 +461,7 @@ the same paths the `.deb` uses. It stages the daemon at
 `/usr/local/bin/pangea-daemon` and creates `/etc/pangeavpn/` and the `pangeavpn`
 group. It then enables `pangea-daemon.service` along with
 `pangea-killswitch-boot.service`, a oneshot that re-applies a held kill switch
-before `network-pre.target`.
+after any firewall service has started and before `network-pre.target`.
 
 Earlier versions of the script installed an Electron AppImage at
 `/opt/PangeaVPN/PangeaVPN.AppImage`. Running the script again removes it,

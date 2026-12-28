@@ -211,6 +211,70 @@ const (
 	cFWPM_FILTER_FLAG_IPSEC_NO_ACQUIRE_INITIATE           wtFwpmFilterFlags = 0x00000800
 )
 
+// FWPM_LAYER_INBOUND_TRANSPORT_V4_DISCARD (ac4a9833-f69d-4648-b261-6dc84835ef39) defined in fwpmu.h
+var cFWPM_LAYER_INBOUND_TRANSPORT_V4_DISCARD = windows.GUID{
+	Data1: 0xac4a9833,
+	Data2: 0xf69d,
+	Data3: 0x4648,
+	Data4: [8]byte{0xb2, 0x61, 0x6d, 0xc8, 0x48, 0x35, 0xef, 0x39},
+}
+
+// FWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD (2a6ff955-3b2b-49d2-9848-ad9d72dcaab7) defined in fwpmu.h
+var cFWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD = windows.GUID{
+	Data1: 0x2a6ff955,
+	Data2: 0x3b2b,
+	Data3: 0x49d2,
+	Data4: [8]byte{0x98, 0x48, 0xad, 0x9d, 0x72, 0xdc, 0xaa, 0xb7},
+}
+
+// FWPM_LAYER_OUTBOUND_TRANSPORT_V4 (09e61aea-d214-46e2-9b21-b26b0b2f28c8) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_TRANSPORT_V4 = windows.GUID{
+	Data1: 0x09e61aea,
+	Data2: 0xd214,
+	Data3: 0x46e2,
+	Data4: [8]byte{0x9b, 0x21, 0xb2, 0x6b, 0x0b, 0x2f, 0x28, 0xc8},
+}
+
+// FWPM_LAYER_OUTBOUND_TRANSPORT_V6 (e1735bde-013f-4655-b351-a49e15762df0) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_TRANSPORT_V6 = windows.GUID{
+	Data1: 0xe1735bde,
+	Data2: 0x013f,
+	Data3: 0x4655,
+	Data4: [8]byte{0xb3, 0x51, 0xa4, 0x9e, 0x15, 0x76, 0x2d, 0xf0},
+}
+
+// FWPM_LAYER_OUTBOUND_ICMP_ERROR_V4 (41390100-564c-4b32-bc1d-718048354d7c) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V4 = windows.GUID{
+	Data1: 0x41390100,
+	Data2: 0x564c,
+	Data3: 0x4b32,
+	Data4: [8]byte{0xbc, 0x1d, 0x71, 0x80, 0x48, 0x35, 0x4d, 0x7c},
+}
+
+// FWPM_LAYER_OUTBOUND_ICMP_ERROR_V6 (7fb03b60-7b8d-4dfa-badd-980176fc4e12) defined in fwpmu.h
+var cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V6 = windows.GUID{
+	Data1: 0x7fb03b60,
+	Data2: 0x7b8d,
+	Data3: 0x4dfa,
+	Data4: [8]byte{0xba, 0xdd, 0x98, 0x01, 0x76, 0xfc, 0x4e, 0x12},
+}
+
+// FWPM_CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP (eda08606-2494-4d78-89bc-67837c03b969) defined in fwpmu.h
+var cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP = windows.GUID{
+	Data1: 0xeda08606,
+	Data2: 0x2494,
+	Data3: 0x4d78,
+	Data4: [8]byte{0x89, 0xbc, 0x67, 0x83, 0x7c, 0x03, 0xb9, 0x69},
+}
+
+// FWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP (8693cc74-a075-4156-b476-9286eece814e) defined in fwpmu.h
+var cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP = windows.GUID{
+	Data1: 0x8693cc74,
+	Data2: 0xa075,
+	Data3: 0x4156,
+	Data4: [8]byte{0xb4, 0x76, 0x92, 0x86, 0xee, 0xce, 0x81, 0x4e},
+}
+
 // FWPM_LAYER_ALE_AUTH_CONNECT_V4 (c38d57d1-05a7-4c33-904f-7fbceee60e82) defined in fwpmu.h
 var cFWPM_LAYER_ALE_AUTH_CONNECT_V4 = windows.GUID{
 	Data1: 0xc38d57d1,
@@ -273,6 +337,38 @@ var cFWPM_LAYER_INBOUND_MAC_FRAME_NATIVE = windows.GUID{
 	Data2: 0x62ce,
 	Data3: 0x4f08,
 	Data4: [8]byte{0xae, 0x88, 0xb5, 0x6e, 0x85, 0x26, 0xdf, 0x50},
+}
+
+// FWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET (effb7edb-0055-4f9a-a231-4ff8131ad191) defined in fwpmu.h
+var cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET = windows.GUID{
+	Data1: 0xeffb7edb,
+	Data2: 0x0055,
+	Data3: 0x4f9a,
+	Data4: [8]byte{0xa2, 0x31, 0x4f, 0xf8, 0x13, 0x1a, 0xd1, 0x91},
+}
+
+// FWPM_CONDITION_INTERFACE_MAC_ADDRESS (f6e63dce-1f4b-4c6b-b6ef-1165e71f8ee7) defined in fwpmu.h
+var cFWPM_CONDITION_INTERFACE_MAC_ADDRESS = windows.GUID{
+	Data1: 0xf6e63dce,
+	Data2: 0x1f4b,
+	Data3: 0x4c6b,
+	Data4: [8]byte{0xb6, 0xef, 0x11, 0x65, 0xe7, 0x1f, 0x8e, 0xe7},
+}
+
+// FWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE (cc31355c-3073-4ffb-a14f-79415cb1ead1) defined in fwpmu.h
+var cFWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE = windows.GUID{
+	Data1: 0xcc31355c,
+	Data2: 0x3073,
+	Data3: 0x4ffb,
+	Data4: [8]byte{0xa1, 0x4f, 0x79, 0x41, 0x5c, 0xb1, 0xea, 0xd1},
+}
+
+// FWPM_CONDITION_ETHER_TYPE (fd08948d-a219-4d52-bb98-1a5540ee7b4e) defined in fwpmu.h
+var cFWPM_CONDITION_ETHER_TYPE = windows.GUID{
+	Data1: 0xfd08948d,
+	Data2: 0xa219,
+	Data3: 0x4d52,
+	Data4: [8]byte{0xbb, 0x98, 0x1a, 0x55, 0x40, 0xee, 0x7b, 0x4e},
 }
 
 // FWP_BITMAP_ARRAY64 defined in fwtypes.h
@@ -348,6 +444,13 @@ type wtFwpV6AddrAndMask struct {
 type wtFwpValue0 struct {
 	_type wtFwpDataType
 	value uintptr
+}
+
+// FWP_RANGE0 defined in fwptypes.h
+// (https://docs.microsoft.com/en-us/windows/desktop/api/fwptypes/ns-fwptypes-fwp_range0).
+type wtFwpRange0 struct {
+	valueLow  wtFwpValue0
+	valueHigh wtFwpValue0
 }
 
 // FWPM_DISPLAY_DATA0 defined in fwptypes.h

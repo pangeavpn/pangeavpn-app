@@ -264,6 +264,16 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 	}
 	wireguardEndpoint, hasWireguardEndpoint := profile.DirectWireGuardEndpoint(toPlain(get(reg, "serverEndpoint")), wgHop, nodeIP)
 
+	var tectonicInfo profile.TectonicHubBlock
+	// Never under a hop: the node relays only to its own WireGuard, so it
+	// would egress at the entry.
+	hasTectonic := truthy(get(reg, "tectonic")) && !isMultihop
+	if hasTectonic {
+		decodeLoose(get(reg, "tectonic"), &tectonicInfo)
+	}
+	tectonicEdge, _ := tectonicCdnEdge(tectonicInfo.CDN)
+	c.findCdnEdges(ctx, []string{serverCdnName(server), tectonicEdge})
+
 	var anytls, tuic, cdn, cdnws, wss any = clientkit.Undefined, clientkit.Undefined, clientkit.Undefined, clientkit.Undefined, clientkit.Undefined
 	if raw := get(server, "anytls"); truthy(raw) {
 		var info profile.AnyTLSServerInfo
@@ -278,6 +288,7 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 	if raw := get(server, "cdn"); truthy(raw) {
 		var info profile.CDNServerInfo
 		decodeLoose(raw, &info)
+		info = c.withCdnEdge(info)
 		cdn = toOrdered(profile.BuildCDNProfile(info))
 		if block, ok := profile.BuildCDNWSProfile(info); ok {
 			cdnws = toOrdered(block)
@@ -286,14 +297,10 @@ func (c *Client) Provision(ctx context.Context, serverID, entryServerID string) 
 	if block, ok := profile.BuildWSSProfile(opt(server, "wss")); ok {
 		wss = toOrdered(block)
 	}
-	// Never under a hop: the node relays only to its own WireGuard, so it
-	// would egress at the entry.
 	var tectonicBlock *profile.TectonicProfileBlock
 	var tectonic any = clientkit.Undefined
-	if raw := get(reg, "tectonic"); truthy(raw) && !isMultihop {
-		var info profile.TectonicHubBlock
-		decodeLoose(raw, &info)
-		tectonicBlock = profile.BuildTectonicProfile(info, nodeIP)
+	if hasTectonic {
+		tectonicBlock = profile.BuildTectonicProfile(c.withTectonicCdnEdge(tectonicInfo), nodeIP)
 		if tectonicBlock != nil {
 			tectonic = toOrdered(tectonicBlock)
 		}

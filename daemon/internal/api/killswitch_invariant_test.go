@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -287,6 +288,55 @@ func TestClearKillSwitch_NoLockReleasesOrphanedSettings(t *testing.T) {
 	}
 }
 
+// partialLock is a kill switch of which only part is there: no lock, but something to clear.
+type partialLock struct{ *fakeKillSwitch }
+
+func (partialLock) HasRemnants() bool { return true }
+
+// Part of a lock still cuts the machine off, so both ways to take a lock down must reach it, and
+// say so when they can't: the lock would come back after a disconnect that reported success.
+func TestPartOfALockIsTakenDownOnRequest(t *testing.T) {
+	for name, clear := range map[string]func(*Service) error{
+		"disconnect":   func(s *Service) error { return s.Disconnect(context.Background(), false) },
+		"lockdown off": func(s *Service) error { return s.ClearKillSwitch(context.Background()) },
+	} {
+		for _, clearErr := range []error{nil, errors.New("no filter engine")} {
+			t.Run(fmt.Sprintf("%s, clear says %v", name, clearErr), func(t *testing.T) {
+				ks := &fakeKillSwitch{clearErr: clearErr}
+				svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, ks, testProfile())
+				svc.killSwitch = partialLock{ks}
+				stubSessionRecordStore(t)
+
+				if err := clear(svc); (err != nil) != (clearErr != nil) {
+					t.Errorf("error = %v, want one only if Clear failed", err)
+				}
+				if ks.clearCount != 1 || ks.releaseCount != 0 {
+					t.Errorf("clears=%d releases=%d, want 1 and 0", ks.clearCount, ks.releaseCount)
+				}
+			})
+		}
+	}
+}
+
+// Lockdown over part of a lock has to put in the rest, not record the part as the lock.
+func TestEngageKillSwitch_CompletesPartOfALock(t *testing.T) {
+	ks := &fakeKillSwitch{enableErr: errors.New("block refused")}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, ks)
+	svc.killSwitch = partialLock{ks}
+	stubKillSwitchState(t, platform.KillSwitchState{Active: true, Locked: true})
+
+	if err := svc.EngageKillSwitch(context.Background(), "", false); err == nil {
+		t.Error("EngageKillSwitch() reported success with the lock not whole")
+	}
+	ks.enableErr = nil
+	if err := svc.EngageKillSwitch(context.Background(), "", false); err != nil {
+		t.Errorf("EngageKillSwitch() error = %v", err)
+	}
+	if ks.enableCount != 2 || !ks.enableLocked {
+		t.Errorf("enables=%d locked=%v, want 2 and true", ks.enableCount, ks.enableLocked)
+	}
+}
+
 // A resolver the profile names is routed into the tunnel (Allow LAN re-includes
 // it), so an interface-wide permit only ever lets queries out once the tunnel is down.
 func TestKillSwitchPermits_NeverPermitsAResolverOutsideTheTunnel(t *testing.T) {
@@ -386,5 +436,131 @@ func TestPermitHosts_AcceptsTheStoredHubIPWhileASessionRuns(t *testing.T) {
 	}
 	if !slices.Contains(ks.enableEndpoints, "198.51.100.1") {
 		t.Errorf("Enable() endpoints = %v, want the hub IP permitted", ks.enableEndpoints)
+	}
+}
+
+// Wherever the lock outlives the device, the permit has to be gone before it: the system can give
+// the dead tunnel's name or index to whatever creates an interface next.
+func TestTunnelPermitNeverOutlivesTheDevice(t *testing.T) {
+	ctx := context.Background()
+	for name, scenario := range map[string]func(*testing.T, *Service, *gatedProbe, *fakeInPlaceWGManager){
+		"a first connect that fails": func(t *testing.T, svc *Service, probe *gatedProbe, _ *fakeInPlaceWGManager) {
+			probe.reset(map[string]bool{})
+			if err := svc.Connect(ctx, "p1", ConnectOptions{}); err == nil {
+				t.Fatal("connected with every transport blocked")
+			}
+		},
+		"a rebuild that finds no transport": func(t *testing.T, svc *Service, probe *gatedProbe, wgMgr *fakeInPlaceWGManager) {
+			connectOverReality(t, svc, probe, wgMgr)
+			probe.reset(map[string]bool{})
+			runProbedHealthChecks(svc, dnsProbeFailuresBeforeRebuild)
+		},
+		"a switch that finds no transport": func(t *testing.T, svc *Service, probe *gatedProbe, wgMgr *fakeInPlaceWGManager) {
+			addProfile(t, svc, secondCascadeProfile())
+			connectOverReality(t, svc, probe, wgMgr)
+			probe.reset(map[string]bool{})
+			if err := svc.Switch(ctx, "p2", ConnectOptions{}); err == nil {
+				t.Fatal("switched with every transport blocked")
+			}
+		},
+		"the daemon stopping": func(t *testing.T, svc *Service, probe *gatedProbe, wgMgr *fakeInPlaceWGManager) {
+			connectOverReality(t, svc, probe, wgMgr)
+			if err := svc.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, probe, wgMgr, _ := inPlaceCascadeService(t)
+			ks := svc.killSwitch.(*fakeKillSwitch)
+			var permitted []platform.TunnelRef
+			wgMgr.onStop = func() {
+				ks.mu.Lock()
+				defer ks.mu.Unlock()
+				permitted = append(permitted, ks.updateTunnel)
+			}
+			scenario(t, svc, probe, wgMgr)
+			if _, _, running := deviceCounts(wgMgr); running || len(permitted) == 0 {
+				t.Fatalf("device running %v after %d stops; the test would prove nothing", running, len(permitted))
+			}
+			for _, tunnel := range permitted {
+				if tunnel != (platform.TunnelRef{}) {
+					t.Errorf("the device went with its permit %+v still in the lock", tunnel)
+				}
+			}
+			if ks.updateCount == 0 || !ks.Active() {
+				t.Errorf("tunnel permitted %d times, lock active %v; the test would prove nothing", ks.updateCount, ks.Active())
+			}
+		})
+	}
+}
+
+type tamperedKillSwitch struct {
+	*fakeKillSwitch
+	looks int
+}
+
+func (k *tamperedKillSwitch) Reassert(context.Context) (bool, error) {
+	k.looks++
+	return true, nil
+}
+
+// A rebuild keeps the health loop for as long as it takes, and the network change behind it is also
+// when other programs reload the firewall.
+func TestLockIsLookedAfterWhileTheHealthLoopIsBusy(t *testing.T) {
+	svc, _, _, _ := inPlaceCascadeService(t)
+	ks := &tamperedKillSwitch{fakeKillSwitch: svc.killSwitch.(*fakeKillSwitch)}
+	svc.killSwitch = ks
+
+	svc.lockTick(t.Context())
+	if ks.looks != 0 {
+		t.Fatal("looked while the health loop does so itself")
+	}
+	svc.healthBusy.Store(true)
+	svc.lockTick(t.Context())
+	if ks.looks != 1 {
+		t.Fatalf("looked %d times during a rebuild, want once", ks.looks)
+	}
+}
+
+type closeNotifyingWG struct {
+	*fakeWGManager
+	beforeClose func()
+}
+
+func (f *closeNotifyingWG) SetBeforeClose(fn func()) { f.beforeClose = fn }
+
+// Start replaces an adapter it cannot switch in place. Its permit must go with it there too.
+func TestReplacedAdapterTakesItsPermitAlong(t *testing.T) {
+	wgMgr := &closeNotifyingWG{fakeWGManager: &fakeWGManager{}}
+	ks := &fakeKillSwitch{}
+	NewService(state.NewMachine(), state.NewLogStore(16), nil, nil, nil, nil, nil, nil, nil, nil, wgMgr, ks)
+	if wgMgr.beforeClose == nil {
+		t.Fatal("the service does not ask to be told")
+	}
+	wgMgr.beforeClose()
+	if ks.dropTunnelCount != 1 || ks.clearCount != 0 {
+		t.Fatalf("permit dropped %d times, lock cleared %d times; want 1 and 0", ks.dropTunnelCount, ks.clearCount)
+	}
+}
+
+// After a Lockdown disconnect the server just left loses its permit too: only the hub keeps one.
+func TestDisconnect_LockdownDropsTheServersPermit(t *testing.T) {
+	profile := testProfile()
+	profile.Cloak.RemoteHost = "192.0.2.50"
+	profile.WireGuard.BypassHosts = []string{"203.0.113.7"}
+	ks := &fakeKillSwitch{}
+	svc := newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, ks, profile)
+	if err := svc.Connect(context.Background(), profile.ID, ConnectOptions{Lockdown: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(ks.enableEndpoints, "192.0.2.50") {
+		t.Fatal("the server was never permitted")
+	}
+	if err := svc.Disconnect(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"203.0.113.7"}; !slices.Equal(ks.enableEndpoints, want) {
+		t.Errorf("permitted afterwards: %v, want %v", ks.enableEndpoints, want)
 	}
 }

@@ -668,6 +668,8 @@ func bestWindowsDefaultRoute(family winipcfg.AddressFamily, excludeLUIDs map[uin
 
 	var best windowsDefaultRoute
 	bestFound := false
+	// A Tailscale exit node puts a default on its adapter, with a gateway and the lowest metric.
+	tailscale := winipcfg.LUID(tailscaleAdapter())
 
 	for i := range table {
 		row := table[i]
@@ -676,7 +678,7 @@ func bestWindowsDefaultRoute(family winipcfg.AddressFamily, excludeLUIDs map[uin
 		if !prefix.IsValid() || prefix.Bits() != 0 {
 			continue
 		}
-		if _, excluded := excludeLUIDs[uint64(row.InterfaceLUID)]; excluded || row.Loopback {
+		if _, excluded := excludeLUIDs[uint64(row.InterfaceLUID)]; excluded || row.Loopback || row.InterfaceLUID == tailscale {
 			continue
 		}
 
@@ -695,10 +697,7 @@ func bestWindowsDefaultRoute(family winipcfg.AddressFamily, excludeLUIDs map[uin
 			continue
 		}
 
-		metric := uint64(row.Metric)
-		if ipif, ipifErr := row.InterfaceLUID.IPInterface(family); ipifErr == nil {
-			metric += uint64(ipif.Metric)
-		}
+		metric := windowsRouteMetric(&row)
 
 		// Ties break on the lower LUID, not table order, so repeated elections
 		// agree instead of flapping the bypass on every health check.
@@ -714,6 +713,15 @@ func bestWindowsDefaultRoute(family winipcfg.AddressFamily, excludeLUIDs map[uin
 	}
 
 	return best, bestFound, nil
+}
+
+// windowsRouteMetric is what Windows compares: the route's own metric and its interface's.
+func windowsRouteMetric(row *winipcfg.MibIPforwardRow2) uint64 {
+	metric := uint64(row.Metric)
+	if ipif, err := row.InterfaceLUID.IPInterface(row.DestinationPrefix.RawPrefix.Family); err == nil {
+		metric += uint64(ipif.Metric)
+	}
+	return metric
 }
 
 func parseWindowsPrefixes(values []string) ([]netip.Prefix, []netip.Prefix, error) {

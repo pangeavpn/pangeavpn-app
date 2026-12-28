@@ -71,9 +71,16 @@ var netChanges = newEventCoalescer(netChangeMinGap, func() {
 	dispatchSystemEvent(SystemEventNetworkChanged)
 })
 
+// routesChanged is that news without the delay, for the lock's gate for guests.
+var routesChanged = make(chan struct{}, 1)
+
 // netChangeCallback serves NotifyRouteChange2 and NotifyIpInterfaceChange;
 // both pass (context, row pointer, notification type), all uintptr-sized.
 func netChangeCallback(_, _, _ uintptr) uintptr {
+	select {
+	case routesChanged <- struct{}{}:
+	default:
+	}
 	netChanges.trigger()
 	return 0
 }

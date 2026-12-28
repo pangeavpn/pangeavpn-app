@@ -426,21 +426,26 @@ func (c *Client) tryNormalPath() (bool, error) {
 // 12s and timed out the user's connect.
 func (c *Client) resolveViaDoH(hostname string) string {
 	c.logf("[DoH] Resolving %s via %d providers...", hostname, len(dohProviders))
-	var won hub.Win[string]
-	var ok bool
-	c.await(func() {
-		raceDone, abort := context.WithCancel(context.Background())
-		won, ok = hub.FastestWorking(raceDone, dohProviders, func(ctx context.Context, provider struct{ url, accept string }, _ int) (string, bool, error) {
-			ip := c.tryDoHProvider(provider.url, provider.accept, hostname, ctx)
-			return ip, ip != "", nil
-		}, dohStagger)
-		abort()
-	})
-	if ok {
-		return won.Value
+	var ip string
+	c.await(func() { ip = c.raceDoH(context.Background(), hostname) })
+	if ip == "" {
+		c.logf("[DoH] All providers failed for %s", hostname)
 	}
-	c.logf("[DoH] All providers failed for %s", hostname)
-	return ""
+	return ip
+}
+
+// raceDoH is the race itself, called with the lock released; ctx ends it early.
+func (c *Client) raceDoH(ctx context.Context, hostname string) string {
+	raceDone, abort := context.WithCancel(ctx)
+	defer abort()
+	won, _ := hub.FastestWorking(raceDone, dohProviders, func(ctx context.Context, provider struct{ url, accept string }, _ int) (string, bool, error) {
+		if ctx.Err() != nil {
+			return "", false, nil
+		}
+		ip := c.tryDoHProvider(provider.url, provider.accept, hostname, ctx)
+		return ip, ip != "", nil
+	}, dohStagger)
+	return won.Value
 }
 
 // reseedFromDeadDrop pulls the signed public bootstrap file and folds it

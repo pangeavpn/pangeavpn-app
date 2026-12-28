@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -38,11 +39,9 @@ func sendUDP(t *testing.T, dst string, mark int) error {
 	return err
 }
 
-// The lock must let the daemon's marked sockets reach a shared edge and nothing else:
-// an unmarked app socket to the same address, any other address, and port 53 all drop.
-func TestLiveDaemonEgressPassesOnlyMarkedSocketsToTheEdge(t *testing.T) {
-	requireScratchNetns(t)
-	// A dummy link carrying the default route, so every send reaches the output hook.
+// liveDefaultRoute adds a dummy link carrying the default route, so every send reaches the output hook.
+func liveDefaultRoute(t *testing.T) {
+	t.Helper()
 	for _, args := range [][]string{
 		{"link", "add", "pgdummy0", "type", "dummy"},
 		{"addr", "add", "10.99.0.1/24", "dev", "pgdummy0"},
@@ -54,6 +53,13 @@ func TestLiveDaemonEgressPassesOnlyMarkedSocketsToTheEdge(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "pgdummy0").Run() })
+}
+
+// The lock must let the daemon's marked sockets reach a shared edge and nothing else:
+// an unmarked app socket to the same address, any other address, and port 53 all drop.
+func TestLiveDaemonEgressPassesOnlyMarkedSocketsToTheEdge(t *testing.T) {
+	requireScratchNetns(t)
+	liveDefaultRoute(t)
 
 	r := ksRules{EndpointIPs: []string{"203.0.113.5"}, Split: splitPermits{DaemonIPs: []string{liveEdge}}}
 	backends := map[string]struct {
@@ -84,7 +90,7 @@ func TestLiveDaemonEgressPassesOnlyMarkedSocketsToTheEdge(t *testing.T) {
 		if err := b.apply(ctx); err != nil {
 			t.Fatalf("%s: lock rejected: %v", name, err)
 		}
-		mark := 0x1ca6c
+		mark := 0x100ca6c
 		if err := sendUDP(t, liveEdge+":443", mark); err != nil {
 			t.Errorf("%s: the daemon's marked socket could not reach the edge: %v", name, err)
 		}
@@ -106,5 +112,74 @@ func TestLiveDaemonEgressPassesOnlyMarkedSocketsToTheEdge(t *testing.T) {
 	}
 	if ran == 0 {
 		t.Skip("neither nft nor iptables is installed")
+	}
+}
+
+// An update restarts the daemon over the lock its older version left, whose rules know only the
+// mark that one used. Taking that lock over must let the new daemon's sockets out, and only those.
+func TestLiveRestartOverAnOlderVersionsLockMovesToTheNewMark(t *testing.T) {
+	requireScratchNetns(t)
+	liveDefaultRoute(t)
+	const mark, oldMark, oldText = 0x100ca6c, 0x1ca6c, "0x1ca6c"
+	ctx := context.Background()
+	old := ksRules{EndpointIPs: []string{"203.0.113.5"}, Split: splitPermits{DaemonIPs: []string{liveEdge}}}
+	for name, installOld := range map[string]func() error{
+		killSwitchBackendNFT: func() error {
+			cmd := exec.Command("nft", "-f", "-")
+			cmd.Stdin = strings.NewReader(strings.ReplaceAll(nftScript(old), splitEgressMark, oldText))
+			return cmd.Run()
+		},
+		killSwitchBackendIPTables: func() error {
+			run := runIPTablesCommand
+			defer func() { runIPTablesCommand = run }()
+			runIPTablesCommand = func(ctx context.Context, binary string, args ...string) error {
+				args = append([]string{}, args...)
+				for i := range args {
+					args[i] = strings.ReplaceAll(args[i], splitEgressMark, oldText)
+				}
+				return run(ctx, binary, args...)
+			}
+			return applyIPTablesRulesSingly(ctx, old)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, tool := range []string{"nft", "iptables"} {
+				if _, err := exec.LookPath(tool); err != nil {
+					t.Skip("no " + tool)
+				}
+			}
+			t.Setenv("PANGEA_APP_SUPPORT_DIR", t.TempDir())
+			probe := nftAvailable
+			t.Cleanup(func() { nftAvailable = probe })
+			nftAvailable = func(context.Context) bool { return name == killSwitchBackendNFT }
+
+			if err := installOld(); err != nil {
+				t.Fatal(err)
+			}
+			ks := &linuxKillSwitch{}
+			t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+			if err := saveKillSwitchState(KillSwitchState{Active: true, EndpointIPs: old.EndpointIPs, Version: KillSwitchStateVersion, Backend: name}); err != nil {
+				t.Fatal(err)
+			}
+			if sendUDP(t, liveEdge+":443", oldMark) != nil || sendUDP(t, liveEdge+":443", mark) == nil {
+				t.Fatal("this is not the older version's lock; the test would prove nothing")
+			}
+
+			if err := ks.SetDaemonEgress(ctx, []string{liveEdge}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if restored, err := ks.Reassert(ctx); err != nil || !restored {
+				t.Fatalf("takeover: %t, %v", restored, err)
+			}
+			if err := sendUDP(t, liveEdge+":443", mark); err != nil {
+				t.Errorf("the new daemon's marked socket is still locked in: %v", err)
+			}
+			if sendUDP(t, liveEdge+":443", oldMark) == nil || sendUDP(t, liveEdge+":443", 0) == nil {
+				t.Error("the old mark, or none at all, still gets out")
+			}
+			if err := sendUDP(t, "203.0.113.5:443", 0); err != nil {
+				t.Errorf("the VPN server's own permit is gone: %v", err)
+			}
+		})
 	}
 }

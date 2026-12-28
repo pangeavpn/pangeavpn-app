@@ -47,6 +47,9 @@ type mainView struct {
 	inspect   *gtk.Box
 	inspIcon  *icon
 	inspLabel *gtk.Label
+	tsDNS     *gtk.Box
+	tsDNSIcon *icon
+	tsDNSLbl  *gtk.Label
 	headline  *gtk.Label
 	detail    *gtk.Label
 	facts     *gtk.Box
@@ -182,6 +185,12 @@ func newMainView(s *Shell) *mainView {
 	named(v.inspect, "HeroInspect")
 	named(v.inspLabel, "HeroInspectLabel")
 	kicker.Append(v.inspect)
+	// #heroTailscaleDns: .hero-split.hero-dns, the split chip in grey.
+	v.tsDNS, v.tsDNSIcon, v.tsDNSLbl = chip("hero-split", "hero-split-label", 12)
+	v.tsDNS.AddCSSClass("hero-dns")
+	named(v.tsDNS, "HeroTailscaleDns")
+	named(v.tsDNSLbl, "HeroTailscaleDnsLabel")
+	kicker.Append(v.tsDNS)
 	top.Append(kicker)
 	v.headline = named(label("", "hero-headline"), "HeroHeadline")
 	v.headline.SetWrap(true)
@@ -318,6 +327,12 @@ func (v *mainView) update(d *uitree.Document) {
 	// Its title, which syncInspectedNotice writes with the issuer's name.
 	if v.inspect.TooltipText() != m.InspectTitle {
 		v.inspect.SetTooltipText(m.InspectTitle)
+	}
+	v.tsDNS.SetVisible(m.TailscaleDNS)
+	v.tsDNSIcon.set(iconOf(d.Get("heroTailscaleDns")))
+	setText(v.tsDNSLbl, m.TailscaleDNSLabel)
+	if v.tsDNS.TooltipText() != m.TailscaleDNSTitle {
+		v.tsDNS.SetTooltipText(m.TailscaleDNSTitle)
 	}
 	setMarkup(v.headline, runsMarkup(m.Headline, "700"))
 	setText(v.detail, m.Detail)

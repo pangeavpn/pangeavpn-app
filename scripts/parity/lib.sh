@@ -23,6 +23,7 @@ map_for() {
     browser-signin*|signin-browser*) echo browser-signin ;;
     toast*) echo toast ;;
     inspect*) echo inspect ;;
+    tailscale-dns*) echo tailscale-dns ;;
     loading*) echo loading ;;
     signin*|login*) echo login ;;
     *) echo main ;;

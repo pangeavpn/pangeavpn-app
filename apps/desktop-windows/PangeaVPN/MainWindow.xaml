@@ -76,6 +76,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Ellipse x:Name="HeroDotGlow" Width="14" Height="14" Margin="0,0,0,0" Fill="Transparent" />
                             <Ellipse x:Name="HeroDot" Width="6" Height="6" Margin="4,0,4,0" Fill="{ThemeResource PillDotOff}" />
@@ -106,6 +107,15 @@
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <c:VectorIcon x:Name="HeroInspectIcon" Icon="inspect" Width="12" Height="12" VerticalAlignment="Center" />
                                     <TextBlock x:Name="HeroInspectLabel" AutomationProperties.AccessibilityView="Raw" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
+                                               CharacterSpacing="60" Margin="0,0,0.6,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <!-- .hero-split.hero-dns: that pill in grey. -->
+                            <Border x:Name="HeroTailscaleDns" Grid.Column="5" Margin="7,0,0,0" Visibility="Collapsed" Height="18" Padding="5,0,7,0" CornerRadius="9"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <c:VectorIcon x:Name="HeroTailscaleDnsIcon" Icon="tailscaleDns" Width="12" Height="12" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="HeroTailscaleDnsLabel" AutomationProperties.AccessibilityView="Raw" FontFamily="{StaticResource BodyFont}" FontSize="9.92" FontWeight="Bold"
                                                CharacterSpacing="60" Margin="0,0,0.6,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>

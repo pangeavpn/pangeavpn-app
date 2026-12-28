@@ -78,6 +78,7 @@ jobs:
         theme=light
         state=CONNECTED&theme=light
         state=CONNECTED&inspect=1
+        state=CONNECTED&tsdns=1
         state=CONNECTED&click=menuBtn
         state=CONNECTED&click=menuBtn,menuSettingsBtn
         state=CONNECTED&click=serverPickerBtn

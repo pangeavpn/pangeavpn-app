@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -22,9 +23,13 @@ var (
 	syncWindowsAllowedIPRoutesFn = syncWindowsAllowedIPRoutes
 )
 
-// RestoreOrphanedState is a no-op on Windows: WFP filters and routes don't
-// survive process exit the way darwin/linux network config files do.
-func RestoreOrphanedState() {}
+// RestoreOrphanedState undoes network state left by a crashed prior daemon. The tunnel's own routes
+// went with its adapter, but side routes sit on the network card.
+func RestoreOrphanedState() {
+	if err := retireSideRoutes(nil); err != nil {
+		log.Printf("could not remove the routes a crashed session left: %v", err)
+	}
+}
 
 func (m *wireGuardGoManager) Start(ctx context.Context, profile state.WireGuardProfile) error {
 	return m.startWindows(ctx, profile)
@@ -148,14 +153,20 @@ func (m *wireGuardGoManager) startWindows(ctx context.Context, profile state.Wir
 	m.logs.Add(state.LogDebug, state.SourceWireGuard, fmt.Sprintf("windows interface set up: endpoint routes %dms, addresses/routes/DNS %dms",
 		configureStart.Sub(routesStart).Milliseconds(), time.Since(configureStart).Milliseconds()))
 
-	m.storeSession(tunnelKey, &tunnelSession{
-		interfaceName: interfaceName,
-		device:        dev,
-		tunDevice:     tunDev,
-		deviceMTU:     clampWireGuardDeviceMTU(parsed.mtu),
-		windowsLUID:   tunnelLUID,
-		windowsRoutes: endpointRoutes,
-	})
+	session := &tunnelSession{
+		interfaceName:     interfaceName,
+		device:            dev,
+		tunDevice:         tunDev,
+		deviceMTU:         clampWireGuardDeviceMTU(parsed.mtu),
+		windowsLUID:       tunnelLUID,
+		windowsRoutes:     endpointRoutes,
+		windowsAllowedIPs: allowedIPs,
+		besideTailscale:   true, // A crashed daemon may have left side routes.
+	}
+	m.guardMu.Lock()
+	m.followTailscale(session, excludeLUIDs)
+	m.guardMu.Unlock()
+	m.storeSession(tunnelKey, session)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard started for %s on %s (in-process)", profile.TunnelName, interfaceName))
 	return nil
@@ -236,10 +247,13 @@ func (m *wireGuardGoManager) trySwitchInPlace(ctx context.Context, tunnelKey str
 		session.windowsRoutes = newRoutes
 	}
 
-	if err := configureWindowsInterfaceFn(session.windowsLUID, parsed.addresses, allowedIPs, parsed.dnsServers, mtu); err != nil {
+	tunnelRoutes, settleTailscale := m.layTailscaleRoutes(session, allowedIPs, m.ActiveLUIDs())
+	if err := configureWindowsInterfaceFn(session.windowsLUID, parsed.addresses, tunnelRoutes, parsed.dnsServers, mtu); err != nil {
 		m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("in-place reconfigure: interface config failed: %v", err))
 		return false
 	}
+	session.windowsAllowedIPs = allowedIPs
+	settleTailscale(nil)
 	updateWrappedTunnelInfo(session, parsed)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard re-pointed in place on %s (%dms: endpoint routes %dms)",
@@ -252,7 +266,13 @@ func (m *wireGuardGoManager) syncAllowedIPRoutes(_ context.Context, _ string, se
 	if session.windowsLUID == 0 {
 		return errors.New("tunnel has no interface LUID")
 	}
-	return syncWindowsAllowedIPRoutesFn(session.windowsLUID, parsed.addresses, allowedIPs)
+	tunnelRoutes, settleTailscale := m.layTailscaleRoutes(session, allowedIPs, m.ActiveLUIDs())
+	if err := syncWindowsAllowedIPRoutesFn(session.windowsLUID, parsed.addresses, tunnelRoutes); err != nil {
+		return err // The old side routes stay, for whatever tunnel routes did.
+	}
+	session.windowsAllowedIPs = allowedIPs
+	settleTailscale(nil)
+	return nil
 }
 
 type mtuForcer interface {
@@ -332,8 +352,13 @@ func (m *wireGuardGoManager) stopWindows(_ context.Context, profile state.WireGu
 			m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("windows interface cleanup warning: %v", err))
 		}
 	}
+	if session.besideTailscale {
+		if err := retireSideRoutes(nil); err != nil {
+			m.logs.Add(state.LogWarn, state.SourceWireGuard, fmt.Sprintf("route cleanup warning: %v", err))
+		}
+	}
 
-	closeDevice(session.device)
+	m.closeSession(session)
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard stopped for %s (%s)", profile.TunnelName, session.interfaceName))
 	return nil
 }

@@ -1,6 +1,7 @@
 package splittunnel
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/netip"
@@ -92,10 +93,10 @@ var defaultLimits = limits{
 	udpCreating:      64,
 	udpPeers:         4096,
 	udpSendQ:         64,
-	udpFresh:         time.Second,
+	udpFresh:         250 * time.Millisecond,
 	udpRevalidate:    30 * time.Second,
 	udpIdle:          2 * time.Minute,
-	validateEvery:    time.Second,
+	validateEvery:    250 * time.Millisecond, // how long a port's next program can pass for the app, off Linux
 	validateStale:    5 * time.Second,
 	failSafeBase:     5 * time.Second,
 	failSafeMax:      60 * time.Second,
@@ -146,6 +147,7 @@ type flow struct {
 	prev      []abortTarget
 
 	awaitingDial bool
+	cancelDial   context.CancelFunc
 	live         bool
 	aborted      bool
 	endedAt      time.Time
@@ -158,15 +160,25 @@ type flow struct {
 	phys      net.Conn
 
 	sess         *udpSession
+	heldAt       time.Time // the read batch for which the port's socket was last confirmed
 	validatedAt  time.Time
 	lastSeen     time.Time
 	expiresAt    time.Time
+	heldAfter    uint64 // owner checks begun before the first packet was held
 	holdDeadline time.Time
 	failStreak   uint8
 	failSafe     bool
 	egressDown   bool
 	revalidating bool
 	holding      bool
+}
+
+// markAborted keeps the flow from splicing; a connect still under way ends, so its SYNs stop too.
+func (f *flow) markAborted() {
+	f.aborted = true
+	if f.cancelDial != nil {
+		f.cancelDial()
+	}
 }
 
 // abortTarget is a splice to reset outside the flow mutex.
@@ -202,6 +214,10 @@ type engine struct {
 	stack  *stack.Stack
 	kick   chan struct{}
 	ipID   atomic.Uint32
+	// ownTTL is what the host's own packets carry, 0 where a guest's can't be told by theirs.
+	ownTTL atomic.Uint32
+	// ifIndex is the tunnel's interface, 0 if unknown.
+	ifIndex int
 
 	mu          sync.Mutex
 	closed      bool
@@ -229,6 +245,7 @@ type engine struct {
 	udpCreating  int
 	egressDownTo time.Time
 	valDue       bool
+	valBegun     uint64 // owner checks begun so far
 	lastValidate time.Time
 	endedUDP     fifoCache
 	frags        fragTracker
@@ -256,6 +273,8 @@ func newEngine(d *Device, bufLen, offset int) (*engine, error) {
 	for i := range e.batch {
 		e.batch[i] = make([]byte, bufLen)
 	}
+	e.readOwnTTL()
+	e.ifIndex = tunIndex(d.inner)
 	e.tunnelTCP.init(lim.cacheEntries)
 	e.endedTCP.init(lim.cacheEntries)
 	e.rechecked.init(lim.cacheEntries)
@@ -273,6 +292,10 @@ func newEngine(d *Device, bufLen, offset int) (*engine, error) {
 	e.stack = s
 	return e, nil
 }
+
+// readOwnTTL follows the system's setting, which may have changed: with a stale one every excluded
+// app's UDP would look forwarded.
+func (e *engine) readOwnTTL() { e.ownTTL.Store(uint32(e.c.hostTTL())) }
 
 func (e *engine) start() {
 	go e.pump()
@@ -337,6 +360,11 @@ func (e *engine) decide(pkt []byte, now time.Time, sp *spill) action {
 	}
 	info, ok := parseIPv4(pkt)
 	if !ok {
+		return actTunnel
+	}
+	// UDP is decided by its source port alone, and that says nothing about a packet the host forwards
+	// for a guest behind its NAT. TCP is looked up by both ends, which a guest's flow can't share.
+	if own := e.ownTTL.Load(); info.proto == protoUDP && own != 0 && uint32(info.ttl) != own {
 		return actTunnel
 	}
 	if info.frag {
@@ -581,7 +609,7 @@ func (e *engine) dropFlowLocked(f *flow) []abortTarget {
 		f.awaitingDial = false
 		e.releaseLiveLocked(f)
 	}
-	f.aborted = true
+	f.markAborted()
 	ts := f.prev
 	f.prev = nil
 	if f.ep != nil || f.phys != nil {
@@ -593,7 +621,7 @@ func (e *engine) dropFlowLocked(f *flow) []abortTarget {
 // abortLocked resets a live bypass flow and keeps its key lingering: non-SYN segments
 // still reach gVisor (which answers RST) and any SYN reclassifies.
 func (e *engine) abortLocked(f *flow, now time.Time) abortTarget {
-	f.aborted = true
+	f.markAborted()
 	f.state = stateLinger
 	f.endedAt = now
 	f.deadline = now.Add(e.lim.linger)
@@ -608,6 +636,7 @@ func (e *engine) abortLocked(f *flow, now time.Time) abortTarget {
 // rulesChanged resets bypassed connections and closes UDP sessions whose owner no longer
 // matches; flows still pending pick up the new rules when they resolve.
 func (e *engine) rulesChanged(rs *ruleSet) {
+	e.readOwnTTL()
 	now := time.Now()
 	var targets []abortTarget
 	var closing []*udpSession

@@ -82,7 +82,7 @@ func TestPruneSharedFromState_KeepsSharedEdgesOffDisk(t *testing.T) {
 
 func TestNFTDaemonEgress_AcceptsMarkedSocketsOnly(t *testing.T) {
 	ruleset := buildNFTRuleset(ksRules{EndpointIPs: []string{"203.0.113.5"}, Tunnel: "wg0", Split: splitPermits{DaemonIPs: []string{"104.21.24.200", "2606:4700::1"}}})
-	if !strings.Contains(ruleset, "ip daddr 104.21.24.200 meta mark 0x1ca6c accept") {
+	if !strings.Contains(ruleset, "ip daddr 104.21.24.200 meta mark 0x100ca6c accept") {
 		t.Fatalf("no marked-socket accept for the edge:\n%s", ruleset)
 	}
 	if strings.Contains(ruleset, "ip daddr 104.21.24.200 accept") || strings.Contains(ruleset, "2606:4700::1") {

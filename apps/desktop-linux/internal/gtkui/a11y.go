@@ -365,6 +365,9 @@ func (b *accBinder) bindMain(v *mainView, header, tools gtk.Widgetter) {
 	b.bind(v.inspect, "heroInspect")
 	b.bind(v.inspIcon, "heroInspect svg")
 	b.bind(v.inspLabel, "heroInspect .hero-split-label")
+	b.bind(v.tsDNS, "heroTailscaleDns")
+	b.bind(v.tsDNSIcon, "heroTailscaleDns svg")
+	b.bind(v.tsDNSLbl, "heroTailscaleDns .hero-split-label")
 	b.bind(v.headline, "heroHeadline")
 
 	b.bind(v.picker, "serverPickerBtn")

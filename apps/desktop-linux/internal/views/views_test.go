@@ -53,6 +53,16 @@ func settledMain(state string) func(*uitree.Document) bool {
 	}
 }
 
+func TestMainShowsWhenTailscaleAnswersDNS(t *testing.T) {
+	m := MainOf(preview(t, "state=CONNECTED&tsdns=1", settledMain("CONNECTED")))
+	if !m.TailscaleDNS || m.TailscaleDNSLabel != "DNS" || !strings.HasPrefix(m.TailscaleDNSTitle, "Tailscale is handling your DNS.") {
+		t.Errorf("chip %t %q %q", m.TailscaleDNS, m.TailscaleDNSLabel, m.TailscaleDNSTitle)
+	}
+	if m := MainOf(preview(t, "state=CONNECTED", settledMain("CONNECTED"))); m.TailscaleDNS {
+		t.Error("chip without the override")
+	}
+}
+
 func TestMainConnected(t *testing.T) {
 	m := MainOf(preview(t, "state=CONNECTED", settledMain("CONNECTED")))
 	if m.Kicker != "CONNECTED" || !m.PQ || m.PQLabel == "" || m.Split {

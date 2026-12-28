@@ -18,20 +18,28 @@ import (
 
 func init() {
 	newPlatformKillSwitch = func() KillSwitch {
-		return &windowsKillSwitch{}
+		ks := &windowsKillSwitch{}
+		go ks.watchGuests(routesChanged)
+		return ks
 	}
 }
 
 var (
 	_ SplitTunnelPermitter  = (*windowsKillSwitch)(nil)
 	_ DaemonEgressPermitter = (*windowsKillSwitch)(nil)
+	_ TailscaleFollower     = (*windowsKillSwitch)(nil)
+	_ Reasserter            = (*windowsKillSwitch)(nil)
+	_ RemnantFinder         = (*windowsKillSwitch)(nil)
 )
 
 type windowsKillSwitch struct {
-	mu              sync.Mutex
-	active          bool
+	mu     sync.Mutex
+	active bool
+	// clearing: a Clear was asked for since the last Enable, so a failed one
+	// must not have Reassert put the lock back.
+	clearing        bool
 	engine          *wfpEngine // static session — block filters are persistent and outlive this handle
-	probe           *wfpEngine // read-only handle Active() asks about the persistent block
+	probe           *wfpEngine // read-only handle hasFilter asks about the persistent filters
 	tunnelFilterIds []uint64   // WFP filter IDs for the tunnel interface permits, both ALE layers
 
 	// Per-arm permit filter IDs so a re-arm can retire the previous set instead
@@ -44,19 +52,23 @@ type windowsKillSwitch struct {
 	lastEndpointIPs []string
 	lastAllowLAN    bool
 
-	// Tunnel permit IDs a previous Update failed to delete; Clear retries them
-	// so a reassigned LUID can't inherit a stale permit.
-	staleTunnelFilterIds []uint64
-	// tunnelLUID is the device Update last permitted; the egress permit excludes it.
+	// Permits that a change could not delete. They still let traffic out and nothing else knows
+	// them, so every later change and Reassert's ticks try again.
+	staleFilterIds []uint64
+	// tunnelLUID is the device of the last Update; the egress permit excludes it.
 	tunnelLUID uint64
 
 	// Forward-layer permits mirroring the ALE ones: the tunnel by interface
 	// index, the LAN ranges under Allow LAN.
 	forwardTunnelFilterId uint64
 	forwardLANFilterIds   []uint64
-	// forwardLock is cleared when a forward permit fails and the forward blocks
-	// are dropped again, so guests are never worse off than with no forward filtering.
-	forwardLock bool
+	// forwardLAN is what the forward LAN IDs permit; it trails lastAllowLAN after a
+	// failed swap until reconcileForward retries it.
+	forwardLAN bool
+	// forwardWarned is the last forward failure told, so a retry doesn't repeat it.
+	forwardWarned string
+	// permitRetry spaces out Reassert's tries at permits that could not be added or deleted.
+	permitRetry tickBackoff
 	// bootTimeFailed stops retrying the best-effort boot-time twins every arm.
 	bootTimeFailed bool
 
@@ -74,13 +86,32 @@ type windowsKillSwitch struct {
 	// forwardSplitCIDRs is what the forward split IDs permit; it trails appliedSplit
 	// after a failed forward swap until applySplit retries it.
 	forwardSplitCIDRs []string
+
+	// tailscaleFilterIds permit the user's Tailscale adapter, tailscaleLUID; both zero without
+	// one or without a tunnel. tailscaleWarned is the last failure told, so the health loop doesn't repeat it.
+	tailscaleFilterIds []uint64
+	tailscaleLUID      uint64
+	tailscaleWarned    string
+	tailscaleRetry     tickBackoff
+
+	// gate lets guests out while there is a tunnel. guestsBlocked: the filter that holds them back
+	// otherwise is in. guestCards is what guestCardFilterIds enforce.
+	gate               guestGate
+	guestsBlocked      bool
+	guestsRetry        tickBackoff
+	guestsWarned       string
+	guestCards         guestCards
+	guestCardFilterIds []uint64
+	guestCardsKnown    bool // false after a failure, when other filters may be in
+	guestCardsWarned   string
 }
 
 // openWFPEngine is replaced by tests so they can never reach the real BFE.
 var openWFPEngine = wfpOpen
 
-// Seams for tests: the image the egress permit names, and the LUID to index lookup.
+// Seams for tests: the image the egress permit names, the LUID to index lookup and Tailscale's adapter.
 var (
+	tailscaleAdapter      = TailscaleLUID
 	splitEgressImage      = os.Executable
 	interfaceIndexForLUID = func(luid uint64) (uint32, error) {
 		row, err := winipcfg.LUID(luid).Interface()
@@ -94,7 +125,101 @@ var (
 func (ks *windowsKillSwitch) Enable(ctx context.Context, endpointHosts []string, allowLAN bool, locked bool) error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
+	// Before the arm: one that gets only part of the lock in leaves the rest to Reassert.
+	ks.clearing = false
 	return afterLockArmed(ks.arm(ctx, endpointHosts, allowLAN, locked))
+}
+
+// Reassert rebuilds the lock when one of its filters is gone, as after another program's reset, or
+// when this process has not managed to take over a lock saved as on. Held under ks.mu, so it
+// cannot re-arm after a Clear.
+func (ks *windowsKillSwitch) Reassert(ctx context.Context) (bool, error) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+
+	if ks.clearing {
+		return false, nil
+	}
+	if !ks.active {
+		st, err := loadKillSwitchState()
+		if err != nil || !st.Active {
+			return false, nil
+		}
+		if st.Version < KillSwitchStateVersion {
+			st.EndpointIPs = nil
+		}
+		if err := afterLockArmed(ks.arm(ctx, st.EndpointIPs, st.AllowLAN, st.Locked)); err != nil {
+			return false, fmt.Errorf("kill switch reassert: %w", err)
+		}
+		return true, nil
+	}
+	if ks.engine != nil {
+		err := ks.checkPersistentFilters()
+		if err == nil {
+			if ks.permitRetry.due() {
+				stale, tunnel, forward := ks.retireStale(), ks.restoreTunnelPermit(), ks.reconcileForward()
+				ks.permitRetry.done(stale == nil && tunnel && forward)
+			}
+			if ks.guestsRetry.sitOut > 0 && ks.guestsRetry.due() {
+				ks.blockGuests()
+			}
+			ks.followGuests()
+			ks.gate.tell()
+			return false, nil
+		}
+		KillSwitchWarn("kill switch: the lock is not whole (%v); rebuilding it", err)
+	}
+	if err := afterLockArmed(ks.rebuild(ks.lastEndpointIPs, ks.lastAllowLAN, false)); err != nil {
+		return false, fmt.Errorf("kill switch reassert: %w", err)
+	}
+	return true, nil
+}
+
+// tickBackoff spaces out the tries at something the health loop asks for on every tick: with each
+// failure in a row it sits out twice as many ticks.
+type tickBackoff struct{ sitOut, left int }
+
+const maxTicksOut = 64 // some three minutes
+
+func (b *tickBackoff) due() bool {
+	if b.left > 0 {
+		b.left--
+		return false
+	}
+	return true
+}
+
+func (b *tickBackoff) done(ok bool) {
+	if ok {
+		*b = tickBackoff{}
+		return
+	}
+	b.sitOut = min(max(1, 2*b.sitOut), maxTicksOut)
+	b.left = b.sitOut
+}
+
+// checkPersistentFilters returns an error unless the engine has every filter of the lock itself.
+// Each counts: with only the IPv6 block gone, all IPv6 is open. ks.mu held.
+func (ks *windowsKillSwitch) checkPersistentFilters() error {
+	for _, step := range persistentLockFilters {
+		live, err := ks.engine.filterExistsByKey(step.key)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return fmt.Errorf("%q is missing", step.name)
+		}
+	}
+	if ks.guestsBlocked {
+		live, err := ks.engine.filterExistsByKey(pangeaBlockGuestsFilterKey)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return errors.New(`"block guests" is missing`)
+		}
+	}
+	return nil
 }
 
 // arm is Enable's body, run with ks.mu held.
@@ -105,14 +230,12 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	}
 	ips = withoutDaemonIPs(v4Permits(ips), ks.shared)
 
-	// A re-arm trusts its handle only while the persistent block is still
-	// installed; otherwise the lock is rebuilt from scratch below.
+	// A re-arm trusts its handle only while the persistent filters are still
+	// installed; otherwise the lock is rebuilt from scratch.
 	if ks.active && ks.engine != nil {
-		if live, err := ks.engine.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey); err != nil || !live {
-			KillSwitchWarn("kill switch re-arm: persistent block missing (live=%v, err=%v); rebuilding the lock", live, err)
-			_ = ks.engine.close()
-			ks.engine = nil
-			ks.active = false
+		if err := ks.checkPersistentFilters(); err != nil {
+			KillSwitchWarn("kill switch re-arm: the lock is not whole (%v); rebuilding it", err)
+			return ks.rebuild(ips, allowLAN, locked)
 		}
 	}
 
@@ -127,6 +250,7 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		// Against live engine state, not disk: a corrupt/missing state file
 		// must never read as "filters already match" unverified.
 		if stringSlicesEqual(ks.lastEndpointIPs, ips) && ks.lastAllowLAN == allowLAN {
+			_ = ks.retireStale() // tried again on the next tick
 			ks.reconcileSplit()
 			// Filters already match, but a caller re-arming an existing lock as a
 			// Lockdown lock still has to be recorded — see persistLockedUpgrade.
@@ -138,9 +262,15 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		}
 
 		var endpointIds, lanIds []uint64
-		var staleDeletes []string
-		err = ks.engine.transact(func(func(func() error) error) error {
-			endpointIds = make([]uint64, 0, 2*len(ips))
+		stale := slices.Clone(ks.staleFilterIds)
+		err = ks.engine.transact(func(func(func() error) error) (err error) {
+			ks.staleFilterIds = slices.Clone(stale) // this runs again if BFE refuses the change as a whole
+			endpointIds, lanIds = make([]uint64, 0, 2*len(ips)), make([]uint64, 0, len(LANAllowPrefixes))
+			defer func() {
+				if err != nil {
+					ks.retire(slices.Concat(endpointIds, lanIds))
+				}
+			}()
 			for _, ip := range ips {
 				ids, err := ks.engine.addPermitEndpointIP(ip)
 				endpointIds = append(endpointIds, ids...)
@@ -148,7 +278,6 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 					return fmt.Errorf("permit %s: %w", ip, err)
 				}
 			}
-			lanIds = make([]uint64, 0, len(LANAllowPrefixes))
 			if allowLAN {
 				for _, cidr := range LANAllowPrefixes {
 					id, err := ks.engine.addPermitIPv4Subnet(cidr)
@@ -159,12 +288,7 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 				}
 			}
 			// Old permits out last.
-			staleDeletes = nil
-			for _, id := range slices.Concat(ks.endpointFilterIds, ks.lanFilterIds) {
-				if err := ks.engine.deleteFilter(id); err != nil {
-					staleDeletes = append(staleDeletes, fmt.Sprintf("%d: %v", id, err))
-				}
-			}
+			ks.retire(slices.Concat(ks.endpointFilterIds, ks.lanFilterIds))
 			return nil
 		})
 		if err != nil {
@@ -174,11 +298,11 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		ks.lanFilterIds = lanIds
 		ks.lastEndpointIPs = ips
 		ks.lastAllowLAN = allowLAN
-		if len(staleDeletes) > 0 {
-			// Lock is intact, but a departing server's permit survives until Clear.
-			KillSwitchWarn("kill switch re-arm could not retire stale permits (%s)", strings.Join(staleDeletes, "; "))
+		if err := ks.retireStale(); err != nil {
+			// Until they go, every app can still reach the departed server, or the LAN.
+			KillSwitchWarn("kill switch re-arm could not retire the old permits yet: %v", err)
+			ks.permitRetry = tickBackoff{}
 		}
-		ks.swapForwardLANPermits(allowLAN)
 		ks.reconcileSplit()
 
 		prev.Active = true // the load above may have failed; rules are live
@@ -194,9 +318,31 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 		return nil
 	}
 
+	prev, _ := loadKillSwitchState()
+	return ks.build(prev, ips, allowLAN, locked)
+}
+
+// rebuild gives up the handle and builds the lock from scratch. ks.mu held.
+func (ks *windowsKillSwitch) rebuild(ips []string, allowLAN, locked bool) error {
+	prev, _ := loadKillSwitchState()
+	if !prev.Active {
+		// The file is gone or unreadable, but the lock was on.
+		prev = KillSwitchState{Active: true, AllowLAN: ks.lastAllowLAN, EndpointIPs: ks.lastEndpointIPs, Version: KillSwitchStateVersion}
+	}
+	if ks.engine != nil {
+		_ = ks.engine.close()
+	}
+	ks.engine, ks.active = nil, false
+	// Raise-only, as in the other re-arms.
+	return ks.build(prev, ips, allowLAN, locked || prev.Locked)
+}
+
+// build installs the whole lock. prev is the saved state from before: a lock that was on stays
+// recorded as on if this fails, or nothing would try to put it back. ks.mu held.
+func (ks *windowsKillSwitch) build(prev KillSwitchState, ips []string, allowLAN, locked bool) (err error) {
 	// Persist state for crash recovery. No PreviousPolicy — WFP doesn't
 	// modify the Windows Firewall outbound policy.
-	st, _ := loadKillSwitchState()
+	st := prev
 	st.Active = true
 	st.AllowLAN = allowLAN
 	st.EndpointIPs = ips
@@ -204,27 +350,40 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	st.TunnelInterface = ""
 	st.Locked = locked
 	if err := saveKillSwitchState(st); err != nil {
-		return fmt.Errorf("kill switch enable: save state: %w", err)
+		if !prev.Active {
+			return fmt.Errorf("kill switch enable: save state: %w", err)
+		}
+		// The file still says that the lock is on. A full disk must not keep its filters out.
+		KillSwitchWarn("kill switch enable: save state failed: %v", err)
 	}
+	defer func() {
+		if err != nil {
+			ks.settleFailedBuild(prev)
+		}
+	}()
 
 	engine, err := openWFPEngine()
 	if err != nil {
-		_ = removeKillSwitchState()
 		return fmt.Errorf("kill switch enable: %w", err)
 	}
 	split, releaseSplit := ks.splitSpec(ks.split)
 	defer releaseSplit()
-	ids, err := installWindowsLock(engine, ips, allowLAN, split)
+	// The sweep of the install takes its permit too, and the gate would still count as open.
+	ks.gate.set(0, nil)
+	var cards *guestCards // nil leaves the filters that are in; followGuestCards tells of the failure
+	if found, err := findGuestCards(); err == nil {
+		cards = &found
+	}
+	ids, err := installWindowsLock(engine, ips, allowLAN, split, cards)
 	var splitErr *splitInstallError
 	if errors.As(err, &splitErr) {
 		// The lock matters more than the exclusions: arm without them.
 		KillSwitchWarn("kill switch enable: split-tunnel permits not installed, excluded traffic stays blocked: %v", splitErr.err)
 		split = windowsSplitSpec{}
-		ids, err = installWindowsLock(engine, ips, allowLAN, split)
+		ids, err = installWindowsLock(engine, ips, allowLAN, split, cards)
 	}
 	if err != nil {
 		engine.close()
-		_ = removeKillSwitchState()
 		return fmt.Errorf("kill switch enable: %w", err)
 	}
 
@@ -234,29 +393,66 @@ func (ks *windowsKillSwitch) arm(ctx context.Context, endpointHosts []string, al
 	ks.lanFilterIds = ids.lan
 	ks.lastEndpointIPs = ips
 	ks.lastAllowLAN = allowLAN
-	// The sweep inside installWindowsLock retired any tunnel permit too.
+	// The sweep inside installWindowsLock retired any tunnel permit too; a tunnel
+	// that is still up gets a new one below.
 	ks.tunnelFilterIds = nil
-	ks.staleTunnelFilterIds = nil
+	ks.staleFilterIds = nil
 	ks.forwardTunnelFilterId = 0
-	ks.forwardLANFilterIds = nil
+	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
 	// ...and every split permit, so these IDs are the whole split set now.
 	ks.splitEgressFilterIds = ids.splitEgress
 	ks.splitCIDRFilterIds = ids.splitCIDR
 	ks.daemonEgressFilterIds = ids.daemonEgress
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
 	ks.appliedSplit = split.applied()
+	// Before the block, or a PC that is a virtual machine would lose its network for a moment.
+	ks.guestCardFilterIds, ks.guestCardsKnown = ids.guestCards, ids.guestCardsKnown
+	if cards != nil {
+		ks.guestCards = *cards
+	}
+	ks.followGuestCards()
+	ks.blockGuests()
+	ks.endOldConnections(ids.hush)
+	ks.restoreTunnelPermit()
 	// The forward blocks are in the persistent set just installed; the permits
 	// that keep guests usable are best-effort on top of them.
-	ks.forwardLock = true
-	ks.swapForwardLANPermits(allowLAN)
-	ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs)
+	ks.reconcileForward()
 	ks.installBootTimeLock()
+	if err := engine.addQuietFilters(); err != nil { // the lock holds without them
+		KillSwitchWarn("kill switch: closed ports still answer: %v", err)
+	}
+	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
+	ks.followTailscale()
+	ks.followGuests()
 	return nil
+}
+
+// settleFailedBuild makes the saved state fit what a failed build left. ks.mu held.
+func (ks *windowsKillSwitch) settleFailedBuild(prev KillSwitchState) {
+	var err error
+	// The first block an install adds: without it none of the others is there.
+	blocked, _ := ks.hasFilter(true, pangeaBlockAllOutboundV4FilterKey)
+	switch {
+	case prev.Active:
+		err = saveKillSwitchState(prev)
+	case blocked:
+		// Filters from a process whose state file is lost, or part of this build. The new state stands.
+	default:
+		err = removeKillSwitchState()
+	}
+	if err != nil {
+		KillSwitchWarn("kill switch enable: the saved state could not be put right after a failure: %v", err)
+	}
 }
 
 // lockFilterIds are the per-arm permits installWindowsLock added.
 type lockFilterIds struct {
 	endpoint, lan, splitEgress, splitCIDR, daemonEgress []uint64
+	// hush is 0 if BFE refused it.
+	hush uint64
+	// guestCards are the filters for single adapters, some of them if not guestCardsKnown.
+	guestCards      []uint64
+	guestCardsKnown bool
 }
 
 // windowsSplitSpec is what a fresh arm re-adds inside its transaction; the app ids
@@ -287,7 +483,7 @@ func (e *splitInstallError) Unwrap() error { return e.err }
 
 // installWindowsLock builds the whole lock in one transaction: stale permits
 // out, the persistent set replaced by this build's, this arm's permits in.
-func installWindowsLock(engine *wfpEngine, ips []string, allowLAN bool, split windowsSplitSpec) (lockFilterIds, error) {
+func installWindowsLock(engine *wfpEngine, ips []string, allowLAN bool, split windowsSplitSpec, cards *guestCards) (lockFilterIds, error) {
 	var ids lockFilterIds
 	err := engine.transact(func(unit func(func() error) error) error {
 		ids = lockFilterIds{}
@@ -324,18 +520,9 @@ func installWindowsLock(engine *wfpEngine, ips []string, allowLAN bool, split wi
 			}
 		}
 
-		// Unicast renewals to the server itself and the LAN ranges themselves,
-		// only when the user opted into LAN access.
+		// Only when the user opted into LAN access. Carries DHCP renewals to the server itself too.
 		ids.lan = make([]uint64, 0, len(LANAllowPrefixes))
 		if allowLAN {
-			for _, cidr := range LANAllowPrefixes {
-				if cidr == "224.0.0.0/4" {
-					continue // multicast — not a DHCP server/relay address
-				}
-				if _, err := engine.addPermitDHCP(cidr); err != nil {
-					return fmt.Errorf("permit DHCP renewal %s: %w", cidr, err)
-				}
-			}
 			for _, cidr := range LANAllowPrefixes {
 				id, err := engine.addPermitIPv4Subnet(cidr)
 				if err != nil {
@@ -368,6 +555,12 @@ func installWindowsLock(engine *wfpEngine, ips []string, allowLAN bool, split wi
 					return &splitInstallError{fmt.Errorf("permit daemon egress %s: %w", ip, err)}
 				}
 			}
+		}
+		ids.hush, _ = engine.addHush() // the lock holds without it
+		// Here, so that a rebuild doesn't let the devices on a shared connection out for a moment.
+		if cards != nil {
+			added, err := engine.addGuestCards(*cards)
+			ids.guestCards, ids.guestCardsKnown = added, err == nil
 		}
 		return nil
 	})
@@ -437,32 +630,19 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 		return fmt.Errorf("kill switch update: %w", err)
 	}
 
-	// Retire the previous tunnel permits (e.g. reconnect). Keep the ID on a
-	// failed delete: a reassigned LUID could inherit an orphaned permit.
-	for _, id := range ks.tunnelFilterIds {
-		if err := ks.engine.deleteFilter(id); err != nil {
-			KillSwitchWarn("kill switch update could not retire previous tunnel permit %d: %v", id, err)
-			ks.staleTunnelFilterIds = append(ks.staleTunnelFilterIds, id)
-		}
+	// Retire the previous tunnel's permits (e.g. reconnect): a reassigned LUID could inherit them.
+	ks.retire(ks.takeTunnelIds())
+	if err := ks.retireStale(); err != nil {
+		KillSwitchWarn("kill switch update could not retire the previous permits yet: %v", err)
 	}
-	ks.tunnelFilterIds = nil
-	if ks.forwardTunnelFilterId != 0 {
-		if err := ks.engine.deleteFilter(ks.forwardTunnelFilterId); err != nil {
-			ks.staleTunnelFilterIds = append(ks.staleTunnelFilterIds, ks.forwardTunnelFilterId)
-		}
-		ks.forwardTunnelFilterId = 0
-	}
-	ks.retireStaleTunnelFilters()
 
-	// Without a permit scoped to the tunnel interface LUID, block-all-outbound
-	// drops every app socket at the ALE_AUTH_CONNECT layer despite a live handshake.
-	filterIds, err := ks.engine.addPermitTunnelInterface(luid)
-	ks.tunnelFilterIds = filterIds
-	if err != nil {
+	ks.tunnelLUID = luid
+	if err := ks.permitTunnel(luid); err != nil {
 		return fmt.Errorf("kill switch update: permit tunnel interface: %w", err)
 	}
-	ks.tunnelLUID = luid
-	ks.permitForwardingToTunnel(luid)
+	ks.reconcileForward()
+	ks.followTailscale()
+	ks.followGuests()
 
 	// A failed reload must not clobber Active/Locked with the zero value, so
 	// skip the save rather than risk reporting a live lock as cleared.
@@ -473,16 +653,66 @@ func (ks *windowsKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error
 	return nil
 }
 
-// retireStaleTunnelFilters retries deleting tunnel permits that a previous
-// call could not remove. Called with ks.mu held.
-func (ks *windowsKillSwitch) retireStaleTunnelFilters() {
-	remaining := ks.staleTunnelFilterIds[:0]
-	for _, id := range ks.staleTunnelFilterIds {
+// permitTunnel lets apps use the tunnel's interface: without it block-all-outbound drops
+// every app socket at the ALE_AUTH_CONNECT layer despite a live handshake. ks.mu held.
+func (ks *windowsKillSwitch) permitTunnel(luid uint64) error {
+	ids, err := ks.engine.addPermitTunnelInterface(luid)
+	if err != nil {
+		ks.retire(ids)
+		return err
+	}
+	ks.tunnelFilterIds = ids
+	return nil
+}
+
+// restoreTunnelPermit permits the tunnel that is up if a rebuilt lock lost its permit. On failure
+// the lock just holds the tunnel's traffic too, and Reassert tries again. ks.mu held.
+func (ks *windowsKillSwitch) restoreTunnelPermit() (ok bool) {
+	if ks.tunnelLUID == 0 || len(ks.tunnelFilterIds) > 0 {
+		return true
+	}
+	if err := ks.permitTunnel(ks.tunnelLUID); err != nil {
+		KillSwitchWarn("kill switch: the tunnel could not be permitted again: %v", err)
+		return false
+	}
+	return true
+}
+
+// takeTunnelIds gives up the tunnel's permits, for the caller to delete, and Tailscale's, which
+// followTailscale gives only while there is a tunnel. Guests are held back from here on. ks.mu held.
+func (ks *windowsKillSwitch) takeTunnelIds() []uint64 {
+	ks.gate.set(0, nil)
+	ids := slices.Concat(ks.tunnelFilterIds, ks.tailscaleFilterIds)
+	if ks.forwardTunnelFilterId != 0 {
+		ids = append(ids, ks.forwardTunnelFilterId)
+	}
+	ks.tunnelFilterIds, ks.forwardTunnelFilterId = nil, 0
+	ks.tailscaleFilterIds, ks.tailscaleLUID = nil, 0
+	return ids
+}
+
+// retire deletes permits; those that would not go are kept as stale. ks.mu held.
+func (ks *windowsKillSwitch) retire(ids []uint64) {
+	for _, id := range ids {
 		if err := ks.engine.deleteFilter(id); err != nil {
-			remaining = append(remaining, id)
+			ks.staleFilterIds = append(ks.staleFilterIds, id)
 		}
 	}
-	ks.staleTunnelFilterIds = remaining
+}
+
+// retireStale tries the stale permits again. Never within a transaction: an abort would bring them
+// back after they were forgotten. ks.mu held.
+func (ks *windowsKillSwitch) retireStale() error {
+	var left []uint64
+	var errs []error
+	for _, id := range ks.staleFilterIds {
+		if err := ks.engine.deleteFilter(id); err != nil {
+			left = append(left, id)
+			errs = append(errs, fmt.Errorf("%d: %w", id, err))
+		}
+	}
+	ks.staleFilterIds = left
+	return errors.Join(errs...)
 }
 
 // resolveTunnelLUID prefers the LUID the caller already holds for the live
@@ -541,18 +771,28 @@ func (ks *windowsKillSwitch) Clear(ctx context.Context) error {
 // disarm is Clear's body, run with ks.mu held.
 func (ks *windowsKillSwitch) disarm() error {
 	// Dropped first: a re-arm after a failed Clear must not bring the permits back.
-	ks.split, ks.shared = splitPermits{}, nil
+	ks.split, ks.shared, ks.tunnelLUID = splitPermits{}, nil, 0
+	ks.clearing = true
+	ks.gate.set(0, nil)
 	var errs []string
 
-	// A restarted daemon inherits no handle to the filters the previous
-	// process left live, so open a fresh engine rather than skip the teardown.
-	engine, ownsEngine := ks.engine, false
-	if engine == nil {
+	// None is held after a restart of the daemon or a failed rebuild, and one from before the filter
+	// engine restarted is dead: with it, every Clear would fail.
+	engine := ks.engine
+	if engine != nil {
+		if _, err := engine.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey); err != nil {
+			_ = engine.close()
+			engine = nil
+		}
+	}
+	held := engine != nil
+	if !held {
+		ks.engine = nil
 		opened, err := openWFPEngine()
 		if err != nil {
 			return fmt.Errorf("kill switch clear: %w", err)
 		}
-		engine, ownsEngine = opened, true
+		engine = opened
 	}
 
 	// Sweep the whole sublayer first: engine-keyed permits from a dead daemon
@@ -561,40 +801,28 @@ func (ks *windowsKillSwitch) disarm() error {
 		errs = append(errs, fmt.Sprintf("sublayer sweep: %v", err))
 	}
 
-	for _, id := range ks.endpointFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("endpoint permit %d: %v", id, err))
+	if held { // over another handle the numbers may have become somebody else's
+		for name, ids := range map[string][]uint64{
+			"endpoint":  ks.endpointFilterIds,
+			"lan":       ks.lanFilterIds,
+			"tunnel":    ks.tunnelFilterIds,
+			"stale":     ks.staleFilterIds,
+			"forward":   append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId),
+			"Tailscale": ks.tailscaleFilterIds,
+			"adapter":   ks.guestCardFilterIds,
+			"split":     slices.Concat(ks.splitEgressFilterIds, ks.splitCIDRFilterIds, ks.daemonEgressFilterIds, ks.forwardSplitFilterIds),
+		} {
+			for _, id := range ids {
+				if id == 0 {
+					continue
+				}
+				if err := engine.deleteFilter(id); err != nil {
+					errs = append(errs, fmt.Sprintf("%s permit %d: %v", name, id, err))
+				}
+			}
 		}
 	}
-	for _, id := range ks.lanFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("lan permit %d: %v", id, err))
-		}
-	}
-	for _, id := range ks.tunnelFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("tunnel permit %d: %v", id, err))
-		}
-	}
-	for _, id := range ks.staleTunnelFilterIds {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("stale tunnel permit %d: %v", id, err))
-		}
-	}
-	for _, id := range append(ks.forwardLANFilterIds, ks.forwardTunnelFilterId) {
-		if id == 0 {
-			continue
-		}
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("forward permit %d: %v", id, err))
-		}
-	}
-	for _, id := range slices.Concat(ks.splitEgressFilterIds, ks.splitCIDRFilterIds, ks.daemonEgressFilterIds, ks.forwardSplitFilterIds) {
-		if err := engine.deleteFilter(id); err != nil {
-			errs = append(errs, fmt.Sprintf("split permit %d: %v", id, err))
-		}
-	}
-	for _, key := range pangeaPersistentFilterKeys {
+	for _, key := range append(slices.Clone(pangeaPersistentFilterKeys), pangeaBlockGuestsFilterKey) {
 		if err := engine.deleteFilterByKey(key); err != nil {
 			errs = append(errs, fmt.Sprintf("filter %v: %v", key, err))
 		}
@@ -611,9 +839,8 @@ func (ks *windowsKillSwitch) disarm() error {
 
 	if err := engine.close(); err != nil {
 		errs = append(errs, fmt.Sprintf("engine close: %v", err))
-	} else if !ownsEngine {
-		ks.engine = nil
 	}
+	ks.engine = nil
 	if ks.probe != nil {
 		_ = ks.probe.close()
 		ks.probe = nil
@@ -631,16 +858,18 @@ func (ks *windowsKillSwitch) disarm() error {
 	ks.lastEndpointIPs = nil
 	ks.lastAllowLAN = false
 	ks.tunnelFilterIds = nil
-	ks.staleTunnelFilterIds = nil
-	ks.tunnelLUID = 0
+	ks.staleFilterIds = nil
 	ks.forwardTunnelFilterId = 0
-	ks.forwardLANFilterIds = nil
-	ks.forwardLock = false
+	ks.forwardLANFilterIds, ks.forwardLAN = nil, false
+	ks.forwardWarned = ""
 	ks.appliedSplit = splitPermits{}
 	ks.splitEgressFilterIds = nil
 	ks.splitCIDRFilterIds = nil
 	ks.daemonEgressFilterIds = nil
 	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
+	ks.tailscaleFilterIds, ks.tailscaleLUID, ks.tailscaleRetry = nil, 0, tickBackoff{}
+	ks.guestsBlocked, ks.guestCards, ks.guestCardFilterIds, ks.guestCardsKnown = false, guestCards{}, nil, false
+	ks.guestsRetry, ks.guestCardsWarned = tickBackoff{}, ""
 
 	if err := removeKillSwitchState(); err != nil {
 		return fmt.Errorf("kill switch clear: remove state: %w", err)
@@ -648,103 +877,158 @@ func (ks *windowsKillSwitch) disarm() error {
 	return nil
 }
 
+// FollowTailscale moves the lock's Tailscale permits to the adapter there is now. The health loop
+// calls it on every tick, so after a failure it waits longer each time.
+func (ks *windowsKillSwitch) FollowTailscale() {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if !ks.clearing && ks.tailscaleRetry.due() {
+		ks.followTailscale()
+	}
+}
+
+// followTailscale is FollowTailscale's body, run with ks.mu held. A failure leaves Tailscale
+// blocked and the lock as it was. Without a tunnel it stays blocked too: Allow LAN lets Tailscale's
+// own packets out to a peer on the LAN, and in some tailnets every lookup goes that way.
+func (ks *windowsKillSwitch) followTailscale() {
+	if !ks.active || ks.engine == nil {
+		return
+	}
+	var luid uint64
+	if len(ks.tunnelFilterIds) > 0 {
+		luid = tailscaleAdapter()
+	}
+	if luid == ks.tailscaleLUID {
+		return
+	}
+	ids, err := ks.swapFilters(ks.tailscaleFilterIds, func() ([]uint64, error) {
+		if luid == 0 {
+			return nil, nil
+		}
+		return ks.engine.addPermitTailscale(luid)
+	})
+	ks.tailscaleRetry.done(err == nil)
+	if err != nil {
+		if note := err.Error(); note != ks.tailscaleWarned {
+			ks.tailscaleWarned = note
+			KillSwitchWarn("kill switch: Tailscale's adapter could not be permitted: %v", err)
+		}
+		return
+	}
+	ks.tailscaleFilterIds, ks.tailscaleLUID, ks.tailscaleWarned = ids, luid, ""
+}
+
+// Active also counts a lock left by a previous process, but only a whole one: with one filter
+// missing, all IPv6 may be open, say.
 func (ks *windowsKillSwitch) Active() bool {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	if ks.active {
 		return true
 	}
-	return ks.persistentLockLive()
+	missing, err := ks.hasFilter(false, pangeaPersistentFilterKeys...)
+	return err == nil && !missing
 }
 
-// persistentLockLive asks BFE whether the block is installed: a lock left by a
-// previous process counts even though this one never armed it. Holds ks.mu.
-func (ks *windowsKillSwitch) persistentLockLive() bool {
+// HasRemnants goes by the saved state while BFE can't be asked: the filters come back with it.
+func (ks *windowsKillSwitch) HasRemnants() bool {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if ks.active {
+		return true
+	}
+	found, err := ks.hasFilter(true, append(slices.Clone(pangeaPersistentFilterKeys), pangeaBlockGuestsFilterKey)...)
+	if err != nil {
+		st, stateErr := loadKillSwitchState()
+		return stateErr == nil && st.Active
+	}
+	return found
+}
+
+// hasFilter asks BFE whether any of keys is installed or, with live false, missing. ks.mu held.
+func (ks *windowsKillSwitch) hasFilter(live bool, keys ...windows.GUID) (bool, error) {
 	if ks.probe == nil {
 		engine, err := openWFPEngine()
 		if err != nil {
-			return false
+			return false, err
 		}
 		ks.probe = engine
 	}
-	live, err := ks.probe.filterExistsByKey(pangeaBlockAllOutboundV4FilterKey)
-	if err != nil {
-		_ = ks.probe.close()
-		ks.probe = nil
-		return false
+	for _, key := range keys {
+		got, err := ks.probe.filterExistsByKey(key)
+		if err != nil {
+			_ = ks.probe.close()
+			ks.probe = nil
+			return false, err
+		}
+		if got == live {
+			return true, nil
+		}
 	}
-	return live
+	return false, nil
 }
 
-// permitForwardingToTunnel lets guest traffic the host forwards leave through
-// the tunnel. On failure the forward blocks come down again (dropForwardLock).
-func (ks *windowsKillSwitch) permitForwardingToTunnel(luid uint64) {
-	if !ks.forwardLock {
-		return
+// reconcileForward brings the forward permits in line with the host's: the tunnel, the LAN ranges
+// and the split ranges. What fails stays blocked for guests, as the forward blocks never come
+// down for it, and is tried again on the next arm, Update or Reassert.
+func (ks *windowsKillSwitch) reconcileForward() (ok bool) {
+	var errs []error
+	if ks.tunnelLUID != 0 && ks.forwardTunnelFilterId == 0 {
+		errs = append(errs, ks.permitForwardingToTunnel(ks.tunnelLUID))
 	}
+	if ks.forwardLAN != ks.lastAllowLAN {
+		errs = append(errs, ks.swapForwardLANPermits(ks.lastAllowLAN))
+	}
+	if !slices.Equal(ks.forwardSplitCIDRs, ks.appliedSplit.CIDRs) {
+		errs = append(errs, ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs))
+	}
+	note := ""
+	if err := errors.Join(errs...); err != nil {
+		note = err.Error()
+	}
+	if note != "" && note != ks.forwardWarned {
+		KillSwitchWarn("kill switch: WSL2/Hyper-V guests cannot follow the host's permits (%s); what they forward stays blocked there", note)
+	}
+	ks.forwardWarned = note
+	return note == ""
+}
+
+// permitForwardingToTunnel lets guest traffic the host forwards leave through the tunnel.
+func (ks *windowsKillSwitch) permitForwardingToTunnel(luid uint64) error {
 	index, err := interfaceIndexForLUID(luid)
 	if err != nil {
-		ks.dropForwardLock(fmt.Errorf("interface index for LUID %d: %w", luid, err))
-		return
+		return fmt.Errorf("interface index for LUID %d: %w", luid, err)
 	}
 	id, err := ks.engine.addPermitForwardToInterface(index)
 	if err != nil {
-		ks.dropForwardLock(fmt.Errorf("permit forwarding to tunnel: %w", err))
-		return
+		return fmt.Errorf("permit forwarding to tunnel: %w", err)
 	}
 	ks.forwardTunnelFilterId = id
+	return nil
 }
 
 // swapForwardLANPermits mirrors the ALE LAN permits at the forward layer in a
 // transaction of their own, so a failure there cannot take the main lock down.
-func (ks *windowsKillSwitch) swapForwardLANPermits(allowLAN bool) {
-	if !ks.forwardLock {
-		return
-	}
-	var ids []uint64
-	err := ks.engine.transact(func(func(func() error) error) error {
-		ids = make([]uint64, 0, len(LANAllowPrefixes))
-		if allowLAN {
-			for _, cidr := range LANAllowPrefixes {
-				id, err := ks.engine.addPermitForwardIPv4Subnet(cidr)
-				if err != nil {
-					return fmt.Errorf("permit forwarding to LAN %s: %w", cidr, err)
-				}
-				ids = append(ids, id)
-			}
+func (ks *windowsKillSwitch) swapForwardLANPermits(allowLAN bool) error {
+	ids, err := ks.swapFilters(ks.forwardLANFilterIds, func() ([]uint64, error) {
+		ids := make([]uint64, 0, len(LANAllowPrefixes))
+		if !allowLAN {
+			return ids, nil
 		}
-		for _, id := range ks.forwardLANFilterIds {
-			if err := ks.engine.deleteFilter(id); err != nil {
-				KillSwitchWarn("kill switch could not retire forward LAN permit %d: %v", id, err)
+		for _, cidr := range LANAllowPrefixes {
+			id, err := ks.engine.addPermitForwardIPv4Subnet(cidr)
+			if err != nil {
+				return ids, fmt.Errorf("permit forwarding to LAN %s: %w", cidr, err)
 			}
+			ids = append(ids, id)
 		}
-		return nil
+		return ids, nil
 	})
 	if err != nil {
-		ks.dropForwardLock(err)
-		return
+		return err
 	}
-	ks.forwardLANFilterIds = ids
-}
-
-// dropForwardLock returns the forward layers to unfiltered when a permit cannot
-// be installed: a block with no way through would cut every guest off.
-func (ks *windowsKillSwitch) dropForwardLock(cause error) {
-	KillSwitchWarn("kill switch: forwarded-traffic lock disabled on this host (%v); WSL2/Hyper-V guests are not covered", cause)
-	ks.forwardLock = false
-	for _, key := range []windows.GUID{pangeaBlockForwardV4FilterKey, pangeaBlockForwardV6FilterKey} {
-		if err := ks.engine.deleteFilterByKey(key); err != nil {
-			KillSwitchWarn("kill switch: could not remove forward block %v: %v", key, err)
-		}
-	}
-	for _, id := range slices.Concat(ks.forwardLANFilterIds, ks.forwardSplitFilterIds, []uint64{ks.forwardTunnelFilterId}) {
-		if id != 0 {
-			_ = ks.engine.deleteFilter(id)
-		}
-	}
-	ks.forwardLANFilterIds = nil
-	ks.forwardSplitFilterIds, ks.forwardSplitCIDRs = nil, nil
-	ks.forwardTunnelFilterId = 0
+	ks.forwardLANFilterIds, ks.forwardLAN = ids, allowLAN
+	return nil
 }
 
 // installBootTimeLock adds boot-time twins of the persistent set so the lock
@@ -753,7 +1037,7 @@ func (ks *windowsKillSwitch) installBootTimeLock() {
 	if ks.bootTimeFailed {
 		return
 	}
-	if err := installBootTimeTwins(ks.engine, ks.forwardLock); err != nil {
+	if err := installBootTimeTwins(ks.engine); err != nil {
 		ks.bootTimeFailed = true
 		KillSwitchWarn("kill switch: boot-time filters not installed (%v); the lock starts when BFE does", err)
 	}
@@ -761,7 +1045,7 @@ func (ks *windowsKillSwitch) installBootTimeLock() {
 
 // installBootTimeTwins replaces the previous build's boot-time set by key in
 // one transaction, the same way installWindowsLock treats the persistent set.
-func installBootTimeTwins(engine *wfpEngine, includeForward bool) error {
+func installBootTimeTwins(engine *wfpEngine) error {
 	view := engine.bootTimeView()
 	return engine.transact(func(unit func(func() error) error) error {
 		for _, step := range persistentLockFilters {
@@ -769,9 +1053,6 @@ func installBootTimeTwins(engine *wfpEngine, includeForward bool) error {
 				bootKey, _ := bootTimeVariant(step.key, 0)
 				if err := engine.deleteFilterByKey(bootKey); err != nil {
 					return fmt.Errorf("retire boot-time filter %v: %w", bootKey, err)
-				}
-				if !includeForward && strings.HasPrefix(step.name, "block forward") {
-					return nil
 				}
 				if _, err := step.add(view); err != nil {
 					return fmt.Errorf("%s (boot-time): %w", step.name, err)
@@ -791,25 +1072,39 @@ func (ks *windowsKillSwitch) DropTunnelPermit(_ context.Context) error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 
-	if !ks.active || ks.engine == nil {
-		return nil
-	}
-	for _, id := range append(append([]uint64(nil), ks.tunnelFilterIds...), ks.forwardTunnelFilterId) {
-		if id == 0 {
-			continue
-		}
-		if err := ks.engine.deleteFilter(id); err != nil {
-			ks.staleTunnelFilterIds = append(ks.staleTunnelFilterIds, id)
-		}
-	}
-	ks.tunnelFilterIds, ks.forwardTunnelFilterId = nil, 0
+	// Also with the lock down for now, or its rebuild would permit the LUID again.
 	ks.tunnelLUID = 0
-	ks.retireStaleTunnelFilters()
-	if len(ks.staleTunnelFilterIds) > 0 {
-		return fmt.Errorf("kill switch drop tunnel: %d permits could not be retired", len(ks.staleTunnelFilterIds))
+	if ks.engine == nil {
+		return ks.dropTunnelPermitUnheld()
+	}
+	ks.retire(ks.takeTunnelIds())
+	if err := ks.retireStale(); err != nil {
+		return fmt.Errorf("kill switch drop tunnel: %w", err)
 	}
 	if _, err := updateTunnelInterfaceState(""); err != nil {
 		KillSwitchWarn("kill switch drop tunnel: state reload failed, leaving persisted state untouched: %v", err)
+	}
+	return nil
+}
+
+// dropTunnelPermitUnheld is DropTunnelPermit while a failed rebuild has left this process without a
+// handle: the permits outlive that, and it is the adapter that is about to go. ks.mu held.
+func (ks *windowsKillSwitch) dropTunnelPermitUnheld() error {
+	ids := ks.takeTunnelIds()
+	if len(ids) == 0 {
+		return nil
+	}
+	engine, err := openWFPEngine()
+	if err == nil {
+		// Only what is ours: an engine that has restarted may have given the numbers to others.
+		_, err = engine.deleteFiltersInSublayer(pangeaVPNSublayerKey, func(f *wtFwpmFilter0) bool {
+			return isEphemeralFilter(f) && slices.Contains(ids, f.filterID)
+		})
+		_ = engine.close()
+	}
+	if err != nil {
+		ks.tunnelFilterIds = ids // for the next try; a rebuild sweeps them anyway
+		return fmt.Errorf("kill switch drop tunnel: %w", err)
 	}
 	return nil
 }
@@ -836,10 +1131,10 @@ func (ks *windowsKillSwitch) SetSplitCIDRs(_ context.Context, cidrs []string) er
 	return ks.setSplit(next)
 }
 
-// setSplit swaps the split filters on an armed lock; an idle switch only records
-// next for the next fresh arm. Run with ks.mu held.
+// setSplit swaps the split filters on an armed lock; an idle switch, or one that is being
+// cleared, only records next for the next fresh arm. Run with ks.mu held.
 func (ks *windowsKillSwitch) setSplit(next splitPermits) error {
-	if !ks.active || ks.engine == nil {
+	if !ks.active || ks.engine == nil || ks.clearing {
 		ks.split = next
 		return nil
 	}
@@ -879,10 +1174,9 @@ func (ks *windowsKillSwitch) applySplit(want splitPermits) error {
 			errs = append(errs, err)
 		}
 	}
-	// Mirrors what the host lock permits, never more; also retries a failed forward swap.
-	if ks.forwardLock && !slices.Equal(ks.forwardSplitCIDRs, ks.appliedSplit.CIDRs) {
-		ks.swapForwardSplitPermits(ks.appliedSplit.CIDRs)
-	}
+	// Mirrors what the host lock permits, never more.
+	ks.reconcileForward()
+	ks.followGuests()
 	return errors.Join(errs...)
 }
 
@@ -949,7 +1243,7 @@ func (ks *windowsKillSwitch) SetDaemonEgress(ctx context.Context, hosts, dedicat
 	next := ks.split.clone()
 	next.DaemonIPs = ips
 	err := ks.setSplit(next)
-	if ks.active && ks.engine != nil && len(withoutDaemonIPs(ks.lastEndpointIPs, ks.shared)) != len(ks.lastEndpointIPs) {
+	if ks.active && ks.engine != nil && !ks.clearing && len(withoutDaemonIPs(ks.lastEndpointIPs, ks.shared)) != len(ks.lastEndpointIPs) {
 		err = errors.Join(err, ks.arm(ctx, ks.lastEndpointIPs, ks.lastAllowLAN, false))
 	}
 	return err
@@ -976,15 +1270,8 @@ func (ks *windowsKillSwitch) swapSplitCIDRs(cidrs []string) error {
 }
 
 // swapForwardSplitPermits mirrors the split ranges at the forward layer in their
-// own transaction: on failure guests just can't reach them; the forward lock stays.
-func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) {
-	if !ks.forwardLock {
-		return
-	}
-	if len(cidrs) == 0 && len(ks.forwardSplitFilterIds) == 0 {
-		ks.forwardSplitCIDRs = nil
-		return
-	}
+// own transaction: on failure guests just can't reach them.
+func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) error {
 	ids, err := ks.swapFilters(ks.forwardSplitFilterIds, func() ([]uint64, error) {
 		ids := make([]uint64, 0, len(cidrs))
 		for _, cidr := range cidrs {
@@ -997,24 +1284,27 @@ func (ks *windowsKillSwitch) swapForwardSplitPermits(cidrs []string) {
 		return ids, nil
 	})
 	if err != nil {
-		KillSwitchWarn("kill switch: guests cannot follow the split-tunnel ranges (%v); the forwarded-traffic lock stays", err)
-		return
+		return err
 	}
 	ks.forwardSplitFilterIds = ids
 	ks.forwardSplitCIDRs = slices.Clone(cidrs)
+	return nil
 }
 
 // swapFilters adds the new filters and retires old in one transaction, new in
-// before old out; any failure aborts it, leaving old exactly as it was.
+// before old out; after any failure none of the new ones is left. It takes them
+// back itself, as a change applied piece by piece has no transaction to do so.
 func (ks *windowsKillSwitch) swapFilters(old []uint64, add func() ([]uint64, error)) ([]uint64, error) {
 	var ids []uint64
 	err := ks.engine.transact(func(func(func() error) error) error {
 		var err error
 		if ids, err = add(); err != nil {
+			ks.retire(ids)
 			return err
 		}
 		for _, id := range old {
 			if err := ks.engine.deleteFilter(id); err != nil {
+				ks.retire(ids)
 				return fmt.Errorf("retire permit %d: %w", id, err)
 			}
 		}

@@ -100,7 +100,8 @@ struct MenuItemRow: View {
 }
 
 /// #toastContainer: pills stacked from the top, centred; red by default,
-/// green with .toast-success, amber with .toast-notice. Never takes the pointer.
+/// green with .toast-success, amber with .toast-notice, slate with .toast-info.
+/// Never takes the pointer.
 struct ToastStack: View {
     let doc: UiDocument
 
@@ -124,8 +125,10 @@ struct ToastPill: View {
     var body: some View {
         let success = toast.has("toast-success")
         let notice = toast.has("toast-notice")
+        let info = toast.has("toast-info")
         let plain: RGBA = success ? RGBA.bytes(22, 163, 74, 0.82) : RGBA.bytes(220, 38, 38, 0.82)
-        let tint: RGBA = notice ? RGBA.bytes(180, 83, 9, 0.9) : plain
+        let marked: RGBA = notice ? RGBA.bytes(180, 83, 9, 0.9) : plain
+        let tint: RGBA = info ? RGBA.bytes(51, 65, 85, 0.92) : marked
         let visible = shown && !toast.has("toast-out")
         let font = Fonts.bodyNS(13.6, .medium)
         // One line, and the pill is as wide as it. A message too long for

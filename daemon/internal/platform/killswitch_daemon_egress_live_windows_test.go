@@ -6,14 +6,29 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 const liveTarget = "1.1.1.1"
+
+// requireLive skips where nobody asked for the live tests. Where somebody did, one that cannot
+// prove anything fails instead of passing for proof.
+func requireLive(t *testing.T) {
+	t.Helper()
+	if os.Getenv("PANGEA_LIVE_LOCK") != "1" {
+		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Fatal("needs admin")
+	}
+	if err := liveDial(liveTarget + ":443"); err != nil {
+		t.Fatalf("%s is not reachable without filters: %v", liveTarget, err)
+	}
+}
 
 func liveDial(addr string) error {
 	conn, err := net.DialTimeout("tcp4", addr, 5*time.Second)
@@ -30,14 +45,9 @@ func curlReaches(target string) bool {
 // The real BFE must let the daemon image (this test binary) through a daemon-only permit
 // and keep every other process (curl) blocked from the same shared address.
 func TestLiveWFPDaemonEgressAdmitsOnlyTheDaemonImage(t *testing.T) {
-	if os.Getenv("PANGEA_LIVE_LOCK") != "1" {
-		t.Skip("set PANGEA_LIVE_LOCK=1 on a disposable admin machine")
-	}
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("needs admin")
-	}
-	if err := liveDial(liveTarget + ":443"); err != nil || !curlReaches(liveTarget) {
-		t.Skipf("%s is not reachable from this machine without filters (%v)", liveTarget, err)
+	requireLive(t)
+	if !curlReaches(liveTarget) {
+		t.Fatalf("curl does not reach %s without filters", liveTarget)
 	}
 
 	engine, err := wfpOpen()
@@ -56,14 +66,9 @@ func TestLiveWFPDaemonEgressAdmitsOnlyTheDaemonImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := []wtFwpmFilterCondition0{{
-		fieldKey:  cFWPM_CONDITION_IP_REMOTE_ADDRESS,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_V4_ADDR_MASK,
-			value: uintptr(unsafe.Pointer(&addrMask)),
-		},
-	}}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	block := []wtFwpmFilterCondition0{v4Condition(&pins, cFWPM_CONDITION_IP_REMOTE_ADDRESS, addrMask)}
 	if _, err := engine.addFilter(cFWPM_LAYER_ALE_AUTH_CONNECT_V4, "PangeaVPN Live Test Block "+liveTarget, weightBlockAll, cFWP_ACTION_BLOCK, block); err != nil {
 		t.Fatal(err)
 	}

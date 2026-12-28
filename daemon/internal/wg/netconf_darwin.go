@@ -41,11 +41,21 @@ func darwinCmdRun(name string, args ...string) error {
 	return err
 }
 
+// darwinScutil runs one scutil command, which it takes on its standard input only.
+func darwinScutil(command string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), darwinExecTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, scutilPath)
+	cmd.Stdin = strings.NewReader(command + "\nquit\n")
+	return cmd.Output()
+}
+
 // Every command here runs as root; PATH-based lookup is avoidable and not worth the risk.
 const (
 	ifconfigPath     = "/sbin/ifconfig"
 	routePath        = "/sbin/route"
 	networksetupPath = "/usr/sbin/networksetup"
+	scutilPath       = "/usr/sbin/scutil"
 )
 
 // darwinDNSUnknownMarker flags a service whose original DNS state could not
@@ -148,6 +158,10 @@ func addDarwinEndpointRoutes(ctx context.Context, endpointHosts []string) ([]rou
 		}
 
 		out, err := darwinCmdCombined(routePath, "-n", "add", "-host", route.destination, "-gateway", gw)
+		if err != nil && isDarwinRouteExists(out) && darwinEndpointRouteStale(route.destination, gw) {
+			_ = darwinCmdRun(routePath, "-n", "delete", "-host", route.destination)
+			out, err = darwinCmdCombined(routePath, "-n", "add", "-host", route.destination, "-gateway", gw)
+		}
 		if err != nil && !isDarwinRouteExists(out) {
 			errs = append(errs, fmt.Errorf("add endpoint route %s via %s: %w (%s)", route.destination, gw, err, strings.TrimSpace(string(out))))
 			continue
@@ -298,24 +312,13 @@ func restoreDarwinIPv6(states []darwinIPv6State) {
 
 // DNS management via networksetup (non-cgo).
 
-// listDarwinNetworkServices returns all non-hardware-port network service names.
+// listDarwinNetworkServices names the enabled network services whose settings are ours to change.
 func listDarwinNetworkServices() ([]string, error) {
-	out, err := darwinCmdCombined(networksetupPath, "-listallnetworkservices")
+	out, err := darwinCmdCombined(networksetupPath, "-listnetworkserviceorder")
 	if err != nil {
 		return nil, fmt.Errorf("list network services: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-
-	var services []string
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		// Skip the header line and disabled services (prefixed with *).
-		if line == "" || strings.HasPrefix(line, "An asterisk") || strings.HasPrefix(line, "*") {
-			continue
-		}
-		services = append(services, line)
-	}
-	return services, nil
+	return parseDarwinServiceOrder(string(out)), nil
 }
 
 // getDarwinDNSServers returns the current DNS servers for a network service:
@@ -582,6 +585,10 @@ type darwinRouteEntry struct {
 	ifIndex     int
 	host        bool
 	viaGateway  bool
+	scoped      bool // it serves only sockets tied to its interface
+	// stranded: its packets are to leave from an address this Mac no longer has, so sending fails.
+	// macOS cleans up only the routes of the address's own network.
+	stranded bool
 }
 
 // darwinIPv4Routes reads the kernel's IPv4 routing table directly, rather
@@ -594,6 +601,15 @@ func darwinIPv4Routes() ([]darwinRouteEntry, error) {
 	messages, err := route.ParseRIB(route.RIBTypeRoute, rib)
 	if err != nil {
 		return nil, fmt.Errorf("parse routing table: %w", err)
+	}
+	// Read last: an address the routes name was there a moment ago.
+	own := make(map[netip.Addr]bool)
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				own[p.Addr()] = true
+			}
+		}
 	}
 
 	entries := make([]darwinRouteEntry, 0, len(messages))
@@ -617,9 +633,13 @@ func darwinIPv4Routes() ([]darwinRouteEntry, error) {
 			ifIndex:     routeMessage.Index,
 			host:        routeMessage.Flags&syscall.RTF_HOST != 0,
 			viaGateway:  routeMessage.Flags&syscall.RTF_GATEWAY != 0,
+			scoped:      routeMessage.Flags&syscall.RTF_IFSCOPE != 0,
 		}
 		if gateway, ok := darwinInet4Addr(routeMessage.Addrs, syscall.RTAX_GATEWAY); ok {
 			entry.gateway = gateway
+		}
+		if from, ok := darwinInet4Addr(routeMessage.Addrs, syscall.RTAX_IFA); ok && len(own) > 0 {
+			entry.stranded = !own[from]
 		}
 		entries = append(entries, entry)
 	}
@@ -649,10 +669,10 @@ func darwinMaskBits(addrs []route.Addr) int {
 }
 
 // darwinDefaultGateway picks the next hop the bypass hangs off: a real 0.0.0.0/0 with a usable
-// gateway, never the tunnel's own. Ties break on the lower interface index so calls agree.
+// gateway, never the tunnel's own. With Wi-Fi and a cable both on, each network has one, scoped to its
+// interface but for that of the network macOS prefers. Ties break on the lower interface index so calls agree.
 func darwinDefaultGateway(entries []darwinRouteEntry, tunnelIndex int) (netip.Addr, bool) {
-	var best netip.Addr
-	bestIndex := 0
+	var best darwinRouteEntry
 	found := false
 
 	for _, entry := range entries {
@@ -662,23 +682,25 @@ func darwinDefaultGateway(entries []darwinRouteEntry, tunnelIndex int) (netip.Ad
 		if entry.ifIndex == tunnelIndex || !entry.viaGateway {
 			continue
 		}
-		if !entry.gateway.IsValid() || entry.gateway.IsUnspecified() {
+		if !entry.gateway.IsValid() || entry.gateway.IsUnspecified() || entry.stranded {
 			continue
 		}
-		if !found || entry.ifIndex < bestIndex {
-			best, bestIndex, found = entry.gateway, entry.ifIndex, true
+		if !found || best.scoped && !entry.scoped || best.scoped == entry.scoped && entry.ifIndex < best.ifIndex {
+			best, found = entry, true
+		}
+	}
+	return best.gateway, found
+}
+
+// darwinHostRoute finds what a socket tied to no interface follows to destination: a route scoped to
+// one only counts without any other, as an ARP entry is.
+func darwinHostRoute(entries []darwinRouteEntry, destination netip.Addr) (best darwinRouteEntry, found bool) {
+	for _, entry := range entries {
+		if entry.host && entry.destination == destination && (!found || best.scoped && !entry.scoped) {
+			best, found = entry, true
 		}
 	}
 	return best, found
-}
-
-func darwinHostRoute(entries []darwinRouteEntry, destination netip.Addr) (darwinRouteEntry, bool) {
-	for _, entry := range entries {
-		if entry.host && entry.destination == destination {
-			return entry, true
-		}
-	}
-	return darwinRouteEntry{}, false
 }
 
 // endpointRouteNeedsRepair reports whether the bypass has stopped doing its
@@ -693,7 +715,20 @@ func endpointRouteNeedsRepair(current darwinRouteEntry, found bool, tunnelIndex 
 	if !current.viaGateway {
 		return false
 	}
-	return current.gateway != gateway
+	return current.gateway != gateway || current.stranded
+}
+
+// darwinEndpointRouteStale reports whether the route already there for an endpoint is of no use, as one
+// left by an earlier network is.
+func darwinEndpointRouteStale(destination, gateway string) bool {
+	dst, dstErr := netip.ParseAddr(destination)
+	gw, gwErr := netip.ParseAddr(gateway)
+	entries, err := darwinIPv4Routes()
+	if dstErr != nil || gwErr != nil || err != nil {
+		return false
+	}
+	current, found := darwinHostRoute(entries, dst)
+	return found && endpointRouteNeedsRepair(current, true, 0, gw)
 }
 
 // ensureSessionEndpointRoutes re-pins the endpoint bypass routes to the host's current default

@@ -14,7 +14,7 @@ import (
 const SplitEgressGroupName = "_pangeasplit"
 
 // splitEgressMark is egress.SplitMark, the SO_MARK on Linux bypass sockets.
-const splitEgressMark = "0x1ca6c"
+const splitEgressMark = "0x100ca6c"
 
 // minSplitCIDRBits matches the store's floor: a wider range would leave the lock
 // little more than a DNS block.
@@ -152,6 +152,8 @@ type ksRules struct {
 	Tunnel      string
 	AllowLAN    bool
 	Split       splitPermits
+	// Bridges is for nft only, which can't tell a bridged frame from a routed packet by itself.
+	Bridges []hostBridge
 }
 
 func parseSplitCIDR(cidr string) (netip.Prefix, error) {

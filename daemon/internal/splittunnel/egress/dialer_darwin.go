@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -26,7 +27,7 @@ const (
 type darwinDialer struct {
 	ids    *identityCache
 	broker *brokerClient
-	mirror *routeMirror
+	mirror *mirrorHold
 	closed atomic.Bool
 }
 
@@ -42,22 +43,32 @@ func New(opts Options) (Dialer, error) {
 	// An empty env, not nil: nil inherits the daemon's whole environment into a root child.
 	spawn := func() (*brokerProc, error) { return spawnBroker(exe, []string{brokerFlag}, []string{}, cred) }
 	log := newRateLog(opts.Logf)
-	m := newRouteMirror(fetchRoutes, runRoute, interfaceState, log)
+	h := mirror.hold(log)
 	if opts.NoMirror {
-		m.disable()
+		h.disable()
 	}
-	d := &darwinDialer{ids: newIdentityCache(func() (Identity, error) { return resolvePhysical(m) }), broker: newBrokerClient(spawn, log), mirror: m}
+	d := &darwinDialer{ids: newIdentityCache(func() (Identity, error) { return resolvePhysical(h) }), broker: newBrokerClient(spawn, log), mirror: h}
 	if err := d.broker.start(); err != nil {
+		h.close()
 		return nil, fmt.Errorf("split egress broker: %w", err)
 	}
 	_, _, _, _ = d.ids.refresh()
 	return d, nil
 }
 
+// mirror is this process's one scoped default.
+var mirror = newRouteMirror(fetchRoutes, runRoute, interfaceState)
+
+// ScopedDefaultKeeper returns what has the scoped default there while wanted, for sockets another
+// program ties to the physical interface. Call it again and again: only that notices the route moving.
+func ScopedDefaultKeeper(logf func(format string, args ...any)) (keep func(wanted bool)) {
+	h := &mirrorHold{m: mirror, log: newRateLog(logf)}
+	return h.keep
+}
+
 // RemoveOrphanedRoutes drops scoped defaults a daemon that died without closing its dialer left behind.
 func RemoveOrphanedRoutes(logf func(format string, args ...any)) {
-	m := newRouteMirror(fetchRoutes, runRoute, interfaceState, newRateLog(logf))
-	m.close()
+	mirror.hold(newRateLog(logf)).close()
 }
 
 func RunBroker() int { return runBrokerFD(3, setBoundIF) }
@@ -123,13 +134,12 @@ func (d *darwinDialer) Close() error {
 }
 
 // resolvePhysical brings the mirror in line with the primary default, then names the egress interface.
-func resolvePhysical(m *routeMirror) (Identity, error) {
-	routes, err := m.fetch()
+func resolvePhysical(h *mirrorHold) (Identity, error) {
+	routes, err := h.sync()
 	if err != nil {
 		return Identity{}, err
 	}
-	m.sync(routes)
-	index, name, ok := selectDarwinDefault(routes, m.iface)
+	index, name, ok := selectDarwinDefault(routes, h.m.iface)
 	if !ok {
 		return Identity{}, ErrNoInterface
 	}
@@ -145,7 +155,11 @@ func fetchRoutes() ([]ribRoute, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ribRoutes(msgs), nil
+	own, err := net.InterfaceAddrs() // read last: an address the routes name was there a moment ago
+	if err != nil {
+		own = nil
+	}
+	return ribRoutes(msgs, own), nil
 }
 
 func runRoute(args ...string) error {
@@ -156,7 +170,8 @@ func runRoute(args ...string) error {
 
 const mirrorFlags = unix.RTF_IFSCOPE | unix.RTF_PROTO2
 
-func ribRoutes(msgs []route.Message) []ribRoute {
+// ribRoutes reduces the routes; own is this machine's addresses, nil if unknown.
+func ribRoutes(msgs []route.Message, own []net.Addr) []ribRoute {
 	routes := make([]ribRoute, 0, len(msgs))
 	for _, m := range msgs {
 		rm, ok := m.(*route.RouteMessage)
@@ -178,9 +193,21 @@ func ribRoutes(msgs []route.Message) []ribRoute {
 			RejectOrBlack: rm.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0,
 			NextHop:       next,
 			Mirror:        rm.Flags&mirrorFlags == mirrorFlags,
+			Stranded:      stranded(rm.Addrs, own),
 		})
 	}
 	return routes
+}
+
+func stranded(addrs []route.Addr, own []net.Addr) bool {
+	if len(addrs) <= unix.RTAX_IFA || len(own) == 0 {
+		return false
+	}
+	from, ok := addrs[unix.RTAX_IFA].(*route.Inet4Addr)
+	return ok && !slices.ContainsFunc(own, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(net.IP(from.IP[:]))
+	})
 }
 
 // isDefaultV4 matches 0.0.0.0 with a nil or all-zero mask (host routes are excluded by

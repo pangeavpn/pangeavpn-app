@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"net"
 	"net/netip"
 	"testing"
 
@@ -50,7 +51,7 @@ func TestRIBRoutesSelectPrimary(t *testing.T) {
 		&route.RouteMessage{Index: 5, Flags: up | unix.RTF_GATEWAY | unix.RTF_IFSCOPE, Addrs: ribAddrs(zero, gw, nil)},
 		&route.RouteMessage{Index: 4, Flags: up | unix.RTF_GATEWAY, Addrs: ribAddrs(zero, gw, nil)},
 	}
-	routes := ribRoutes(msgs)
+	routes := ribRoutes(msgs, nil)
 	if len(routes) != 4 {
 		t.Fatalf("got %d routes, want 4: %+v", len(routes), routes)
 	}
@@ -75,8 +76,27 @@ func TestRIBRoutesMarkMirror(t *testing.T) {
 		&route.RouteMessage{Index: 4, Flags: base | unix.RTF_IFSCOPE | unix.RTF_PROTO2, Addrs: ribAddrs(zero, gw, zero)},
 		&route.RouteMessage{Index: 4, Flags: base | unix.RTF_IFSCOPE, Addrs: ribAddrs(zero, gw, zero)},
 		&route.RouteMessage{Index: 4, Flags: base | unix.RTF_PROTO2, Addrs: ribAddrs(zero, gw, zero)},
-	})
+	}, nil)
 	if !routes[0].Mirror || routes[1].Mirror || routes[2].Mirror {
 		t.Fatalf("mirror needs both RTF_IFSCOPE and RTF_PROTO2: %+v", routes)
+	}
+}
+
+func TestRIBRoutesMarkStranded(t *testing.T) {
+	from := func(ip net.IP) *route.RouteMessage {
+		addrs := ribAddrs(&route.Inet4Addr{}, &route.Inet4Addr{IP: [4]byte{192, 168, 1, 1}}, nil)
+		if ip != nil {
+			addrs[unix.RTAX_IFA] = &route.Inet4Addr{IP: [4]byte(ip.To4())}
+		}
+		return &route.RouteMessage{Index: 4, Flags: unix.RTF_UP | unix.RTF_GATEWAY, Addrs: addrs}
+	}
+	ours, gone := net.IPv4(192, 168, 1, 20), net.IPv4(192, 168, 1, 7)
+	msgs := []route.Message{from(ours), from(gone), from(nil)}
+	routes := ribRoutes(msgs, []net.Addr{&net.IPNet{IP: net.IPv6loopback, Mask: net.CIDRMask(128, 128)}, &net.IPNet{IP: ours, Mask: net.CIDRMask(24, 32)}})
+	if routes[0].Stranded || !routes[1].Stranded || routes[2].Stranded {
+		t.Errorf("only the route from the address that is gone is stranded: %+v", routes)
+	}
+	if ribRoutes(msgs, nil)[1].Stranded {
+		t.Error("stranded, though this machine's addresses are unknown")
 	}
 }

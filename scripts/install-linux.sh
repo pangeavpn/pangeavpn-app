@@ -280,11 +280,12 @@ sudo mv -f "$DAEMON_BIN_TMP" "$DAEMON_BIN"
 info "Setting up systemd services..."
 # A lock the last session left must be back before any interface is configured;
 # the daemon itself starts too late for that, so a oneshot re-applies it first.
+# After any firewall service: those may start by emptying the kernel's rules.
 sudo tee "$BOOT_LOCK_SERVICE_FILE" > /dev/null <<EOF
 [Unit]
 Description=PangeaVPN kill switch (boot re-arm)
 DefaultDependencies=no
-After=local-fs.target
+After=local-fs.target nftables.service netfilter-persistent.service iptables.service ip6tables.service ufw.service firewalld.service
 Wants=network-pre.target
 Before=network-pre.target shutdown.target
 Conflicts=shutdown.target

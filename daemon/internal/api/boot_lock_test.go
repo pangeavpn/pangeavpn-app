@@ -52,3 +52,18 @@ func TestArmBootLock_UnreadableStateIsAnError(t *testing.T) {
 		t.Fatalf("Enable() called %d times on a state it could not read", ks.enableCount)
 	}
 }
+
+// nftables can be late at boot, and nothing else arms the lock before the network is up.
+func TestArmBootLock_TriesAgain(t *testing.T) {
+	previous := startupLockDelay
+	startupLockDelay = 0
+	t.Cleanup(func() { startupLockDelay = previous })
+	stubKillSwitchState(t, platform.KillSwitchState{Active: true, Locked: true})
+	for failures := range startupLockAttempts + 1 {
+		ks := &fakeKillSwitch{enableFailures: failures}
+		err := ArmBootLock(context.Background(), ks)
+		if (err != nil) != (failures == startupLockAttempts) || ks.enableCount != min(failures+1, startupLockAttempts) {
+			t.Errorf("%d failures: %d attempts, error %v", failures, ks.enableCount, err)
+		}
+	}
+}

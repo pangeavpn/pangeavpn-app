@@ -485,6 +485,9 @@ type fakeWGManager struct {
 	tunnelLUID uint64
 	luidErr    error
 
+	// onStop runs as the device is about to go.
+	onStop func()
+
 	// rebindCount records post-resume socket rebinds (wgSocketRebinder).
 	rebindCount int
 
@@ -582,6 +585,9 @@ func (f *fakeWGManager) Stop(_ context.Context, _ state.WireGuardProfile) error 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopCount++
+	if f.onStop != nil {
+		f.onStop()
+	}
 	if f.stopErr != nil {
 		return f.stopErr
 	}
@@ -691,6 +697,7 @@ type fakeKillSwitch struct {
 	dropTunnelCount int
 	releaseCount    int
 	enableErr       error
+	enableFailures  int // that many calls fail before one succeeds
 	updateErr       error
 	clearErr        error
 	releaseErr      error
@@ -776,6 +783,9 @@ func (f *fakeKillSwitch) Enable(_ context.Context, endpoints []string, allowLAN 
 	f.enableLocked = locked
 	if f.enableErr != nil {
 		return f.enableErr
+	}
+	if f.enableCount <= f.enableFailures {
+		return errors.New("not yet")
 	}
 	f.active = true
 	return nil
@@ -899,6 +909,7 @@ func newTestServiceFull(
 	svc.handshakeTimeout = 200 * time.Millisecond
 	// Never let a unit test spawn the real netsh/powershell repair chain.
 	svc.networkRepair = func(context.Context, []string) ([]string, error) { return nil, nil }
+	svc.tailscaleDNS = nil
 	// Pin the fingerprint so no test depends on the host machine's network.
 	svc.networkKey = func() string { return "eth0:192.0.2.10" }
 	// Default the OS connectivity oracle to "unknown" so networkLooksUsable

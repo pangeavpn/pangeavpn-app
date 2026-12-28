@@ -106,7 +106,8 @@ It's open source under the same licence: [pangeavpn/Tectonic](https://github.com
 | **Multihop** | Enter through one server and leave through another. The network you're on only ever sees the entry |
 | **Kill switch** | OS firewall rules block traffic if the tunnel drops (Windows WFP, Linux nftables/iptables, macOS PF) |
 | **Lockdown mode** | Optionally keeps the kill switch armed after you disconnect |
-| **Split tunnelling** | Pick apps or IPv4 ranges that skip the VPN, with no kernel driver. DNS always stays in the tunnel |
+| **Split tunnelling** | Pick apps or IPv4 ranges that skip the VPN, with no kernel driver. DNS stays in the tunnel, unless your own Tailscale network overrides DNS servers |
+| **Works beside Tailscale** | Your own Tailscale app stays connected while the VPN is on, with nothing to set |
 | **Encrypted hub channel** | Each request is sealed with hybrid X25519 + ML-KEM-768 and AES-256-GCM, so it survives proxies that intercept TLS |
 | **Hub access when blocked** | Cached IP, DNS-over-HTTPS, REALITY, Shadowsocks and a CDN relay. The client can also learn new addresses from a [signed public file](docs/deaddrop-bootstrap-design.md) if every known one has been blocked; none is published yet |
 | **8 languages** | Including Persian, Arabic, Chinese, Russian and Ukrainian |

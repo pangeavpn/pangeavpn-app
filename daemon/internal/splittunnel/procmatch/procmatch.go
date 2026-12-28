@@ -88,6 +88,13 @@ type Classifier interface {
 	Close() error
 }
 
+// UDPSockets is implemented by classifiers that can name, for the price of one system call, the
+// socket that sends from app to remote through interface ifIndex (0 = not tied to one). An id of 0
+// means that no socket does.
+type UDPSockets interface {
+	UDPSocket(app, remote netip.AddrPort, ifIndex int) (id uint64, err error)
+}
+
 type Options struct {
 	SelfPID     int
 	NeverBypass []string

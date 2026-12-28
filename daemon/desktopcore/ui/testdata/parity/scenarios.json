@@ -289,5 +289,14 @@
       { "click": "#serverDisconnectBtn" }, { "wait": 300 }, { "checkpoint": "disconnecting" },
       { "wait": 14000 }, { "checkpoint": "noticed-again" }
     ]
+  },
+  {
+    "name": "tailscale-dns",
+    "query": "state=CONNECTED&tsdns=1",
+    "steps": [
+      { "wait": 3000 }, { "checkpoint": "notice" },
+      { "wait": 10500 }, { "checkpoint": "toast-gone" },
+      { "click": "#serverDisconnectBtn" }, { "wait": 300 }, { "checkpoint": "disconnecting" }
+    ]
   }
 ]

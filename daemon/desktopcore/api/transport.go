@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -336,7 +337,7 @@ func (c *Client) tryDoHProvider(providerURL, accept, hostname string, raceDone c
 		sep = "&"
 	}
 	response, err := settle(raceDone, dohProviderTimeout, errAborted, errAborted, func(ctx context.Context) (*dhub.Response, error) {
-		return c.transport.Fetch(ctx, providerURL+sep+"name="+hostname+"&type=A", []dhub.Header{{Name: "accept", Value: accept}})
+		return c.transport.Fetch(ctx, providerURL+sep+"name="+url.QueryEscape(hostname)+"&type=A", []dhub.Header{{Name: "accept", Value: accept}})
 	})
 	if err == nil && !(response.Status >= 200 && response.Status <= 299) {
 		c.logf("[DoH] %s returned %d", providerURL, response.Status)

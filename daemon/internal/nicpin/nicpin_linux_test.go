@@ -43,6 +43,15 @@ func (h *fakeHost) saw(prefix string) bool {
 	return false
 }
 
+// Our mark has to skip the tunnel's rule and survive Tailscale, which keeps only its own bits of a
+// connection's mark: with any of those set, replies would come back marked as something else.
+func TestPinMarkSkipsTheTunnelAndIsNothingToTailscale(t *testing.T) {
+	const tunnel, tailscale = 0xca6c, 0xff0000
+	if pinMark&tunnel != tunnel || pinMark == tunnel || pinMark&tailscale != 0 {
+		t.Fatalf("mark %#x", pinMark)
+	}
+}
+
 func TestAcquire_LinuxLooseReversePathTouchesNothing(t *testing.T) {
 	h := &fakeHost{sysctl: "0"}
 	stubRP(t, h, false)
@@ -97,8 +106,13 @@ func TestRemoveOrphansDropsLeftoverRulesButNotLiveOnes(t *testing.T) {
 	h := &fakeHost{sysctl: "1"}
 	stubRP(t, h, true)
 	RemoveOrphans()
-	if !h.saw("nft delete table inet "+rpTable) || !h.saw("iptables -w 5 -t mangle -D PREROUTING") {
+	if !h.saw("nft delete table inet " + rpTable) {
 		t.Fatalf("leftovers not removed: %v", h.calls)
+	}
+	for _, mark := range []string{"0x100ca6c", "0x1ca6c"} { // the second is an older version's
+		if !h.saw("iptables -w 5 -t mangle -D PREROUTING -m connmark --mark "+mark) || !h.saw("iptables -w 5 -t mangle -D OUTPUT -m mark --mark "+mark) {
+			t.Fatalf("leftovers with mark %s not removed: %v", mark, h.calls)
+		}
 	}
 	pin, err := Acquire(context.Background(), "104.21.24.200")
 	if err != nil {

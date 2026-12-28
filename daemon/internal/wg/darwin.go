@@ -12,6 +12,7 @@ import (
 
 	"golang.zx2c4.com/wireguard/tun"
 
+	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/platform"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/state"
 )
 
@@ -60,6 +61,7 @@ func takeDarwinExtra(tunnelKey string) *darwinSessionExtra {
 // Callers invoke it explicitly at startup; it is no longer an import side effect.
 func RestoreOrphanedState() {
 	restoreOrphanedDarwinDNSState()
+	platform.RestoreTCPOffload()
 }
 
 func (m *wireGuardGoManager) Start(ctx context.Context, profile state.WireGuardProfile) error {
@@ -73,6 +75,24 @@ func (m *wireGuardGoManager) Stop(ctx context.Context, profile state.WireGuardPr
 func (m *wireGuardGoManager) Status(ctx context.Context, profile state.WireGuardProfile) (state.WireGuardStatus, error) {
 	return m.statusDarwin(ctx, profile)
 }
+
+// firstTunnelNumber is far above what macOS deals out, which is the lowest free number. A daemon that
+// crashes takes its tunnel with it, while the lock goes on letting traffic into the one of that name:
+// no other program's may get it.
+const firstTunnelNumber = 200
+
+// createNumberedTunnel makes a utun of ours. The next numbers are for when a previous tunnel is still
+// on its way out, and any number at all is better than no VPN.
+func createNumberedTunnel(_ string, mtu int) (tun.Device, error) {
+	for n := firstTunnelNumber; n < firstTunnelNumber+10; n++ {
+		if dev, err := newTUN(fmt.Sprintf("utun%d", n), mtu); err == nil {
+			return dev, nil
+		}
+	}
+	return newTUN("utun", mtu)
+}
+
+var newTUN = tun.CreateTUN // for tests
 
 func (m *wireGuardGoManager) startDarwin(ctx context.Context, profile state.WireGuardProfile) error {
 	if strings.TrimSpace(profile.TunnelName) == "" {
@@ -110,7 +130,7 @@ func (m *wireGuardGoManager) startDarwin(ctx context.Context, profile state.Wire
 	}
 
 	// Create in-process TUN device (utun) and WireGuard device.
-	dev, tunDev, err := m.createInProcessDeviceWithFactory("utun", parsed.mtu, parsed.wgConfig, tun.CreateTUN, tunnelInfoFor("utun", parsed))
+	dev, tunDev, err := m.createInProcessDeviceWithFactory("utun", parsed.mtu, parsed.wgConfig, createNumberedTunnel, tunnelInfoFor("utun", parsed))
 	if err != nil {
 		m.removeSession(tunnelKey)
 		return err
@@ -398,7 +418,7 @@ func (m *wireGuardGoManager) stopDarwin(_ context.Context, profile state.WireGua
 	}
 
 	// Close the WireGuard device (also closes TUN and removes interface).
-	closeDevice(session.device)
+	m.closeSession(session)
 
 	m.logs.Add(state.LogInfo, state.SourceWireGuard, fmt.Sprintf("wireguard stopped for %s (%s)", profile.TunnelName, session.interfaceName))
 	return nil

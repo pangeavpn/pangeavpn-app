@@ -143,6 +143,16 @@ func (d *fakeDiag) tcpLookup(app, remote netip.AddrPort) ([]diagRow, error) {
 	return nil, nil
 }
 
+func (d *fakeDiag) udpLookup(app, remote netip.AddrPort, _ int) ([]diagRow, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err != nil {
+		return nil, d.err
+	}
+	rows := diagRowsFor(d.udp, protoUDP, app, remote)
+	return rows[:min(len(rows), 1)], nil
+}
+
 func (d *fakeDiag) dump(proto uint8, sport uint16, states uint32) ([]diagRow, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -492,6 +502,116 @@ func TestLinuxFakeUDPAmbiguity(t *testing.T) {
 	d.udp[3] = udpSock("[::]:3076", 1000, 6007, 6)
 	if got := c.Validate(check); got[0] {
 		t.Fatal("port joined by another socket still validates")
+	}
+}
+
+func TestLinuxFakeUDPSocket(t *testing.T) {
+	f := newFakeProcRoot(t)
+	stdTree(f)
+	d := stdDiag()
+	c := newFakeLinux(t, f.root, d)
+	owner := c.Classify(compileIn(t, linuxEnv(), exeGame), []FlowID{flowGameUDP})[0].Owner
+	if id, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err != nil || id == 0 || id != owner.SockID {
+		t.Fatalf("socket of the port = %#x, %v, want the owner's %#x", id, err, owner.SockID)
+	}
+	d.set(protoUDP, udpSock("10.64.0.2:3075", 1000, 5009, 0xa009))
+	if id, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err != nil || id != 0xa009 {
+		t.Fatalf("the port's next socket = %#x, %v", id, err)
+	}
+	d.set(protoUDP)
+	if id, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err != nil || id != 0 {
+		t.Fatalf("closed port = %#x, %v", id, err)
+	}
+	d.err = errDiagMalformed
+	if _, err := c.UDPSocket(flowGameUDP.App, flowGameUDP.Remote, 0); err == nil {
+		t.Fatal("a failed lookup passed for a closed port")
+	}
+}
+
+// What is sent on a socket that an ordinary program holds as well may be that program's: a child
+// inherits descriptors, and some programs are handed copies.
+func TestLinuxFakeSharedSocketTunnels(t *testing.T) {
+	// The owner of a process's directory says who it runs as, and here that is always this user.
+	uid := uint32(os.Getuid())
+	const (
+		inherited = 8001 // the shell opened it and started the game
+		handed    = 8002 // the game opened it, another program has a copy
+		family    = 8003 // the launcher and the game, both excluded
+		foreign   = 8004 // the other holder runs as someone else
+		own       = 8005
+		late      = 8006 // the other holder started after the last process listing
+	)
+	f := newFakeProcRoot(t)
+	f.add(fakeProc{pid: 1, start: 1, exe: "/sbin/init"})
+	f.add(fakeProc{pid: 1100, ppid: 1, start: 300, exe: "/usr/bin/bash", uid: uid, sockets: []uint32{inherited}})
+	f.add(fakeProc{pid: 1200, ppid: 1100, start: 400, exe: exeLauncher, uid: uid, sockets: []uint32{inherited, family}})
+	f.add(fakeProc{pid: 1201, ppid: 1200, start: 410, exe: exeGame, uid: uid, sockets: []uint32{inherited, handed, family, own, late}})
+	f.add(fakeProc{pid: 1202, ppid: 1200, start: 420, exe: exeGame, uid: uid + 1, sockets: []uint32{foreign}})
+	f.add(fakeProc{pid: 1300, ppid: 1, start: 500, exe: exeFirefox, uid: uid, sockets: []uint32{handed, foreign}, pipes: 3})
+	d := &fakeDiag{}
+	flow := func(proto uint8, ino uint32) FlowID {
+		return FlowID{Proto: proto, App: netip.AddrPortFrom(tunIP, uint16(ino)), Remote: netip.MustParseAddrPort("203.0.113.9:443")}
+	}
+	var flows []FlowID
+	for _, ino := range []uint32{inherited, handed, family, foreign, own} {
+		u := uid
+		if ino == foreign {
+			u++
+		}
+		app := netip.AddrPortFrom(tunIP, uint16(ino)).String()
+		d.addRows(protoTCP, tcpSock(app, "203.0.113.9:443", u, ino, uint64(ino)))
+		d.addRows(protoUDP, udpSock(app, u, ino, uint64(ino)<<16))
+		flows = append(flows, flow(protoTCP, ino), flow(protoUDP, ino))
+	}
+	c := newFakeLinux(t, f.root, d)
+	rules := compileIn(t, linuxEnv(), exeLauncher)
+	want := map[uint16]Verdict{inherited: VerdictTunnel, handed: VerdictTunnel, family: VerdictBypass, foreign: VerdictBypass, own: VerdictBypass}
+	for _, pass := range []string{"first look", "from the cache"} {
+		for i, r := range c.Classify(rules, flows) {
+			if v := want[flows[i].App.Port()]; r.Verdict != v || (r.Owner.PID != 0) != (v == VerdictBypass) {
+				t.Errorf("%s: proto %d socket %d = %+v, want %v", pass, flows[i].Proto, flows[i].App.Port(), r, v)
+			}
+		}
+	}
+
+	// Found by the last scan, so no new one is needed, but the other holder is news.
+	f.add(fakeProc{pid: 1400, ppid: 1, start: 600, exe: "/usr/bin/other", uid: uid, sockets: []uint32{late}})
+	d.addRows(protoTCP, tcpSock(flow(protoTCP, late).App.String(), "203.0.113.9:443", uid, late, late))
+	scans := c.scans.Load()
+	if r := c.Classify(rules, []FlowID{flow(protoTCP, late)})[0]; r.Verdict != VerdictTunnel || c.scans.Load() != scans {
+		t.Errorf("socket held by a program that has just started = %+v after %d scans", r, c.scans.Load()-scans)
+	}
+}
+
+func TestLinuxFakeUnreadableProgramTunnels(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	uid := uint32(os.Getuid())
+	for _, tc := range []struct {
+		name   string
+		asRoot bool
+		exe    string
+		want   Verdict
+	}{
+		{"as root", true, exeFirefox, VerdictTunnel},
+		{"without root many programs can't be read", false, exeFirefox, VerdictBypass},
+		{"on its way out it has no image any more", true, "", VerdictBypass},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeProcRoot(t)
+			f.add(fakeProc{pid: 1200, ppid: 1, start: 400, exe: exeGame, uid: uid, sockets: []uint32{8001}})
+			f.add(fakeProc{pid: 1300, ppid: 1, start: 500, exe: tc.exe, uid: uid})
+			fds := filepath.Join(f.dir(1300), "fd")
+			f.must(os.Chmod(fds, 0))
+			t.Cleanup(func() { os.Chmod(fds, 0o755) })
+			d := &fakeDiag{}
+			d.set(protoTCP, tcpSock(flowGame.App.String(), flowGame.Remote.String(), uid, 8001, 1))
+			c := newFakeLinux(t, f.root, d, func(cfg *linuxConfig) { cfg.asRoot = tc.asRoot })
+			if r := c.Classify(compileIn(t, linuxEnv(), exeGame), []FlowID{flowGame})[0]; r.Verdict != tc.want {
+				t.Fatalf("verdict %v beside a program whose descriptors can't be read, want %v", r.Verdict, tc.want)
+			}
+		})
 	}
 }
 

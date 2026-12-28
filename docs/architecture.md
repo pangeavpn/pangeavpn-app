@@ -23,7 +23,8 @@ port of the TypeScript module it names in its header.
 [Local API](#local-daemon-api) · [Control plane](#remote-control-plane) ·
 [Connection lifecycle](#connection-lifecycle) · [Data plane](#data-plane) ·
 [Kill switch](#kill-switch-and-lockdown) ·
-[Split tunnelling](#split-tunnelling) · [Health](#state-machine-and-health) ·
+[Split tunnelling](#split-tunnelling) ·
+[Beside Tailscale](#beside-tailscale) · [Health](#state-machine-and-health) ·
 [Process models](#process-models) · [Runtime data](#runtime-data) ·
 [Source map](#source-map)
 
@@ -137,7 +138,7 @@ client for the HTTP API registered in
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `GET` | `/ping` | Unauthenticated liveness check |
-| `GET` | `/status` | State, active transport, WireGuard counters, kill switch status, and the daemon's build revision and start time |
+| `GET` | `/status` | State, active transport, WireGuard counters, kill switch status, whether Tailscale answers DNS, and the daemon's build revision and start time |
 | `POST` | `/connect` | Connect with a selected profile and transport preference |
 | `POST` | `/disconnect` | Stop the tunnel, optionally keeping Lockdown |
 | `POST` | `/switch` | Replace the active profile without dropping the kill switch first |
@@ -437,10 +438,24 @@ extension has memory for.
 | Plain WireGuard | None. The tunnel dials the node directly and skips the loopback listener | Enabled on explicit user selection only |
 
 CDN never dials the node, so it keeps working when every node address is
-null-routed. It dials a CDN edge IP instead, and that IP is excluded from the
-tunnel like every other transport endpoint. Other sites served from the same
-edge IP therefore bypass the tunnel whenever the server offers CDN, whichever
-transport is active.
+null-routed. It dials a CDN edge IP instead. Many other sites are served from
+that same IP, so unlike a node's address it gets no route around the tunnel and
+no permit for every app: only the daemon's own sockets, bound to the physical
+network, may reach it from outside. Other apps reach those sites through the
+tunnel.
+
+Each node's edge has a hostname of its own, so a plain DNS lookup of it would
+tell the network which node is meant, and behind a lock it would get no answer.
+So `provision()` looks up the names it has no address for over DNS-over-HTTPS,
+this server's first and then the others', and gives the daemon the address. The
+edge still gets the name, in the handshake. The last good addresses stay in
+`settings.json` for when no lookup gets through. The wait is short (three
+seconds at most, plus one for the other servers), and it never fails a connect.
+With DNS-over-HTTPS switched off or blocked and no address known, the daemon gets
+the name and asks the system's resolver before the lock goes up, as it does for
+profiles from an older app. Under Lockdown the lock is up already and holds back
+both kinds of lookup, so CDN fails there until one has got through once. Nothing
+is looked up when the hub sends the address itself (`cdn.remoteIp`).
 
 CDN is also the transport that survives a filter that decrypts HTTPS, as many
 schools and offices run. The filter re-signs the edge's certificate with its own
@@ -481,8 +496,9 @@ calls standard OS networking tools where it has to.
 ## WireGuard and platform networking
 
 The daemon uses wireguard-go as a library on every supported platform. The
-tunnel is IPv4-only for now: it rejects IPv6 interface addresses, DNS servers
-and `AllowedIPs`, and the kill switch blocks non-loopback IPv6.
+tunnel is IPv4-only for now: it rejects IPv6 interface addresses and DNS servers,
+and leaves IPv6 `AllowedIPs` out (a config with no others is refused). The kill
+switch blocks non-loopback IPv6.
 
 | Platform | Tunnel and network setup | Kill switch | Managed daemon model |
 | --- | --- | --- | --- |
@@ -508,47 +524,187 @@ Because of that ordering, a failed connection fails closed. If every transport
 fails, the kill switch stays on until a disconnect or an explicit recovery
 clears it.
 
-**Forwarded traffic.** The lock also covers traffic the host forwards for guests
-(WSL2, Hyper-V NAT, Docker, libvirt), which never reaches the socket-level
-rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
-the tunnel interface; nftables and iptables carry a `forward` chain beside
-`output`. Frames bridged between containers on the same bridge keep working.
-VMs bridged straight onto the physical NIC sit below the host stack, and no
-platform can cover them. Guests may reach [excluded ranges](#split-tunnelling)
-too. On Linux the `forward` chain lets traffic from an excluded range through
-only as the reply to a connection a guest opened (conntrack's reply direction).
-A guest whose own subnet lies inside an excluded range therefore can't open
-connections to anywhere else off-tunnel. It is still an excluded destination,
-though, so connections other hosts open to it (a published or port-forwarded
-service, say) are forwarded and its replies pass.
+**Forwarded traffic.** The lock also covers traffic the host passes on for
+guests (WSL2, Hyper-V NAT, Docker, libvirt, a hotspot), which never reaches the
+socket-level rules. nftables and iptables carry a `forward` chain beside
+`output`; Windows is described below. Frames bridged between containers on the
+same bridge keep working. nftables lets guests reach each other only over
+bridges it has seen to lead nowhere off the host. Nothing passes over a bridge
+just made until the health loop's next look, a second or so later, and none at
+boot until the daemon runs. A bridge once seen to lead outside counts as one for
+as long as it exists and the lock is on. Guests may reach [excluded
+ranges](#split-tunnelling) too. On Linux the `forward` chain lets traffic from
+an excluded range through only as the reply to a connection a guest opened
+(conntrack's reply direction). A guest whose own subnet lies inside an excluded
+range therefore can't open connections to anywhere else off-tunnel. It is still
+an excluded destination, though, so connections other hosts open to it (a
+published or port-forwarded service, say) are forwarded and its replies pass.
+
+**Guests on Windows.** What the host merely routes is blocked at the `IPFORWARD`
+layers, except onto the tunnel. But Windows' own NAT, which WSL2, Hyper-V's
+"Default Switch", containers with Hyper-V isolation, connection sharing and Mobile
+hotspot go through, passes every WFP layer that knows IP addresses. Only as raw
+Ethernet frames, coming in at the host's adapter on the guest's network, can such
+traffic be stopped, and there it doesn't say where it will go. So the lock holds
+back all of it: a persistent filter with a boot-time twin blocks unicast IP frames
+at adapters with a Hyper-V address (`00-15-5D-…`), and another one those at an
+adapter with a shared connection. An adapter with such an address that is the
+machine's own way out, as in a VM, is excepted.
+
+A permit lets guests through while there is a tunnel and everything Windows would
+send to the internet goes into it, but for [excluded ranges](#split-tunnelling) and
+the VPN's servers. For that the daemon reads the whole routing table at every
+change of routes: a network's DHCP server can hand out a route for a part of the
+internet, and that one wins over the tunnel's. If there is one, guests stay
+offline and the log names it. The permit is in a dynamic WFP session, so it dies
+with the daemon. The results:
+
+- With the lock on and no tunnel, guests are offline, also towards the host's own
+  addresses and also with Allow LAN on. A process-isolated container is offline
+  for as long as the lock is on.
+- Devices on a shared connection (ICS, Mobile hotspot) are online beside a tunnel
+  only if it is the tunnel's own connection that is shared, and only with Allow LAN
+  on. Windows sends their traffic out of the connection that is shared, whatever the
+  routes say. But it forwards that traffic, so the `IPFORWARD` rules hold it: they
+  let it into the tunnel only, and the answers go to a private address, which takes
+  Allow LAN. The filter for these devices names the adapter, so for a hotspot that is
+  switched on while the daemon isn't running, those rules alone hold until it is.
+- If the tunnel's adapter goes behind the daemon's back, or another VPN takes the
+  default route, some of what guests send around that moment gets out: a few dozen
+  packets that Windows held back while it changed the routes (up to about 0.1 s), and
+  what follows until the daemon has heard of it (1 to 20 ms). When the daemon itself
+  takes the tunnel down, or crashes, nothing does.
+- Beside a tunnel, guests reach the local network directly even with Allow LAN
+  off, because the host's route there isn't through the tunnel. That includes DNS
+  if a guest asks a server on that network. WSL2 and the Default Switch ask the
+  host, whose own lookups the lock covers; a container with Hyper-V isolation is
+  given the network's servers. No filter without a kernel driver can tell this
+  traffic apart.
+
+**Guests the lock doesn't cover.** A guest with its own place on the physical
+network isn't covered on any platform: everything it sends, DNS included, leaves
+in the clear. That is a VM bridged onto the network card and, on Linux, also
+macvlan, macvtap (libvirt's "direct") and ipvlan L2 interfaces, the bridged
+adapters of VirtualBox and VMware, Open vSwitch ports, and a card moved into
+another network namespace. Most of them hand their frames straight to the card.
+Frames on a Linux bridge can pass the lock's `forward` chain, which lets them
+through on purpose. To keep such a guest behind the VPN, give it a NAT network.
+Guests that use this host as their router are covered, also when the card is a
+port of a bridge. WSL2 in mirrored mode (`networkingMode=mirrored`) isn't
+covered either, as far as we know: it shares the host's addresses instead of
+being forwarded, and the lock has never been tested with it.
+
+Two more ways lead past the lock on Linux. If the host's firewall uses an
+nftables flowtable (firewalld's `NftablesFlowtable`, off by default), a guest's
+connection that is already open can go on until it ends. And a program with root
+rights can write raw frames, or redirect them with tc or XDP.
+
+**A packet can be routed twice.** Another program's NAT rule or packet mark can
+turn a packet around after the `output` rules let it into the tunnel, so nftables
+judges it again by the interface it really leaves by. The iptables fallback
+doesn't: there such a rule still leads out.
 
 **At boot**, the lock has to be back before the network is. Windows installs
 boot-time twins of the persistent filters to cover the window before the Base
 Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
-`network-pre.target`. macOS enables pf from a LaunchDaemon whenever a kill
-switch anchor is on disk.
+`network-pre.target`, but after any firewall service, since those may start by
+emptying the kernel's rules; it tries three times before it gives up. macOS
+enables pf from a LaunchDaemon whenever a kill switch anchor is on disk. If
+`/etc/pf.conf` doesn't load, because another program left a mistake in it, the
+lock is loaded with a main ruleset of our own, at boot and by the daemon. The
+boot job does the same when a macOS update has put its own file back, without
+the lines that call the lock.
+
+**While it's on**, the health loop looks at the live rules every few seconds,
+connected or not, and puts them back if another program has flushed, edited,
+disabled or overruled them. That program needs root, and until the next look the
+traffic it let out is out. Reloading the lock never opens it: nftables keeps its
+chains and swaps their contents, iptables fills a second chain and changes over
+to it, and pf replaces an anchor's rules in one step. iptables does that in one
+transaction through `iptables-restore`, or command by command where that is
+missing or refuses a rule the lock can do without. That way takes seconds on a
+busy machine.
+
+If `nft` itself is removed while it holds the lock, iptables takes the lock over
+and the daemon has the kernel delete the nftables table, which outlives the
+program. If nftables refuses the rules, iptables holds the lock, and the log says
+why. A kernel that lacks only nftables' `fib` part gets the nftables lock without
+the second look at packets the system itself sends, which is logged too.
+
+**When a tunnel goes**, its permit goes first, so nothing is let into an
+interface that no longer exists. A daemon that crashes can't do that. macOS deals
+out the lowest free `utun` number, so there the tunnel asks for one from 200 on,
+and no other program's tunnel gets the name that the lock still lets through. On
+Windows the permit names the adapter by its LUID, and for guests by its index. It
+stays until the service has started again, some seconds later, and an adapter
+added in that time could be given the same index.
+
+**macOS can send around pf.** Apple's own apps and anything on `URLSession` or
+Network.framework may use its user-space network stack, whose packets pf never
+sees. macOS turns that off, and ends the connections it has, once pf holds an
+anchor that isn't Apple's. The daemon therefore hooks its anchor into pf at every
+start, long before there is a lock. Only right after the first install can a
+connection from before outlive that. It carries nothing new: a program that is
+suspended or was already closing it may still repeat the goodbye, or refuse what
+the server sends, from the real address, for a minute or two.
+
+The anchor's two block rules are `quick`: macOS adds rules after ours for
+Internet Sharing and virtual machines, and the last match would win.
+
+**Blocked IPv6 is diverted, not refused.** When a pf rule blocks an IPv6 packet,
+macOS 15 and older give the program that sent it no result, only a senseless
+number. Programs written in Go crash over that, Tailscale and our own among them.
+A diverted packet counts as sent. So the anchor sends such packets towards the
+loopback interface, and its first rule drops them there. Whatever isn't diverted
+still meets the block.
+
+**Closed ports stay silent on Windows.** Windows answers a packet for a closed
+port, or for a connection that ended before the lock, with a reset or "port
+unreachable" from the real address. The layers that hold connections back don't
+see those answers, so the lock drops them at the layers that do, everywhere but
+on loopback. Windows Firewall does the same, unless it is off. If Windows
+refuses these filters, the lock goes on without them.
+
+**Old connections end with the lock on Windows.** A TCP connection from before
+the lock carries no more data, but Windows may give it up minutes later and tell
+the server so with a reset, from the real address. So when the lock goes on, it
+closes each IPv4 connection that it doesn't permit; programs hear at once that
+theirs was cut off. For a moment all IPv4 TCP is held back, or closing them would
+send those same resets. Windows has no call to close an IPv6 connection. The lock
+holds back IPv6 TCP packets for as long as it is on, except Tailscale's.
 
 **Allow LAN** opens the local ranges but not the resolvers on them. DNS and
-DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every platform,
-because a router that forwards lookups upstream is a DNS leak. A resolver named
-in the profile is routed into the tunnel, so it doesn't need a permit of its
-own. On macOS the pf anchor also blocks unsolicited inbound traffic, letting in
-only loopback, the DHCP reply and (under Allow LAN) the LAN. It flushes pf's
-state table when the lock first lands, so connections opened earlier can't
-outlive it.
+DNS-over-TLS (ports 53 and 853) to a LAN address stay blocked on every
+platform, because a router that forwards lookups upstream is a DNS leak. On
+Windows that goes for the machine's own programs, not for guests (see above).
+A resolver named in the profile gets a route of its own into the tunnel,
+whatever else is carved out, so it doesn't need a permit. On macOS the pf
+anchor also blocks unsolicited inbound traffic, letting in only loopback, the
+DHCP reply and (under Allow LAN) the LAN. It flushes pf's state table when the
+lock first lands, so connections opened earlier can't outlive it.
 
 **During a session**, the local permit endpoint only accepts addresses that a
 stored profile already carries (the hub, and the transports the hub handed out).
 Any other address is refused, since the hub is reachable through the tunnel at
 that point.
 
+**What can get a permit.** An address that is open to every app has to be public
+and must not be a resolver of a stored profile, whether a profile, a lookup or
+the saved lock named it, and with or without a session. A name opens eight
+addresses at most. An answer without a public address, such as a captive portal
+gives, counts as a failed lookup.
+
 **Lockdown mode** keeps the kill switch on after disconnect, deliberately, and
-records that choice in `killswitch-state.json`. The retained lock permits only
-the hub. The departing server's endpoints and the dead tunnel's interface permit
-are both removed, since macOS reuses utun numbers and Windows can reuse an
-interface index. On startup the daemon tells an intentional lock apart from
-stale firewall state, tries to adopt an existing tunnel, and cleans up stale
-platform state when it's safe to.
+records that choice in `killswitch-state.json`. On Linux, a daemon that holds a
+lock writes that file again if it is deleted or spoilt. So `--clear-killswitch`
+beside a running daemon opens the lock only until the health loop's next look:
+stop the daemon first. The retained lock permits the hub, and any node the app
+then tries as a way to the hub, which stays permitted until the next connect,
+disconnect or daemon restart. The departing server's endpoints and the dead
+tunnel's interface permit are both removed, since macOS reuses utun numbers and
+Windows can reuse an interface index. On startup the daemon tells an intentional
+lock apart from stale firewall state, tries to adopt an existing tunnel, and
+cleans up stale platform state when it's safe to.
 
 ## Split tunnelling
 
@@ -578,28 +734,36 @@ classifier finds the socket that owns it (IP Helper tables on Windows,
 ancestors it was seen starting under. If the owner or a recorded ancestor
 matches an excluded app, the flow ends in userspace (TCP in a gVisor stack, UDP
 in a small NAT) and the daemon re-sends it from its own socket, pinned to the
-physical interface. Everything else, and anything the engine can't attribute
-with certainty, goes into the tunnel unchanged. The daemon's own process tree
-and the desktop app never bypass.
+physical interface. Everything else goes into the tunnel unchanged, and so does
+a flow whose owner the engine can't name. The daemon's own process tree and the
+desktop app never bypass.
+
+What the engine names is a socket, not the program behind each packet. TCP is
+looked up by both ends of the connection, UDP by its source port alone, and a
+port keeps its verdict for as long as its socket stays the same. Linux checks
+that before every send, Windows and macOS four times a second. The limits below
+say what can still get past.
 
 | Platform | Off-tunnel sockets | What the kill switch permits |
 | --- | --- | --- |
 | Windows | `IP_UNICAST_IF` on the physical interface | The daemon image (`ALE_APP_ID`), on any interface but the tunnel |
 | macOS | Opened by a root broker (`--split-egress-broker`) running under the `_pangeasplit` group, with `IP_BOUND_IF` | Traffic of that group, which has no members |
-| Linux | `SO_MARK 0x1ca6c`, which skips the tunnel's policy-routing rule | Packets carrying that mark |
+| Linux | `SO_MARK 0x100ca6c`, which skips the tunnel's policy-routing rule | Packets carrying that mark |
 
 On macOS, a socket pinned with `IP_BOUND_IF` has no route once the tunnel's
 `0.0.0.0/1` is installed: XNU's last-resort lookup of the unscoped default
 matches that `/1`, and configd never scopes the primary interface's own default.
 So while apps are excluded and a tunnel is up (the egress permit's condition),
-the daemon keeps a scoped copy of the primary default (`route add -ifscope <if>
--proto2 default <gw>`). It follows the gateway and the primary interface, and it
-is removed when it stops being wanted, on shutdown, and after a crash at the next
-start or by the uninstaller. On the primary interface the kernel prefers it to
-configd's default even for unscoped lookups, which is why it must track configd;
-it lags by at most one refresh. A copy left on an interface that lost primary
-status is only removed on a later refresh, because configd may have just taken
-that key over. `RTF_PROTO2` lets the daemon's routing-table readers tell it apart.
+or while the lock steers [Tailscale's packets](#beside-tailscale), the daemon
+keeps a scoped copy of the primary default (`route add -ifscope <if> -proto2
+default <gw>`). The two share one copy, which goes when neither wants it. It
+follows the gateway and the primary interface, and it is removed when it stops
+being wanted, on shutdown, and after a crash at the next start or by the
+uninstaller. On the primary interface the kernel prefers it to configd's default
+even for unscoped lookups, which is why it must track configd; it lags by at
+most one refresh. A copy left on an interface that lost primary status is only
+removed on a later refresh, because configd may have just taken that key over.
+`RTF_PROTO2` lets the daemon's routing-table readers tell it apart.
 
 The split permits live only in the kill switch's memory. A restarted daemon
 never re-arms them from disk; each bring-up applies them again from
@@ -612,7 +776,8 @@ paths or ranges.
 Limits of this version:
 
 - Lookups through the system resolver, and all traffic to ports 53 and 853, stay
-  in the tunnel. Geo-DNS may therefore pick servers near the VPN exit, and a
+  in the tunnel, except where a Tailscale network overrides DNS servers or has a
+  subnet router in front of the resolver (see Beside Tailscale). Geo-DNS may therefore pick servers near the VPN exit, and a
   captive-portal login through an excluded browser fails while the tunnel is
   down.
 - Excluded apps get no IPv6 and no relayed ICMP errors, and they only bypass
@@ -626,11 +791,29 @@ Limits of this version:
   the tunnel until it closes. Tunnelled UDP ports are dropped from the table and
   reclassified on their next datagram. Removing an app resets its bypassed TCP
   connections, which reconnect through the VPN.
+- On Windows and macOS, a program that opens a UDP port right after an excluded
+  app gave it up can send beside the VPN until the next check, up to about a
+  third of a second. Linux looks before it sends, so there it takes a port both
+  hold open at once (`SO_REUSEPORT`). In return, what an app sends just before it
+  closes its socket goes through the tunnel on Linux.
+- UDP from a container, a VM or a hotspot guest keeps its source port, which may
+  be one an excluded app has open. Linux tells the two apart by the TTL, which
+  the way through the host lowers by one. A guest that raises its own TTL gets
+  past that, and so does any guest of a machine whose firewall rewrites it. An
+  excluded app that sets a TTL of its own keeps that UDP in the tunnel. Windows
+  and macOS have no such check, and guests are untested there.
+- On Linux, a socket that an ordinary program of the same user holds too, by
+  inheriting it or by being handed a copy, goes through the tunnel. The engine
+  looks for that once, when the socket first sends, so it misses a copy made
+  later, and any held by another user's program. Windows and macOS name one
+  process per socket, so sharing goes unnoticed there.
 - Exclusion passes to child processes only if the daemon saw the parent alive.
   Launchers that exit at once don't pass it on; the app picker uses folder rules
   for those.
 - Bypassed traffic is proxied: the app sees the tunnel address as its own, gets
   no unsolicited inbound traffic, and loses TOS/ECN marks.
+- Tailscale can't be excluded, nor does a folder rule cover it. It works through
+  the tunnel, and it may answer the lookups of every app.
 - On Linux every server switch recreates the device, which resets excluded
   connections, and strict reverse-path filtering (`rp_filter=1`) drops bypass
   replies; the daemon reports it as `strictReversePath` and changes nothing.
@@ -646,6 +829,121 @@ Limits of this version:
   possible: a translocated macOS bundle only counts on Gatekeeper's own
   read-only mount, and on Linux a process in another mount namespace only
   matches when its image is the excluded file itself, by inode.
+
+## Beside Tailscale
+
+A user's own Tailscale app keeps working while the VPN is up, with nothing to
+set. It has two halves, and both need help. Apps reach the tailnet through
+Tailscale's interface, which the lock would drop. Tailscale's own encrypted
+packets avoid every other tunnel on purpose, so they'd leave by the physical
+interface, where the lock drops them too.
+
+- **Into Tailscale's interface** the lock permits only tailnet addresses
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the private ranges its subnet
+  routers offer. The MagicDNS resolver is one of those addresses, so port 53 is
+  open there, also to a resolver behind a subnet router. On Windows the permit
+  comes and goes with the tunnel's.
+- **Out of Tailscale** everything goes through our tunnel, except to what you
+  opened yourself: with Allow LAN or an excluded range, a peer there is reached
+  directly. No permit is opened on the physical interface for Tailscale.
+
+Tailscale's servers and peers see its packets come from the VPN's address. It also
+tells them the addresses the machine has, though, and that includes a global IPv6
+address of the network card. If the router gave Tailscale a port mapping before the
+VPN came up, they keep hearing the home's public IPv4 address, and what peers send
+there arrives beside the VPN, encrypted: on Linux for two hours at most. On macOS
+Tailscale can also get or renew one while Allow LAN is on.
+
+| Platform | Finding the interface | Carrying Tailscale's own packets |
+| --- | --- | --- |
+| Linux | By name, `tailscale0`, for the host and its guests | An ip rule at 1290, ahead of Tailscale's, sends its mark (`0x80000/0xff0000`) to table `51820` |
+| Windows | By its fixed adapter GUID, looked up on each health tick because the LUID changes when Tailscale restarts | Tailscale binds to whichever interface has the cheapest `0.0.0.0/0`, so the tunnel gets that route |
+| macOS | By its `fd7a:115c:a1e0::/48` address, as interface numbers change | Tailscale ties its sockets to the physical interface and refuses tunnels, so pf steers what they send into the tunnel |
+
+On Linux three more things keep Tailscale from opening a way round:
+
+- Its subnet routes come before our table. One that covers the address of a VPN
+  resolver would take every lookup to that network, so each resolver at a private
+  address has an ip rule at 1291 into table `51820`.
+- Where programs don't ask systemd-resolved, whether it runs or not, Tailscale
+  writes `/etc/resolv.conf` itself, and so do we. It sets the file it finds aside
+  and forwards public names to the resolvers in there. It does so with ours too,
+  and takes the VPN's resolvers from it. A disconnect puts back the file that was
+  there before either of us, and the health tick writes ours again when another
+  program, such as NetworkManager, has written a new one. It also writes ours once
+  more after Tailscale has set it aside, since Tailscale may have read the old one
+  just before and would go on asking the network's resolvers.
+- Where the LAN is open, the lock drops what Tailscale would ask the router for a
+  port mapping with: UDP 1900 and 5351, and all its own TCP to LAN addresses. A
+  Tailscale control server at such an address is therefore out of reach.
+
+On Windows the tunnel already has that route when nothing is carved out of
+`AllowedIPs`. With Allow LAN (the default) or excluded ranges it doesn't, so while
+Tailscale runs the daemon adds one, the anchor. A carved-out range that only the
+default route served until then first gets a side route to the gateway. One that
+another route serves (the LAN's own, a Tailscale subnet route, another VPN) is left
+to it. If another VPN holds the default route itself, it serves all of them: there
+is no anchor then, and Tailscale stays blocked until that VPN is off. Side routes
+carry route metric 51820, which loses to any other route for the same range and
+lets a restarted daemon find and remove them. They go in before the anchor and
+come out after it, and if one can't be added there is no anchor either.
+
+On macOS no route can bring Tailscale's sockets into the tunnel, so the lock does.
+While a Tailscale process runs, a `route-to` rule in the anchor's last child
+(`steer`) catches TCP and UDP that a local socket sends to a public address out of
+any interface but the tunnel, and that every earlier rule refused. A `nat` rule
+gives those packets the tunnel's address and keeps their port. It has to sit in a
+nat anchor, so it is under `com.apple/pangeavpn.tailscale`, which every Mac's
+`pf.conf` evaluates. The state it makes is bound to the tunnel, or pf would match
+it on the physical interface and let the flow's next packet out there. Steering
+waits for the process and not for Tailscale's address, because Tailscale signs in
+through us. The rules live in kernel memory only: the boot job never loads them.
+
+Two more things go with steering, and end with it. The tunnel can't cut up the
+large TCP segments macOS leaves to the network card, so the daemon turns that
+offload off for the whole Mac (`net.inet.tcp.tso`) and notes it in
+`tcp-offload-off`, for the next start to undo after a crash. And replies larger
+than the tunnel's MTU arrive in fragments, which match no state on their own, so a
+`scrub` rule puts them together first (`no-df`, as some senders forbid
+fragmenting even what they fragmented).
+
+Limits:
+
+- A Tailscale exit node can't be used beside the VPN. No public address may enter
+  Tailscale's interface, so choosing one can block the internet until it is turned
+  off, but never takes the VPN's place. On Windows the addresses the lock permits
+  everywhere are the exception: excluded ranges, the VPN server and the hub. Name
+  lookups are one everywhere: with MagicDNS on, the exit node answers them.
+- With the lock on and no tunnel up, the tailnet is unreachable, except that with
+  Allow LAN on, peers on the same network can still be reached, but not for DNS
+  (ports 53 and 853).
+- With "Override DNS servers" on in the tailnet, Tailscale makes MagicDNS the
+  resolver for every name, not only the tailnet's. While the tunnel is up, the
+  tailnet's nameservers then see the public names too, and look them up over their
+  own connection: on Windows and macOS instead of the VPN's resolver or your
+  Custom DNS, on Linux with systemd-resolved beside it. The apps show a notice
+  while that is so
+  (`tailscaleDns` in `/status`). They can't with Tailscale's own Mac app, nor on
+  Linux without systemd-resolved where the local network sets no search domain:
+  there the system looks the same with and without the override.
+- With Allow LAN on, what apps send to an address in `100.64.0.0/10` that Tailscale
+  has no route for goes to the router in the clear. While Tailscale is off, that is
+  every tailnet address; otherwise it is one that belongs to no peer any more.
+- Guests (WSL2, Docker) and serving as a subnet router or exit node:
+  - Linux: both work. A subnet router needs Allow LAN, as guests do under iptables,
+    and what an exit node's users send leaves through the VPN.
+  - Windows: guests reach the tailnet while there is a tunnel, and nothing without
+    one. Serving works, because Tailscale does it with ordinary sockets: what it
+    serves leaves through our tunnel, or for the LAN with Allow LAN on.
+  - macOS: neither works while the lock is on.
+- On Linux, uploads to the tailnet crawl with a tunnel MTU below 1340, which is what
+  Shadowsocks gives: Tailscale sends in batches that don't fit then.
+- On macOS, steering applies to any program that ties a socket to the physical
+  interface, not only Tailscale: while Tailscale runs, such traffic goes through
+  the tunnel instead of being dropped.
+- On macOS, a tailnet with IPv6 switched off isn't recognised, as only the
+  address in `fd7a:115c:a1e0::/48` tells Tailscale's interface from another
+  VPN's. Tailscale signs in, but apps can't reach the tailnet.
 
 ## State machine and health
 
@@ -697,16 +995,16 @@ session rekeying every two minutes while nothing the user does gets through. A
 browser reports that as a DNS probe error, on a connection the app still calls
 connected.
 
-So every 30 seconds the loop also resolves something over the tunnel, asking the
-session's own resolvers for the root NS set. The query is raw UDP and bypasses
-the OS resolver, so it tests the tunnel rather than host name resolution (the
-check above covers that). Any well-formed reply counts, even an error RCODE: the
-probe only asks whether the round trip happens, not whether the resolver liked
-the question.
+So every 8 to 22 seconds, at random, the loop also resolves something over the
+tunnel, asking the session's own resolvers for the root NS set. The query is raw
+UDP and bypasses the OS resolver, so it tests the tunnel rather than host name
+resolution (the check above covers that). Any well-formed reply counts, even an
+error RCODE: the probe only asks whether the round trip happens, not whether the
+resolver liked the question.
 
-Three failed rounds in a row rebuild the session. A five-minute cooldown between
-probe-driven rebuilds stops a node that answers handshakes but never carries
-traffic from being rebuilt in a loop.
+Two failed rounds in a row rebuild the session, or one right after a resume. A
+five-minute cooldown between probe-driven rebuilds stops a node that answers
+handshakes but never carries traffic from being rebuilt in a loop.
 
 ### Recovery
 
@@ -767,7 +1065,7 @@ Depending on the mode, the directory holds:
 | `killswitch-state.json` | Persistent Lockdown intent |
 | `transport-memory.json` | Last-good transport per network fingerprint |
 | `split-tunnel.json` | Split-tunnel settings: excluded app paths and IPv4 ranges. The uninstaller removes it |
-| `settings.json` | Desktop settings, plus what a blocked client falls back on: the last server and hub IP, the node list, edge relays, control-plane REALITY and Shadowsocks credentials, and the dead-drop sequence number |
+| `settings.json` | Desktop settings, plus what a blocked client falls back on: the last server and hub IP, the node list, the CDN edges' last addresses, edge relays, control-plane REALITY and Shadowsocks credentials, and the dead-drop sequence number |
 | `logs/daemon.log` | Persistent daemon log |
 | `logs/daemon-crash.log` | Crash diagnostics |
 

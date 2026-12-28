@@ -1,0 +1,1058 @@
+Every rule of the lock, by state. Written by: go test ./internal/platform -run WrittenDown -update-rules
+Read a change here as what it is: one more way out, or one less.
+
+======== lockdown, no VPN
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connecting
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    ip daddr 203.0.113.10 accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 203.0.113.10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto { tcp udp } to 203.0.113.10
+pass out quick inet6 proto { tcp udp } to 2001:db8::10
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    ip daddr 203.0.113.10 accept
+    meta nfproto ipv4 oifname "utun9" accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 203.0.113.10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto { tcp udp } to 203.0.113.10
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected, Allow LAN
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    ip daddr 203.0.113.10 accept
+    meta nfproto ipv4 oifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } udp dport { 1900, 5351 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } meta l4proto tcp drop
+    ip daddr 10.0.0.0/8 accept
+    ip daddr 172.16.0.0/12 accept
+    ip daddr 192.168.0.0/16 accept
+    ip daddr 169.254.0.0/16 accept
+    ip daddr 224.0.0.0/4 accept
+    ip daddr 255.255.255.255/32 accept
+    ip daddr 100.64.0.0/10 accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    ip daddr 10.0.0.0/8 accept
+    ip daddr 172.16.0.0/12 accept
+    ip daddr 192.168.0.0/16 accept
+    ip daddr 169.254.0.0/16 accept
+    ip daddr 224.0.0.0/4 accept
+    ip daddr 255.255.255.255/32 accept
+    ip daddr 100.64.0.0/10 accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 203.0.113.10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 1900 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 5351 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p tcp -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 172.16.0.0/12 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 169.254.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 224.0.0.0/4 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 255.255.255.255/32 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 100.64.0.0/10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 10.0.0.0/8 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 172.16.0.0/12 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 169.254.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 224.0.0.0/4 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 255.255.255.255/32 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 100.64.0.0/10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto { tcp udp } to 203.0.113.10
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+block out quick inet proto { tcp udp } to 10.0.0.0/8 port { 53 853 }
+block out quick inet proto { tcp udp } to 172.16.0.0/12 port { 53 853 }
+block out quick inet proto { tcp udp } to 192.168.0.0/16 port { 53 853 }
+block out quick inet proto { tcp udp } to 169.254.0.0/16 port { 53 853 }
+block out quick inet proto { tcp udp } to 224.0.0.0/4 port { 53 853 }
+block out quick inet proto { tcp udp } to 255.255.255.255/32 port { 53 853 }
+block out quick inet proto { tcp udp } to 100.64.0.0/10 port { 53 853 }
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fe80::/10 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to ff02::/16 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag PANGEA_DROP
+pass out quick inet to 10.0.0.0/8
+pass in quick inet from 10.0.0.0/8
+pass out quick inet to 172.16.0.0/12
+pass in quick inet from 172.16.0.0/12
+pass out quick inet to 192.168.0.0/16
+pass in quick inet from 192.168.0.0/16
+pass out quick inet to 169.254.0.0/16
+pass in quick inet from 169.254.0.0/16
+pass out quick inet to 224.0.0.0/4
+pass out quick inet to 255.255.255.255/32
+pass out quick inet to 100.64.0.0/10
+pass in quick inet from 100.64.0.0/10
+pass out quick inet6 to fe80::/10
+pass in quick inet6 from fe80::/10
+pass out quick inet6 to ff02::/16
+pass out quick inet6 to fc00::/7
+pass in quick inet6 from fc00::/7
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== lockdown, Allow LAN
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } udp dport { 1900, 5351 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } meta l4proto tcp drop
+    ip daddr 10.0.0.0/8 accept
+    ip daddr 172.16.0.0/12 accept
+    ip daddr 192.168.0.0/16 accept
+    ip daddr 169.254.0.0/16 accept
+    ip daddr 224.0.0.0/4 accept
+    ip daddr 255.255.255.255/32 accept
+    ip daddr 100.64.0.0/10 accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    ip daddr 10.0.0.0/8 accept
+    ip daddr 172.16.0.0/12 accept
+    ip daddr 192.168.0.0/16 accept
+    ip daddr 169.254.0.0/16 accept
+    ip daddr 224.0.0.0/4 accept
+    ip daddr 255.255.255.255/32 accept
+    ip daddr 100.64.0.0/10 accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 1900 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 5351 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p tcp -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 172.16.0.0/12 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 169.254.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 224.0.0.0/4 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 255.255.255.255/32 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 100.64.0.0/10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 10.0.0.0/8 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 172.16.0.0/12 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 169.254.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 224.0.0.0/4 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 255.255.255.255/32 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 100.64.0.0/10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+block out quick inet proto { tcp udp } to 10.0.0.0/8 port { 53 853 }
+block out quick inet proto { tcp udp } to 172.16.0.0/12 port { 53 853 }
+block out quick inet proto { tcp udp } to 192.168.0.0/16 port { 53 853 }
+block out quick inet proto { tcp udp } to 169.254.0.0/16 port { 53 853 }
+block out quick inet proto { tcp udp } to 224.0.0.0/4 port { 53 853 }
+block out quick inet proto { tcp udp } to 255.255.255.255/32 port { 53 853 }
+block out quick inet proto { tcp udp } to 100.64.0.0/10 port { 53 853 }
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fe80::/10 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to ff02::/16 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag PANGEA_DROP
+pass out quick inet to 10.0.0.0/8
+pass in quick inet from 10.0.0.0/8
+pass out quick inet to 172.16.0.0/12
+pass in quick inet from 172.16.0.0/12
+pass out quick inet to 192.168.0.0/16
+pass in quick inet from 192.168.0.0/16
+pass out quick inet to 169.254.0.0/16
+pass in quick inet from 169.254.0.0/16
+pass out quick inet to 224.0.0.0/4
+pass out quick inet to 255.255.255.255/32
+pass out quick inet to 100.64.0.0/10
+pass in quick inet from 100.64.0.0/10
+pass out quick inet6 to fe80::/10
+pass in quick inet6 from fe80::/10
+pass out quick inet6 to ff02::/16
+pass out quick inet6 to fc00::/7
+pass in quick inet6 from fc00::/7
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected, excluded range
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } udp dport { 1900, 5351 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } meta l4proto tcp drop
+    ip daddr 198.51.100.0/24 accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    ip daddr 198.51.100.0/24 accept
+    ip saddr 198.51.100.0/24 ct direction reply accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 1900 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 5351 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p tcp -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 198.51.100.0/24 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 198.51.100.0/24 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -s 198.51.100.0/24 -m conntrack --ctdir REPLY -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+block out quick inet proto { tcp udp } to 198.51.100.0/24 port { 53 853 }
+pass out quick inet to 198.51.100.0/24
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected, excluded app
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    meta nfproto ipv4 meta mark 0x100ca6c accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -m mark --mark 0x100ca6c -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+block out quick inet proto { tcp udp } to any port { 53 853 } group 4242
+pass out quick inet proto { tcp udp } from any to any group 4242
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected, server behind a shared address
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    ip daddr 198.51.100.80 meta mark 0x100ca6c accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 198.51.100.80 -m mark --mark 0x100ca6c -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+block out quick inet proto { tcp udp } to 198.51.100.80 port { 53 853 }
+pass out quick inet proto tcp to 198.51.100.80 group 4242
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected, containers on a bridge of their own
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    meta oifkind "bridge" oifname { "docker0" } accept
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    meta oifkind "bridge" oifname { "docker0" } accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== connected, the host's card is in a bridge
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    iifname "br0" oifname "br0" ether daddr != 02:00:00:00:00:01 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== all at once
+---- nftables
+table inet pangeavpn_killswitch {
+  chain host_rules {
+    oifname "lo" accept
+    meta nfproto ipv4 udp sport 68 udp dport 67 ip daddr 255.255.255.255 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    ip daddr 203.0.113.10 accept
+    meta nfproto ipv4 oifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } udp dport { 1900, 5351 } drop
+    meta mark & 0xff0000 == 0x80000 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255/32, 100.64.0.0/10 } meta l4proto tcp drop
+    meta nfproto ipv4 meta mark 0x100ca6c accept
+    ip daddr 198.51.100.80 meta mark 0x100ca6c accept
+    ip daddr 10.0.0.0/8 accept
+    ip daddr 172.16.0.0/12 accept
+    ip daddr 192.168.0.0/16 accept
+    ip daddr 169.254.0.0/16 accept
+    ip daddr 224.0.0.0/4 accept
+    ip daddr 255.255.255.255/32 accept
+    ip daddr 100.64.0.0/10 accept
+    ip daddr 198.51.100.0/24 accept
+    drop
+  }
+  chain output {
+    type filter hook output priority 0; policy drop;
+
+    goto host_rules
+  }
+  chain leaving {
+    type filter hook postrouting priority 99; policy accept;
+
+    meta oifkind "bridge" oifname { "docker0", "virbr0" } accept
+    fib saddr type local goto host_rules
+    meta skuid != 4294967295 goto host_rules
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    meta oifkind "bridge" oifname { "docker0", "virbr0" } accept
+    iifname "br0" oifname "br0" ether daddr != 02:00:00:00:00:01 accept
+    oifname "tailscale0" ip daddr { 100.64.0.0/10, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    oifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 accept
+    oifname "tailscale0" drop
+    meta nfproto ipv4 oifname "utun9" accept
+    meta nfproto ipv4 iifname "utun9" accept
+    udp dport { 53, 853 } drop
+    tcp dport { 53, 853 } drop
+    ip daddr 10.0.0.0/8 accept
+    ip daddr 172.16.0.0/12 accept
+    ip daddr 192.168.0.0/16 accept
+    ip daddr 169.254.0.0/16 accept
+    ip daddr 224.0.0.0/4 accept
+    ip daddr 255.255.255.255/32 accept
+    ip daddr 100.64.0.0/10 accept
+    ip daddr 198.51.100.0/24 accept
+    ip saddr 198.51.100.0/24 ct direction reply accept
+    drop
+  }
+}
+---- iptables
+ip6tables -w 5 -A PANGEAVPN_KS6 -o lo -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -o lo -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --sport 68 --dport 67 -d 255.255.255.255 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 203.0.113.10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 1900 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p udp --dport 5351 -j DROP
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32,100.64.0.0/10 -m mark --mark 0x80000/0xff0000 -p tcp -j DROP
+iptables -w 5 -A PANGEAVPN_KS -m mark --mark 0x100ca6c -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 198.51.100.80 -m mark --mark 0x100ca6c -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 10.0.0.0/8 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 172.16.0.0/12 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 169.254.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 224.0.0.0/4 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 255.255.255.255/32 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 100.64.0.0/10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -d 198.51.100.0/24 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS -j DROP
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -m physdev --physdev-is-bridged -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+ip6tables -w 5 -A PANGEAVPN_KS6_FWD -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -m physdev --physdev-is-bridged -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -d 100.64.0.0/10,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -o tailscale0 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -o utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -i utun9 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p udp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 53 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -p tcp --dport 853 -j DROP
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 10.0.0.0/8 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 172.16.0.0/12 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 192.168.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 169.254.0.0/16 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 224.0.0.0/4 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 255.255.255.255/32 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 100.64.0.0/10 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -d 198.51.100.0/24 -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -s 198.51.100.0/24 -m conntrack --ctdir REPLY -j ACCEPT
+iptables -w 5 -A PANGEAVPN_KS_FWD -j DROP
+---- pf
+block out quick on lo0 all tagged PANGEA_DROP
+pass out quick on lo0 all no state
+pass in quick on lo0 all no state
+anchor "tailscale"
+pass out quick inet proto { tcp udp } to 203.0.113.10
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick on utun9 all keep state (if-bound)
+block out quick inet proto { tcp udp } to 10.0.0.0/8 port { 53 853 }
+block out quick inet proto { tcp udp } to 172.16.0.0/12 port { 53 853 }
+block out quick inet proto { tcp udp } to 192.168.0.0/16 port { 53 853 }
+block out quick inet proto { tcp udp } to 169.254.0.0/16 port { 53 853 }
+block out quick inet proto { tcp udp } to 224.0.0.0/4 port { 53 853 }
+block out quick inet proto { tcp udp } to 255.255.255.255/32 port { 53 853 }
+block out quick inet proto { tcp udp } to 100.64.0.0/10 port { 53 853 }
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fe80::/10 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to ff02::/16 port { 53 853 } no state tag PANGEA_DROP
+pass out quick on ! lo0 route-to lo0 inet6 proto { tcp udp } to fc00::/7 port { 53 853 } no state tag PANGEA_DROP
+pass out quick inet to 10.0.0.0/8
+pass in quick inet from 10.0.0.0/8
+pass out quick inet to 172.16.0.0/12
+pass in quick inet from 172.16.0.0/12
+pass out quick inet to 192.168.0.0/16
+pass in quick inet from 192.168.0.0/16
+pass out quick inet to 169.254.0.0/16
+pass in quick inet from 169.254.0.0/16
+pass out quick inet to 224.0.0.0/4
+pass out quick inet to 255.255.255.255/32
+pass out quick inet to 100.64.0.0/10
+pass in quick inet from 100.64.0.0/10
+pass out quick inet6 to fe80::/10
+pass in quick inet6 from fe80::/10
+pass out quick inet6 to ff02::/16
+pass out quick inet6 to fc00::/7
+pass in quick inet6 from fc00::/7
+block out quick inet proto { tcp udp } to 198.51.100.0/24 port { 53 853 }
+pass out quick inet to 198.51.100.0/24
+block out quick inet proto { tcp udp } to any port { 53 853 } group 4242
+pass out quick inet proto { tcp udp } from any to any group 4242
+block out quick inet proto { tcp udp } to 198.51.100.80 port { 53 853 }
+pass out quick inet proto tcp to 198.51.100.80 group 4242
+anchor "steer"
+pass out quick on ! lo0 route-to lo0 inet6 all no state tag PANGEA_DROP
+block out quick all
+block in quick all
+
+======== no Tailscale
+---- pf Tailscale's anchor
+---- pf steering anchor
+---- pf translation
+
+======== Tailscale up, no VPN
+---- pf Tailscale's anchor
+pass out quick on utun4 inet to { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
+pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state
+pass in quick on utun4 inet from { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
+pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state
+pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP
+block quick on utun4 all
+---- pf steering anchor
+---- pf translation
+
+======== Tailscale starting, connected
+---- pf Tailscale's anchor
+pass out quick on utun9 inet proto { tcp udp } all tagged PANGEA_STEER keep state (if-bound)
+block return-rst out quick on utun9 inet proto tcp all tagged PANGEA_STEER
+---- pf steering anchor
+block out quick inet to { 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 224.0.0.0/4 255.255.255.255/32 100.64.0.0/10 }
+pass out quick on ! utun9 route-to utun9 inet proto { tcp udp } all user != unknown no state tag PANGEA_STEER
+---- pf translation
+scrub in on utun9 inet proto udp all no-df fragment reassemble
+nat on utun9 inet proto { tcp udp } from any to any tagged PANGEA_STEER -> (utun9) static-port
+
+======== Tailscale stopped, its interface still there
+---- pf Tailscale's anchor
+pass out quick on utun4 inet to { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
+pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state
+pass in quick on utun4 inet from { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
+pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state
+pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP
+block quick on utun4 all
+---- pf steering anchor
+---- pf translation
+
+======== Tailscale up, connected
+---- pf Tailscale's anchor
+pass out quick on utun4 inet to { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
+pass out quick on utun4 inet6 to fd7a:115c:a1e0::/48 no state
+pass in quick on utun4 inet from { 100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } no state
+pass in quick on utun4 inet6 from fd7a:115c:a1e0::/48 no state
+pass out quick on utun4 route-to lo0 inet6 all no state tag PANGEA_DROP
+block quick on utun4 all
+pass out quick on utun9 inet proto { tcp udp } all tagged PANGEA_STEER keep state (if-bound)
+block return-rst out quick on utun9 inet proto tcp all tagged PANGEA_STEER
+---- pf steering anchor
+block out quick inet to { 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 224.0.0.0/4 255.255.255.255/32 100.64.0.0/10 }
+pass out quick on ! utun9 route-to utun9 inet proto { tcp udp } all user != unknown no state tag PANGEA_STEER
+---- pf translation
+scrub in on utun9 inet proto udp all no-df fragment reassemble
+nat on utun9 inet proto { tcp udp } from any to any tagged PANGEA_STEER -> (utun9) static-port

@@ -128,7 +128,7 @@ func physicalDefaultRoute(rows []windowsRoute) (iface, gateway string, err error
 
 func isVirtualInterface(name string) bool {
 	lower := strings.ToLower(name)
-	for _, prefix := range []string{"pangea", "wg", "tun", "tap", "loopback"} {
+	for _, prefix := range []string{"pangea", "tailscale", "wg", "tun", "tap", "loopback"} {
 		if strings.HasPrefix(lower, prefix) {
 			return true
 		}

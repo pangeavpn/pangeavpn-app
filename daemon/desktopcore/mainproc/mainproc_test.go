@@ -174,6 +174,18 @@ func TestPanicWipeActions(t *testing.T) {
 	w.has(t, "host.quit []")
 }
 
+// Behind a lock after a restart, settings.json is all that knows an edge's address.
+func TestCdnEdgesSurviveARestart(t *testing.T) {
+	w, m, _ := unitWorld(t, "win32")
+	w.apiHooks["onCdnEdgesChanged"](json.RawMessage(`{"a.cdn.example":{"ip":"104.16.1.1","at":1700000000000}}`))
+	w.loop.Advance(time.Second)
+	stored := decodeOrdered(json.RawMessage(w.vfs["/state/settings.json"]))
+	w.events = nil
+	w.loop.Post(func() { m.applyPersistedSettings(stored) })
+	w.loop.RunPending()
+	w.has(t, `api.setCachedCdnEdges [{"a.cdn.example":{"at":1700000000000,"ip":"104.16.1.1"}}]`)
+}
+
 // setupAutoUpdater's resolvers: the window, the hub path, the latest
 // release over the anonymous hub request, and the daemon's installer.
 func TestUpdaterCallbacks(t *testing.T) {

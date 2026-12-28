@@ -39,6 +39,8 @@ type wireGuardGoManager struct {
 	splitHook atomic.Pointer[splitHookRef]
 	// clampMTU is what TCP inside every tunnel is clamped to fit; see SetClampMTU.
 	clampMTU atomic.Int32
+	// beforeClose runs right before a running tunnel's adapter goes; see SetBeforeClose.
+	beforeClose atomic.Pointer[func()]
 }
 
 // Seams for tests; production always points at the real repairs and the OS socket bind.
@@ -65,6 +67,12 @@ type tunnelSession struct {
 	linuxAllowedIPs  []string            // Linux: for policy routing cleanup
 	windowsLUID      uint64              // Windows
 	windowsRoutes    []windowsRouteSpec  // Windows endpoint bypass routes
+
+	// Windows: what the tunnel routes, and whether routes for Tailscale may be on the host beside
+	// it; see tailscale_windows.go. tailscaleNote is the last problem logged about them.
+	windowsAllowedIPs []string
+	besideTailscale   bool
+	tailscaleNote     string
 }
 
 type routeSpec struct {
@@ -101,6 +109,8 @@ type linuxDNSOverride struct {
 	resolvConfData []byte
 	resolvConfMode os.FileMode
 	resolvConfHad  bool
+	// tailscaleTold is set once remindTailscale has done its work for this file.
+	tailscaleTold bool
 }
 
 type parsedUserlandConfig struct {
@@ -271,6 +281,20 @@ func closeDevice(dev *device.Device) {
 	if dev != nil {
 		dev.Close()
 	}
+}
+
+// SetBeforeClose has fn called right before the adapter of a running tunnel goes. Start replaces one
+// by itself, and what the kill switch permits must not outlive it. fn must not call the manager.
+func (m *wireGuardGoManager) SetBeforeClose(fn func()) {
+	m.beforeClose.Store(&fn)
+}
+
+// closeSession shuts the device of a tunnel that was up.
+func (m *wireGuardGoManager) closeSession(session *tunnelSession) {
+	if fn := m.beforeClose.Load(); fn != nil && *fn != nil {
+		(*fn)()
+	}
+	closeDevice(session.device)
 }
 
 // Session management.
@@ -488,7 +512,11 @@ func (m *wireGuardGoManager) EnsureEndpointRoutes(ctx context.Context, profile s
 		return false, nil
 	}
 
-	return ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
+	// Kept out of the result: trouble with Tailscale must never read as trouble with the tunnel.
+	m.followTailscale(session, excludeLUIDs)
+	rulesErr := m.keepPolicyRules()
+	repaired, err := ensureSessionEndpointRoutesFn(ctx, session, excludeLUIDs)
+	return repaired, errors.Join(rulesErr, err)
 }
 
 // Config parsing.

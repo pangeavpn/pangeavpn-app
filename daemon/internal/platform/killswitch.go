@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +35,12 @@ type KillSwitch interface {
 	Active() bool
 }
 
+// RemnantFinder is implemented by a kill switch whose lock can stand in part. Active is true for a
+// whole one only; HasRemnants says whether there is anything for Clear to take down.
+type RemnantFinder interface {
+	HasRemnants() bool
+}
+
 // SplitTunnelPermitter lets split-tunnel traffic through the lock. Desired sets live
 // in memory only, so a fresh process never re-arms them from disk.
 type SplitTunnelPermitter interface {
@@ -48,9 +55,21 @@ type DaemonEgressPermitter interface {
 }
 
 // Reasserter puts back an armed lock's rules when something else has removed
-// them; restored reports that it had to. It never arms a lock that is off.
+// them; restored reports that it had to. A lock saved as on counts as armed even
+// while this process has not managed to take it over; one that is off stays off.
 type Reasserter interface {
 	Reassert(ctx context.Context) (restored bool, err error)
+}
+
+// TailscaleFollower is a lock that permits the user's own Tailscale adapter by an identity that
+// changes, so it has to look again now and then. Without an armed lock it does nothing.
+type TailscaleFollower interface {
+	FollowTailscale()
+}
+
+// Preparer does ahead of the first lock what the lock needs of the system. It blocks nothing.
+type Preparer interface {
+	Prepare(ctx context.Context) error
 }
 
 // TunnelRef scopes a permit to an adapter: Name is what pf/nftables match on;
@@ -107,7 +126,15 @@ type KillSwitchState struct {
 	// Version below KillSwitchStateVersion means EndpointIPs may hold shared CDN addresses
 	// resolved before they became daemon-only, so they must not be re-armed for every app.
 	Version int `json:"version,omitempty"`
+	// Backend is what holds the lock on Linux, so a later process can tell a host without nft
+	// from one whose nft went away under a live table.
+	Backend string `json:"backend,omitempty"`
 }
+
+const (
+	killSwitchBackendNFT      = "nftables"
+	killSwitchBackendIPTables = "iptables"
+)
 
 // KillSwitchStateVersion is stamped on every save.
 const KillSwitchStateVersion = 2
@@ -373,6 +400,7 @@ func resolveDaemonEgressHosts(ctx context.Context, hosts, dedicated []string) []
 
 // resolveEndpointHosts resolves each host to IPs, dedups and sorts, skipping
 // (and warning on) failures — falling back to/unioning with the persisted set.
+// Every all-app permit goes through here, so nothing PermittableAddr refuses gets out.
 func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error) {
 	if len(hosts) == 0 {
 		// No endpoints to permit: caller wants a pure block-all lock
@@ -413,6 +441,11 @@ func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error)
 				continue
 			}
 			seen[ip] = struct{}{}
+			// Refusing is no failure: a lock with a permit less still has to land.
+			if !permittableIP(ip) {
+				KillSwitchWarn("kill switch: not permitting %s: no server or hub has such an address", ip)
+				continue
+			}
 			out = append(out, ip)
 		}
 	}
@@ -426,6 +459,7 @@ func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error)
 	if prev.Version < KillSwitchStateVersion {
 		prev.EndpointIPs = nil
 	}
+	prev.EndpointIPs = slices.DeleteFunc(prev.EndpointIPs, func(ip string) bool { return !permittableIP(ip) })
 	if len(out) == 0 {
 		if len(prev.EndpointIPs) == 0 {
 			return nil, fmt.Errorf("no IPs resolved from endpoint hosts %v", hosts)
@@ -441,6 +475,11 @@ func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error)
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func permittableIP(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	return err == nil && PermittableAddr(addr)
 }
 
 // resolveEndpointIPs resolves a hostname or IP string (v4 or v6) to a

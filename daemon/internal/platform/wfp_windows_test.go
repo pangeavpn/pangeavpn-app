@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"runtime/debug"
 	"testing"
 	"unsafe"
 
@@ -29,6 +30,7 @@ func TestWFPStructLayoutsMatchSDK(t *testing.T) {
 		{"wtFwpmSublayer0", unsafe.Sizeof(wtFwpmSublayer0{}), wtFwpmSublayer0_Size},
 		{"wtFwpmFilterCondition0", unsafe.Sizeof(wtFwpmFilterCondition0{}), wtFwpmFilterCondition0_Size},
 		{"wtFwpmFilter0", unsafe.Sizeof(wtFwpmFilter0{}), wtFwpmFilter0_Size},
+		{"wtFwpRange0", unsafe.Sizeof(wtFwpRange0{}), 2 * wtFwpValue0_Size},
 		{"wtFwpV4AddrAndMask", unsafe.Sizeof(wtFwpV4AddrAndMask{}), wtFwpV4AddrAndMask_Size},
 		{"wtFwpV6AddrAndMask", unsafe.Sizeof(wtFwpV6AddrAndMask{}), wtFwpV6AddrAndMask_Size},
 	}
@@ -93,12 +95,18 @@ func TestWFPConstantsMatchSDK(t *testing.T) {
 		{"FWP_UINT64", uint64(cFWP_UINT64), 4},
 		{"FWP_V4_ADDR_MASK", uint64(cFWP_V4_ADDR_MASK), 0x100},
 		{"FWP_V6_ADDR_MASK", uint64(cFWP_V6_ADDR_MASK), 0x101},
+		{"FWP_BYTE_ARRAY6_TYPE", uint64(cFWP_BYTE_ARRAY6_TYPE), 18},
+		{"FWP_RANGE_TYPE", uint64(cFWP_RANGE_TYPE), 0x102},
+		{"FWP_MATCH_RANGE", uint64(cFWP_MATCH_RANGE), 5},
+		{"FWPM_SESSION_FLAG_DYNAMIC", uint64(cFWPM_SESSION_FLAG_DYNAMIC), 1},
 		{"FWP_MATCH_EQUAL", uint64(cFWP_MATCH_EQUAL), 0},
 		{"FWP_MATCH_FLAGS_ALL_SET", uint64(cFWP_MATCH_FLAGS_ALL_SET), 6},
+		{"FWP_MATCH_FLAGS_NONE_SET", uint64(cFWP_MATCH_FLAGS_NONE_SET), 8},
 		{"FWP_MATCH_NOT_EQUAL", uint64(cFWP_MATCH_NOT_EQUAL), 10},
 		{"FWP_BYTE_BLOB_TYPE", uint64(cFWP_BYTE_BLOB_TYPE), 12},
 		{"FWP_ACTION_BLOCK", uint64(cFWP_ACTION_BLOCK), 0x00001001},
 		{"FWP_ACTION_PERMIT", uint64(cFWP_ACTION_PERMIT), 0x00001002},
+		{"FWP_ACTION_CALLOUT_TERMINATING", uint64(cFWP_ACTION_CALLOUT_TERMINATING), 0x00005003},
 		{"FWP_CONDITION_FLAG_IS_LOOPBACK", uint64(cFWP_CONDITION_FLAG_IS_LOOPBACK), 1},
 		{"FWPM_FILTER_FLAG_PERSISTENT", uint64(cFWPM_FILTER_FLAG_PERSISTENT), 1},
 		{"FWPM_SUBLAYER_FLAG_PERSISTENT", uint64(cFWPM_SUBLAYER_FLAG_PERSISTENT), 1},
@@ -133,6 +141,13 @@ func TestWFPGUIDsMatchFwpmu(t *testing.T) {
 		"CONDITION_IP_REMOTE_ADDRESS":   {cFWPM_CONDITION_IP_REMOTE_ADDRESS, "{B235AE9A-1D64-49B8-A44C-5FF3D9095045}"},
 		"CONDITION_IP_LOCAL_INTERFACE":  {cFWPM_CONDITION_IP_LOCAL_INTERFACE, "{4CD62A49-59C3-4969-B7F3-BDA5D32890A4}"},
 		"CONDITION_FLAGS":               {cFWPM_CONDITION_FLAGS, "{632CE23B-5167-435C-86D7-E903684AA80C}"},
+		// What keeps closed ports from answering.
+		"LAYER_INBOUND_TRANSPORT_V4_DISCARD":         {cFWPM_LAYER_INBOUND_TRANSPORT_V4_DISCARD, "{AC4A9833-F69D-4648-B261-6DC84835EF39}"},
+		"LAYER_INBOUND_TRANSPORT_V6_DISCARD":         {cFWPM_LAYER_INBOUND_TRANSPORT_V6_DISCARD, "{2A6FF955-3B2B-49D2-9848-AD9D72DCAAB7}"},
+		"LAYER_OUTBOUND_ICMP_ERROR_V4":               {cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V4, "{41390100-564C-4B32-BC1D-718048354D7C}"},
+		"LAYER_OUTBOUND_ICMP_ERROR_V6":               {cFWPM_LAYER_OUTBOUND_ICMP_ERROR_V6, "{7FB03B60-7B8D-4DFA-BADD-980176FC4E12}"},
+		"CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP": {cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V4_SILENT_DROP, "{EDA08606-2494-4D78-89BC-67837C03B969}"},
+		"CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP": {cFWPM_CALLOUT_WFP_TRANSPORT_LAYER_V6_SILENT_DROP, "{8693CC74-A075-4156-B476-9286EECE814E}"},
 		// Split-tunnel egress is permitted by the daemon image, not by address.
 		"CONDITION_ALE_APP_ID": {cFWPM_CONDITION_ALE_APP_ID, "{D78E1E87-8644-4EA5-9437-D809ECEFC971}"},
 		// The forward layers see traffic the host routes for others (WSL2,
@@ -141,6 +156,11 @@ func TestWFPGUIDsMatchFwpmu(t *testing.T) {
 		"LAYER_IPFORWARD_V6":                    {cFWPM_LAYER_IPFORWARD_V6, "{7B964818-19C7-493A-B71F-832C3684D28C}"},
 		"CONDITION_IP_DESTINATION_ADDRESS":      {cFWPM_CONDITION_IP_DESTINATION_ADDRESS, "{2D79133B-B390-45C6-8699-ACACEAAFED33}"},
 		"CONDITION_DESTINATION_INTERFACE_INDEX": {cFWPM_CONDITION_DESTINATION_INTERFACE_INDEX, "{35CF6522-4139-45EE-A0D5-67B80949D879}"},
+		// What Windows' NAT passes on is only seen as raw frames.
+		"LAYER_INBOUND_MAC_FRAME_ETHERNET": {cFWPM_LAYER_INBOUND_MAC_FRAME_ETHERNET, "{EFFB7EDB-0055-4F9A-A231-4FF8131AD191}"},
+		"CONDITION_INTERFACE_MAC_ADDRESS":  {cFWPM_CONDITION_INTERFACE_MAC_ADDRESS, "{F6E63DCE-1F4B-4C6B-B6EF-1165E71F8EE7}"},
+		"CONDITION_MAC_LOCAL_ADDRESS_TYPE": {cFWPM_CONDITION_MAC_LOCAL_ADDRESS_TYPE, "{CC31355C-3073-4FFB-A14F-79415CB1EAD1}"},
+		"CONDITION_ETHER_TYPE":             {cFWPM_CONDITION_ETHER_TYPE, "{FD08948D-A219-4D52-BB98-1A5540EE7B4E}"},
 	}
 	for name, tc := range want {
 		canonical, err := windows.GUIDFromString(tc.key)
@@ -172,6 +192,40 @@ func TestDHCPReplyConditionsMatchClientPortsOnly(t *testing.T) {
 		if c.conditionValue.value != value {
 			t.Fatalf("condition %v = %d, want %d", c.fieldKey, c.conditionValue.value, value)
 		}
+	}
+}
+
+// Without its address a DHCP permit opens port 67 of every host there is to any program that binds
+// port 68. The live tests cannot show that: Windows' own DHCP client may hold the port.
+func TestDHCPRequestPermitsNameTheirServers(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	h.arm([]string{"203.0.113.5"}, true)
+	want := map[string]string{"PangeaVPN Allow DHCP Broadcast": "255.255.255.255/32"}
+	seen := map[string]bool{}
+	for _, f := range h.bfe.withPrefix("PangeaVPN Allow DHCP ") {
+		if f.name == "PangeaVPN Allow DHCP Reply" { // comes from any server or relay
+			continue
+		}
+		addr, err := parseV4CIDRAddrMask(want[f.name])
+		if err != nil {
+			t.Fatalf("%q is a permit this test does not know: %v", f.name, err)
+		}
+		seen[f.name] = true
+		var ports, remotes int
+		for _, c := range f.conditions {
+			switch {
+			case c.field == cFWPM_CONDITION_IP_REMOTE_PORT && c.value == 67, c.field == cFWPM_CONDITION_IP_LOCAL_PORT && c.value == 68:
+				ports++
+			case c.field == cFWPM_CONDITION_IP_REMOTE_ADDRESS && c.match == cFWP_MATCH_EQUAL && c.addr == addr:
+				remotes++
+			}
+		}
+		if ports != 2 || remotes != 1 || f.layer != cFWPM_LAYER_ALE_AUTH_CONNECT_V4 {
+			t.Errorf("%q does not hold DHCP to %s: %+v", f.name, want[f.name], f)
+		}
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("saw the permits %v, want %v", seen, want)
 	}
 }
 
@@ -320,6 +374,75 @@ func TestPersistentLockBlocksDNSOverTLS(t *testing.T) {
 	for _, c := range dnsBlockConditions(cIPPROTO_TCP, dotPort) {
 		if c.fieldKey == cFWPM_CONDITION_IP_REMOTE_PORT && c.conditionValue.value != 853 {
 			t.Fatalf("DoT block matches port %d, want 853", c.conditionValue.value)
+		}
+	}
+}
+
+// stackWatchBFE notes every condition whose value lies on the calling goroutine's stack, below top.
+type stackWatchBFE struct {
+	*fakeBFE
+	top     uintptr
+	seen    map[wtFwpDataType]int
+	onStack []string
+}
+
+func (b *stackWatchBFE) filterAdd(h windows.Handle, filter *wtFwpmFilter0, id *uint64) uintptr {
+	var here byte
+	low := uintptr(unsafe.Pointer(&here))
+	for _, c := range unsafe.Slice(filter.filterCondition, filter.numFilterConditions) {
+		switch kind := c.conditionValue._type; kind {
+		case cFWP_UINT64, cFWP_V4_ADDR_MASK, cFWP_V6_ADDR_MASK, cFWP_BYTE_BLOB_TYPE:
+			b.seen[kind]++
+			if v := c.conditionValue.value; v > low && v < b.top {
+				b.onStack = append(b.onStack, windows.UTF16PtrToString(filter.displayData.name))
+			}
+		}
+	}
+	return b.fakeBFE.filterAdd(h, filter, id)
+}
+
+//go:noinline
+func useStack(n int) byte {
+	var frame [1024]byte
+	frame[n%len(frame)] = byte(n)
+	if n > 0 {
+		frame[0] += useStack(n - 1)
+	}
+	return frame[n%len(frame)]
+}
+
+// A condition holds a bare address. Go moves stacks and does not follow such addresses, so a value
+// left on the stack can read as zeros by the time BFE looks: a permit for every address there is.
+func TestWFPConditionValuesAreNeverOnTheStack(t *testing.T) {
+	h := newWindowsSplitHarness(t)
+	// Neither growth nor a collection may move this stack while the test compares addresses with it.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	useStack(256)
+	var base byte
+	watch := &stackWatchBFE{fakeBFE: h.bfe, top: uintptr(unsafe.Pointer(&base)), seen: map[wtFwpDataType]int{}}
+	openWFPEngine = func() (*wfpEngine, error) { return &wfpEngine{handle: 1, calls: watch}, nil }
+
+	h.tailscale = 77
+	h.arm([]string{"203.0.113.5"}, true)
+	if err := h.ks.Update(t.Context(), TunnelRef{WindowsLUID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setEgress(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setCIDRs("198.51.100.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setDaemonEgress(sharedEdgeA); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(watch.onStack) > 0 {
+		t.Fatalf("%d filters point into the stack: %q", len(watch.onStack), watch.onStack)
+	}
+	for _, kind := range []wtFwpDataType{cFWP_UINT64, cFWP_V4_ADDR_MASK, cFWP_V6_ADDR_MASK, cFWP_BYTE_BLOB_TYPE} {
+		if watch.seen[kind] == 0 {
+			t.Errorf("no filter carried a value of kind %d; the test proves nothing about it", kind)
 		}
 	}
 }
