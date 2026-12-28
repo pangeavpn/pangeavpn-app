@@ -159,3 +159,64 @@ func TestLiveClearWithoutNFTInstalled(t *testing.T) {
 		t.Fatal("still marked as armed")
 	}
 }
+
+// The nftables package is removed under a lock that nft has loaded, whose rules the kernel keeps.
+func TestLiveNFTRemovedWhileLocked(t *testing.T) {
+	requireScratchNetns(t)
+	nft, err := exec.LookPath("nft")
+	if err != nil {
+		t.Skip("no nft")
+	}
+	tools := t.TempDir()
+	for _, tool := range []string{"iptables", "ip6tables", "iptables-restore", "ip6tables-restore"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skip(err)
+		}
+		if err := os.Symlink(path, filepath.Join(tools, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = removeIPTablesRules(context.Background()) })
+	if err := deleteNFTTable(); err != nil {
+		t.Fatalf("with no table there: %v", err)
+	}
+	ctx := context.Background()
+	for name, act := range map[string]func(t *testing.T, ks *linuxKillSwitch){
+		"a disconnect":                       func(*testing.T, *linuxKillSwitch) {},
+		"a disconnect by a restarted daemon": func(_ *testing.T, ks *linuxKillSwitch) { ks.active, ks.useNFT = false, false },
+		"a switch before it": func(t *testing.T, ks *linuxKillSwitch) {
+			if err := ks.Enable(ctx, []string{"203.0.113.6"}, false, false); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a look before it": func(t *testing.T, ks *linuxKillSwitch) {
+			if restored, err := ks.Reassert(ctx); !restored || err != nil {
+				t.Fatalf("restored=%v err=%v", restored, err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolateStateDir(t)
+			ks := &linuxKillSwitch{}
+			if err := ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+				t.Fatal(err)
+			}
+			if !ks.useNFT {
+				t.Fatal("nft doesn't hold the lock")
+			}
+			t.Setenv("PATH", tools)
+			act(t, ks)
+			held := exec.Command(nft, "list", "table", nftFamily, nftTableName).Run() == nil
+			if _, whole := iptablesLockRules(ctx); ks.active && !ks.useNFT && (held || !whole) {
+				t.Errorf("after the move nft still has its rules: %v; iptables has a whole lock: %v", held, whole)
+			}
+			if err := ks.Clear(ctx); err != nil {
+				t.Errorf("Clear: %v", err)
+			}
+			if out, err := exec.Command(nft, "list", "table", nftFamily, nftTableName).CombinedOutput(); err == nil {
+				t.Errorf("still in the kernel after a disconnect:\n%s", out)
+			}
+		})
+	}
+}

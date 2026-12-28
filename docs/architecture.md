@@ -555,6 +555,10 @@ transaction through `iptables-restore`, or command by command where that is
 missing or refuses a rule the lock can do without. That way takes seconds on a
 busy machine.
 
+If `nft` itself is removed while it holds the lock, iptables takes the lock over
+and the daemon has the kernel delete the nftables table, which outlives the
+program.
+
 **When a tunnel goes**, its permit goes first, so nothing is let into an
 interface that no longer exists. A daemon that crashes can't do that. macOS deals
 out the lowest free `utun` number, so there the tunnel asks for one from 200 on,

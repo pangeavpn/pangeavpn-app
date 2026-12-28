@@ -447,6 +447,56 @@ func TestLinuxClearWithoutNFT(t *testing.T) {
 	}
 }
 
+// Removing the nftables package leaves the lock's rules in the kernel, or flushes them with all others.
+// Either way iptables has to hold the same lock at the next look or switch, and the old rules have to
+// go: a disconnect would leave them, and with them a machine without a network.
+func TestLinuxNFTGoesWhileLocked(t *testing.T) {
+	for name, act := range map[string]func(ks *linuxKillSwitch) error{
+		"the next look": func(ks *linuxKillSwitch) error {
+			restored, err := ks.Reassert(context.Background())
+			if err == nil && !restored {
+				err = errors.New("nothing restored")
+			}
+			return err
+		},
+		"a switch": func(ks *linuxKillSwitch) error {
+			return ks.Enable(context.Background(), []string{"203.0.113.5"}, true, false)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newLinuxSplitHarness(t, true)
+			ctx := t.Context()
+			if err := h.ks.Enable(ctx, []string{"203.0.113.5"}, true, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.ks.Update(ctx, TunnelRef{Name: "wg0"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.ks.SetSplitCIDRs(ctx, []string{"198.51.100.0/24"}); err != nil {
+				t.Fatal(err)
+			}
+			h.nft, h.nftHeld = false, false // it can't be asked any more
+			if err := act(h.ks); err != nil {
+				t.Fatal(err)
+			}
+			got := h.last()
+			if got.backend != "iptables" || !slices.Equal(got.rules.EndpointIPs, []string{"203.0.113.5"}) || got.rules.Tunnel != "wg0" || !got.rules.AllowLAN || len(got.rules.Split.CIDRs) != 1 {
+				t.Errorf("moved to %+v", got)
+			}
+			if !slices.Equal(h.removed, []string{"nft"}) {
+				t.Errorf("removed %v", h.removed)
+			}
+			if st, err := loadKillSwitchState(); err != nil || !st.Locked || st.Backend != killSwitchBackendIPTables {
+				t.Errorf("saved %+v, %v", st, err)
+			}
+			h.iptHeld = true
+			if restored, err := h.ks.Reassert(ctx); restored || err != nil {
+				t.Errorf("and again: restored=%v err=%v", restored, err)
+			}
+		})
+	}
+}
+
 // Taking away the excluded ranges is the service's answer to a failed Clear; it must not lock the
 // machine again.
 func TestLinuxSplitPermitsDoNotUndoAClear(t *testing.T) {

@@ -125,8 +125,8 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	// Re-apply unconditionally rather than trusting in-memory state: an
 	// external actor can remove the live rules without this process knowing.
 	rules := ksRules{EndpointIPs: ips, Tunnel: tunnelInterface, AllowLAN: allowLAN, Split: ks.split, Bridges: ks.lookAtBridges()}
-	useNFT := false
-	if nftAvailable(ctx) {
+	useNFT, nftWorks := false, nftAvailable(ctx)
+	if nftWorks {
 		if err := nftApply(ctx, rules); err == nil {
 			useNFT = true
 		} else {
@@ -151,7 +151,7 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 		if err := iptRemove(ctx); err != nil {
 			KillSwitchWarn("kill switch: the lock moved to nftables, but its old iptables rules stay: %v", err)
 		}
-	} else if !useNFT && nftHeld {
+	} else if !useNFT && (nftHeld || !nftWorks) { // without nft there is no telling whether it still holds any
 		if err := nftRemove(ctx); err != nil {
 			KillSwitchWarn("kill switch: the lock moved to iptables, but its old nftables rules stay: %v", err)
 		}
@@ -337,6 +337,13 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("kill switch reassert: load state: %w", err)
 	}
+	if ks.useNFT && !nftAvailable(ctx) {
+		// The program is gone. Its package may have flushed all rules as it went, so another has to hold the lock.
+		if err := ks.enable(ctx, st.EndpointIPs, ks.allowLAN, st.Locked); err != nil {
+			return false, fmt.Errorf("kill switch reassert: %w", err)
+		}
+		return true, nil
+	}
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, AllowLAN: ks.allowLAN, Split: ks.split}); err != nil {
 		return false, fmt.Errorf("kill switch reassert %w", err)
 	}
@@ -451,8 +458,8 @@ func applyNFTRules(ctx context.Context, r ksRules) error {
 	return nil
 }
 
-// errNFTUnusable: there is no nft here, or the kernel gives it nothing to work with, so whether a
-// table of ours is loaded can't be told.
+// errNFTUnusable: nft is missing or does not work, and the kernel doesn't take our word either, so
+// whether a table of ours is loaded can't be told.
 var errNFTUnusable = errors.New("nft does not work here")
 
 func removeNFTRules(ctx context.Context) error {
@@ -466,7 +473,11 @@ func removeNFTRules(ctx context.Context) error {
 	}
 	err = fmt.Errorf("delete nft table: %w (%s)", err, strings.TrimSpace(string(out)))
 	if ctx.Err() == nil && exec.CommandContext(ctx, "nft", "list", "tables").Run() != nil && ctx.Err() == nil {
-		return fmt.Errorf("%w: %w", errNFTUnusable, err)
+		direct := deleteNFTTable()
+		if direct == nil {
+			return nil
+		}
+		return fmt.Errorf("%w: %w; %w", errNFTUnusable, err, direct)
 	}
 	return err
 }
