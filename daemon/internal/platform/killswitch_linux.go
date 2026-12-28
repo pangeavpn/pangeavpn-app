@@ -243,11 +243,15 @@ func (ks *linuxKillSwitch) liveRules(ctx context.Context) (rules string, whole b
 	return iptRules(ctx)
 }
 
-// lookAtBridges lists the bridges as the next render has to take them. ks.mu held.
+// lookAtBridges lists the bridges as the next render has to take them. One that led outside at the last
+// render does so for as long as it is there, as the route that showed it is away for a moment with
+// every new lease. ks.mu held.
 func (ks *linuxKillSwitch) lookAtBridges() []hostBridge {
 	bridges := hostBridges()
 	for i, bridge := range bridges {
-		if !bridge.Outside {
+		if bridge.Outside || slices.ContainsFunc(ks.bridges, func(was hostBridge) bool { return was.Outside && was.Name == bridge.Name }) {
+			bridges[i].Outside = true
+		} else {
 			bridges[i].MAC = "" // changes with the guests, and no rule names it
 		}
 	}
@@ -280,7 +284,7 @@ func (ks *linuxKillSwitch) Clear(ctx context.Context) error {
 		return fmt.Errorf("kill switch clear incomplete: %s", strings.Join(errs, "; "))
 	}
 
-	ks.active = false
+	ks.active, ks.bridges = false, nil
 	if err := removeKillSwitchState(); err != nil {
 		return fmt.Errorf("kill switch clear: remove state: %w", err)
 	}

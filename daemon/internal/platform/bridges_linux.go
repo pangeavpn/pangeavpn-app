@@ -11,8 +11,9 @@ import (
 
 // Files the bridges are read from, for tests.
 var (
-	sysClassNet  = "/sys/class/net"
-	procNetRoute = "/proc/net/route"
+	sysClassNet      = "/sys/class/net"
+	procNetRoute     = "/proc/net/route"
+	procNetIPv6Route = "/proc/net/ipv6_route"
 )
 
 // listBridges finds this host's bridges, sorted by name, and which of them a packet can leave it through.
@@ -57,12 +58,15 @@ func leadsOutside(name string) bool {
 }
 
 func hasDefaultRoute(name string) bool {
-	table, err := os.ReadFile(procNetRoute)
-	if err != nil {
-		return false
-	}
+	table, _ := os.ReadFile(procNetRoute)
 	for line := range strings.Lines(string(table)) {
 		if f := strings.Fields(line); len(f) > 7 && f[0] == name && f[1] == "00000000" && f[7] == "00000000" {
+			return true
+		}
+	}
+	table, _ = os.ReadFile(procNetIPv6Route)
+	for line := range strings.Lines(string(table)) {
+		if f := strings.Fields(line); len(f) > 9 && f[9] == name && strings.Trim(f[0], "0") == "" && f[1] == "00" {
 			return true
 		}
 	}

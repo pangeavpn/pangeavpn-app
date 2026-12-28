@@ -484,8 +484,11 @@ func TestLinuxReassertFollowsTheBridges(t *testing.T) {
 		{"a guest joins", []hostBridge{{Name: "br0", MAC: "52:54:00:12:34:01"}}, 0},
 		{"the card joins", []hostBridge{{Name: "br0", MAC: "52:54:00:12:34:01", Outside: true}}, 1},
 		{"it gets the card's address", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55", Outside: true}}, 1},
-		{"another bridge", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55", Outside: true}, {Name: "docker0"}}, 1},
+		{"its default route is away", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55"}}, 0},
+		{"another bridge, the route still away", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55"}, {Name: "docker0"}}, 1},
+		{"the route is back", []hostBridge{{Name: "br0", MAC: "00:11:22:33:44:55", Outside: true}, {Name: "docker0"}}, 0},
 		{"no bridge left", nil, 1},
+		{"one of the same name that leads nowhere", []hostBridge{{Name: "br0"}}, 1},
 	} {
 		h.bridges = step.bridges
 		for i := range 2 {
@@ -497,7 +500,11 @@ func TestLinuxReassertFollowsTheBridges(t *testing.T) {
 				t.Fatalf("%s: tick %d rendered %d times", step.what, i, got)
 			}
 		}
-		if got := h.last().rules.Bridges; step.renders > 0 && !slices.Equal(got, h.bridges) {
+		want := slices.Clone(h.bridges)
+		if step.what == "another bridge, the route still away" {
+			want[0].Outside = true
+		}
+		if got := h.last().rules.Bridges; step.renders > 0 && !slices.Equal(got, want) {
 			t.Fatalf("%s: rendered bridges %v", step.what, got)
 		}
 	}

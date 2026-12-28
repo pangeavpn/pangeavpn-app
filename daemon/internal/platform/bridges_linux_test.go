@@ -11,9 +11,9 @@ import (
 
 func TestListBridges(t *testing.T) {
 	dir := t.TempDir()
-	prevSys, prevRoute := sysClassNet, procNetRoute
-	t.Cleanup(func() { sysClassNet, procNetRoute = prevSys, prevRoute })
-	sysClassNet, procNetRoute = filepath.Join(dir, "net"), filepath.Join(dir, "route")
+	prevSys, prevRoute, prevRoute6 := sysClassNet, procNetRoute, procNetIPv6Route
+	t.Cleanup(func() { sysClassNet, procNetRoute, procNetIPv6Route = prevSys, prevRoute, prevRoute6 })
+	sysClassNet, procNetRoute, procNetIPv6Route = filepath.Join(dir, "net"), filepath.Join(dir, "route"), filepath.Join(dir, "ipv6_route")
 	if got := listBridges(); got != nil {
 		t.Fatalf("found %v where nothing can be read", got)
 	}
@@ -45,6 +45,7 @@ func TestListBridges(t *testing.T) {
 	add("br-bond", map[string]string{"address": "02:00:00:00:00:02\n"}, "bond0")
 	add("br-vlan", map[string]string{"address": "02:00:00:00:00:03\n"}, "enp4s0.7")
 	add("br-route", map[string]string{"address": "02:00:00:00:00:04\n"}, "veth1")
+	add("br-route6", map[string]string{"address": "02:00:00:00:00:06\n"}, "veth1")
 	add("br-macvlan", map[string]string{"address": "02:00:00:00:00:07\n"}, "macvlan0")
 	add("br-team", map[string]string{"address": "02:00:00:00:00:08\n"}, "team0")
 	add("br-empty", map[string]string{"address": "02:00:00:00:00:09\n", "brif/.keep": ""})
@@ -55,9 +56,16 @@ func TestListBridges(t *testing.T) {
 	if err := os.WriteFile(procNetRoute, []byte(table), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	const zero = "00000000000000000000000000000000"
+	table = zero + " 00 " + zero + " 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003 br-route6\n" +
+		"fd000000000000000000000000000000 40 " + zero + " 00 " + zero + " 00000100 00000001 00000000 00000001  docker0\n" +
+		zero + " 00 " + zero + " 00 " + zero + " ffffffff 00000001 00000000 00200200       lo\n"
+	if err := os.WriteFile(procNetIPv6Route, []byte(table), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	want := []hostBridge{
 		{"br-bond", "02:00:00:00:00:02", true}, {"br-card", "02:00:00:00:00:01", true}, {"br-empty", "02:00:00:00:00:09", false},
-		{"br-macvlan", "02:00:00:00:00:07", true}, {"br-route", "02:00:00:00:00:04", true},
+		{"br-macvlan", "02:00:00:00:00:07", true}, {"br-route", "02:00:00:00:00:04", true}, {"br-route6", "02:00:00:00:00:06", true},
 		{"br-team", "02:00:00:00:00:08", true}, {"br-vlan", "02:00:00:00:00:03", true}, {"docker0", "02:00:00:00:00:05", false},
 	}
 	if got := listBridges(); !slices.Equal(got, want) {

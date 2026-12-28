@@ -301,9 +301,23 @@ func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
 	if err := ks.Enable(ctx, []string{"203.0.113.10"}, false, false); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
-	asked := pingsAt(t, inet)
-	answered := pingOnce(guest, "8.8.8.8") || pingOnce(routed, "8.8.8.8")
-	if left := pingsAt(t, inet) - asked; answered || left > 0 {
-		t.Errorf("%d pings left by the bridge the host uses for the internet; answered: %v", left, answered)
+	locked := func(when, dst string) {
+		t.Helper()
+		asked := pingsAt(t, inet)
+		answered := pingOnce(guest, dst) || pingOnce(routed, dst)
+		if left := pingsAt(t, inet) - asked; answered || left > 0 {
+			t.Errorf("%s: %d pings to %s left by the bridge the host uses for the internet; answered: %v", when, left, dst, answered)
+		}
 	}
+	locked("as loaded", "8.8.8.8")
+
+	// The port is a veth, so nothing but its default route shows that this bridge leads outside. With a
+	// new lease that is away for a moment, in which the health tick comes by.
+	mustRun(t, "ip", "route", "del", "default")
+	if _, err := ks.Reassert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	locked("without a default route", "198.18.0.2")
+	mustRun(t, "ip", "route", "replace", "default", "via", "198.18.0.2")
+	locked("the route just back", "8.8.8.8")
 }
