@@ -500,6 +500,7 @@ func TestUDPSocketLookupKeepsTheAppGoing(t *testing.T) {
 	}
 	// Without an answer the full owner check decides, and the app keeps its session.
 	cls.broken.Store(true)
+	time.Sleep(20 * time.Millisecond) // on Windows the clock stands still that long, and two reads of the tunnel pass for one
 	udpExchange(t, c, a, []byte("no answer"), []byte("no answer"))
 	udpExchange(t, c, b, []byte("again"), []byte("again"))
 	if h.cls.valCalls.Load() == 0 || h.tunnelHasPort(43063) || h.eg.listens.Load() != 1 {
