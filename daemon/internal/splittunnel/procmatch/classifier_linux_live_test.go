@@ -24,6 +24,16 @@ import (
 
 func init() {
 	extraHelpers["exec"] = runExecHelper
+	extraHelpers["hold"] = runHoldHelper
+}
+
+// runHoldHelper keeps whatever descriptors it was started with.
+func runHoldHelper(dir string) error {
+	if err := writeHelperInfo(dir, "hold", helperInfo{PID: os.Getpid()}); err != nil {
+		return err
+	}
+	waitHelperSignal(dir, "hold")
+	return nil
 }
 
 // runExecHelper reports itself, then execs the game helper in place, as wrapper scripts do.
@@ -46,7 +56,7 @@ func hostLinuxEnv() *ruleEnv {
 	return newRuleEnv("linux", hostSettings())
 }
 
-func newLiveClassifier(t *testing.T) *linuxClassifier {
+func newLiveClassifier(t testing.TB) *linuxClassifier {
 	t.Helper()
 	d := newNetlinkDiag()
 	c, err := newLinuxClassifier(linuxConfig{root: "/proc", diag: d, env: hostLinuxEnv(), logf: t.Logf, minScan: minScanInterval, maxDirs: maxCandidateDirs})
@@ -452,6 +462,63 @@ func TestLinuxLiveSharedUDPPortIsAmbiguous(t *testing.T) {
 	if got := c.Validate(checks); !slices.Equal(got, []bool{false, true}) {
 		t.Fatalf("Validate = %v", got)
 	}
+}
+
+// This process opens a socket, starts the excluded program and keeps its own copy, as a launcher that
+// isn't excluded does.
+func TestLinuxLiveInheritedSocket(t *testing.T) {
+	sock, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sock.Close()
+	file, err := sock.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	dir := longTempDir(t)
+	game := copyTestBinary(t, dir, "game")
+	cmd := exec.Command(game, "-test.run=^$")
+	cmd.Env = append(os.Environ(), helperEnv+"=hold", helperDirEnv+"="+dir)
+	cmd.ExtraFiles = []*os.File{file}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	readHelperInfo(t, dir, "hold")
+
+	rules := compileIn(t, hostLinuxEnv(), game)
+	flows := []FlowID{{Proto: protoUDP, App: addrPortOf(sock.LocalAddr()), Remote: netip.MustParseAddrPort("127.0.0.1:9")}}
+	if r := newLiveClassifier(t).Classify(rules, flows)[0]; r.Verdict != VerdictTunnel || r.Owner.PID != 0 || r.Owner.SockID == 0 {
+		t.Fatalf("socket this program holds too = %+v", r)
+	}
+	file.Close()
+	sock.Close()
+	if r := newLiveClassifier(t).Classify(rules, flows)[0]; r.Verdict != VerdictBypass || r.Owner.PID != cmd.Process.Pid {
+		t.Fatalf("socket only the excluded program holds = %+v", r)
+	}
+}
+
+// BenchmarkLinuxLiveSharedLook is what a new socket of an excluded app costs beyond the scan: one look
+// at the descriptors of every program of the same user.
+func BenchmarkLinuxLiveSharedLook(b *testing.B) {
+	c := newLiveClassifier(b)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	const inode = 1 // no socket's
+	c.scanned[inode] = procKey{pid: os.Getpid()}
+	c.procs[os.Getpid()] = &procEntry{key: procKey{pid: os.Getpid()}, dirfd: -1, cand: true}
+	row := &diagRow{uid: uint32(os.Getuid()), inode: inode}
+	reads := c.fs.fdReads
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if left := c.dropSharedLocked(time.Time{}, []*diagRow{row}); len(left) != 1 {
+			b.Fatal("the look was cut short")
+		}
+	}
+	b.ReportMetric(float64(len(c.procs)), "programs")
+	b.ReportMetric(float64(c.fs.fdReads-reads)/float64(b.N), "descriptors")
 }
 
 func TestLinuxLiveDeletedImage(t *testing.T) {
