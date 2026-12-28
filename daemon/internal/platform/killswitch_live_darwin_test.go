@@ -151,11 +151,25 @@ func TestLivePFLockHoldsWithABrokenPFConf(t *testing.T) {
 	blocked("put back")
 
 	// As after a restart: the file is all there is.
-	empty()
-	_ = exec.Command("/sbin/pfctl", "-a", pfAnchorName, "-F", "all").Run()
-	_ = exec.Command("/sbin/pfctl", "-d").Run()
-	if out, err := exec.Command("/bin/sh", "-c", bootJob(t, pfAnchorFilePath)).CombinedOutput(); err != nil {
-		t.Errorf("the boot job: %v\n%s", err, out)
+	boot := func(when string) {
+		t.Helper()
+		empty()
+		_ = exec.Command("/sbin/pfctl", "-a", pfAnchorName, "-F", "all").Run()
+		_ = exec.Command("/sbin/pfctl", "-d").Run()
+		if out, err := exec.Command("/bin/sh", "-c", bootJob(t, pfAnchorFilePath)).CombinedOutput(); err != nil {
+			t.Errorf("the boot job: %v\n%s", err, out)
+		}
+		blocked(when)
 	}
-	blocked("booted")
+	boot("booted")
+	var stock []string
+	for line := range strings.SplitSeq(string(conf), "\n") {
+		if !strings.Contains(line, pfAnchorName) {
+			stock = append(stock, line)
+		}
+	}
+	if err := os.WriteFile(pfConfPath, []byte(strings.Join(stock, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	boot("booted after macOS put its own pf.conf back")
 }

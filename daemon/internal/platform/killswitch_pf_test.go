@@ -1,9 +1,13 @@
 package platform
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -341,7 +345,7 @@ func TestPFConfWithAnchorHasBothLinesLast(t *testing.T) {
 // The boot job runs before the daemon does, so it carries the same main ruleset in its own words.
 func TestTheBootJobHasTheSameMainRules(t *testing.T) {
 	const ours, file = "com.pangeavpn.killswitch", "/etc/pf.anchors/com.pangeavpn.killswitch"
-	job := bootJob(t, file)
+	_, job, _ := strings.Cut(bootJob(t, file), "|| printf ")
 	last := 0
 	for _, rule := range pfOwnMainRules(`anchor "`+ours+`"`, `load anchor "`+ours+`" from "`+file+`"`) {
 		at := strings.Index(job, "'"+rule+"'")
@@ -349,6 +353,42 @@ func TestTheBootJobHasTheSameMainRules(t *testing.T) {
 			t.Errorf("%s is missing or out of order in\n%s", rule, job)
 		}
 		last = at
+	}
+}
+
+// The lock has to be in force after boot, whatever has become of /etc/pf.conf.
+func TestTheBootJobHooksTheLockItself(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	for name, tc := range map[string]struct {
+		load, rules string
+		own         bool
+	}{
+		"pf.conf as the daemon left it":    {"true", `anchor "com.apple/*" all\nanchor "com.pangeavpn.killswitch" all`, false},
+		"put back by a macOS update":       {"true", `anchor "com.apple/*" all`, true},
+		"broken, so nothing of it is in":   {"false", ``, true},
+		"broken, after Apple's own reload": {"false", `anchor "com.apple/*" all`, true},
+	} {
+		dir := t.TempDir()
+		anchor, pfctl, log := filepath.Join(dir, "anchor"), filepath.Join(dir, "pfctl"), filepath.Join(dir, "log")
+		stub := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n'-f /etc/pf.conf') %s ;;\n'-s rules') printf '%s\\n' ;;\n'-f -') cat >> %s ;;\n-E) echo on >> %s ;;\nesac\n", tc.load, tc.rules, log, log)
+		for path, content := range map[string]string{anchor: "block out quick all\n", pfctl: stub} {
+			if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		job := strings.ReplaceAll(bootJob(t, anchor), "/sbin/pfctl", pfctl)
+		if out, err := exec.Command("/bin/sh", "-c", job).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v (%s)", name, err, out)
+		}
+		want := "on\n"
+		if tc.own {
+			want = strings.Join(pfOwnMainRules(`anchor "com.pangeavpn.killswitch"`, `load anchor "com.pangeavpn.killswitch" from "`+anchor+`"`), "\n") + "\non\n"
+		}
+		if got, _ := os.ReadFile(log); string(got) != want {
+			t.Errorf("%s: pf was given\n%s\nwant\n%s", name, got, want)
+		}
 	}
 }
 

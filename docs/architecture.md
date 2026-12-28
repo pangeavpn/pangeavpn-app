@@ -554,7 +554,9 @@ Filtering Engine starts. Linux runs `pangea-killswitch-boot.service` before
 emptying the kernel's rules; it tries three times before it gives up. macOS
 enables pf from a LaunchDaemon whenever a kill switch anchor is on disk. If
 `/etc/pf.conf` doesn't load, because another program left a mistake in it, the
-lock is loaded with a main ruleset of our own, at boot and by the daemon.
+lock is loaded with a main ruleset of our own, at boot and by the daemon. The
+boot job does the same when a macOS update has put its own file back, without
+the lines that call the lock.
 
 **While it's on**, the health loop looks at the live rules every few seconds,
 connected or not, and puts them back if another program has flushed, disabled or
