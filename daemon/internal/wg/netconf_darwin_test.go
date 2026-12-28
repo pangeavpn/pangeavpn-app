@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"os"
 	"syscall"
 	"testing"
 	"time"
@@ -83,6 +84,12 @@ func TestDarwinDefaultGateway_Rejects(t *testing.T) {
 		{
 			name:    "no default at all",
 			entries: []darwinRouteEntry{{destination: addr("10.0.0.0"), maskBits: 8, ifIndex: physicalIfIndex}},
+		},
+		{
+			name: "default whose own address is gone",
+			entries: []darwinRouteEntry{{
+				destination: addr("0.0.0.0"), gateway: addr("192.168.1.1"), ifIndex: physicalIfIndex, viaGateway: true, stranded: true,
+			}},
 		},
 	}
 
@@ -164,6 +171,13 @@ func TestEndpointRouteNeedsRepair(t *testing.T) {
 		{
 			name:    "gateway moved",
 			current: darwinRouteEntry{destination: endpoint, gateway: addr("10.20.0.1"), ifIndex: physicalIfIndex, host: true, viaGateway: true},
+			found:   true,
+			repair:  true,
+		},
+		{
+			// Another network, or a new lease, behind a router with the same address.
+			name:    "sent from an address this Mac no longer has",
+			current: darwinRouteEntry{destination: endpoint, gateway: gateway, ifIndex: physicalIfIndex, host: true, viaGateway: true, stranded: true},
 			found:   true,
 			repair:  true,
 		},
@@ -268,6 +282,9 @@ func TestDarwinIPv4Routes_ReadsTheLiveTable(t *testing.T) {
 		if !entry.destination.Is4() {
 			t.Errorf("non-IPv4 destination %s in an AF_INET scan", entry.destination)
 		}
+		if entry.stranded {
+			t.Errorf("the route to %s/%d is said to send from an address this Mac doesn't have", entry.destination, entry.maskBits)
+		}
 	}
 	t.Logf("parsed %d IPv4 routes, %d of them default", len(entries), defaults)
 }
@@ -308,5 +325,47 @@ func TestTunnelTakesANumberNobodyElseIsGiven(t *testing.T) {
 	}
 	if _, err := createNumberedTunnel("utun", 1380); err != nil || got != "utun" {
 		t.Errorf("took %q, %v; want whatever macOS gives", got, err)
+	}
+}
+
+// TestLiveRouteOfALostAddressIsStranded asks the real kernel: it keeps a route whose own address has gone, and says so.
+func TestLiveRouteOfALostAddressIsStranded(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	const own, far = "10.98.76.1", "203.0.113.77"
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := darwinCmdCombined(name, args...); err != nil {
+			t.Fatalf("%s %v: %v (%s)", name, args, err, out)
+		}
+	}
+	run(ifconfigPath, "lo0", "alias", own, "netmask", "255.255.255.0")
+	t.Cleanup(func() {
+		_ = darwinCmdRun(routePath, "-n", "delete", "-host", far)
+		_ = darwinCmdRun(ifconfigPath, "lo0", "-alias", own)
+	})
+	run(routePath, "-n", "add", "-host", far, "-gateway", own)
+	stranded := func() bool {
+		t.Helper()
+		entries, err := darwinIPv4Routes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, found := darwinHostRoute(entries, addr(far))
+		if !found {
+			t.Fatal("the route is gone")
+		}
+		return entry.stranded
+	}
+	if stranded() {
+		t.Error("stranded while the address is there")
+	}
+	run(ifconfigPath, "lo0", "-alias", own)
+	if !stranded() {
+		t.Error("the route to an address that is gone passes for a good one")
+	}
+	if !darwinEndpointRouteStale(far, own) {
+		t.Error("a new session would go on using it")
 	}
 }

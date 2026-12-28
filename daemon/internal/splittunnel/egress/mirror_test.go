@@ -87,6 +87,24 @@ func TestMirrorIdleWhenInPlace(t *testing.T) {
 	expectCalls(t, f.calls, nil)
 }
 
+// Another network, or a new lease, behind a router with the same address: macOS leaves the copy as it was.
+func TestMirrorReplacedWhenItsOwnAddressIsGone(t *testing.T) {
+	stranded := mirrorRoute(4, mirrorGW)
+	stranded.Stranded = true
+	f := &fakeRouteTable{routes: []ribRoute{primaryRoute(4, mirrorGW), stranded}}
+	m := f.mirror()
+	m.sync()
+	expectCalls(t, f.takeCalls(), [][]string{
+		{"-n", "delete", "-ifscope", "en0", "default", "192.168.1.1"},
+		{"-n", "add", "-ifscope", "en0", "-proto2", "default", "192.168.1.1"},
+	})
+
+	// Before the card has its new address, a new copy would be just as useless, or refused.
+	f.routes[0].Stranded = true
+	m.sync()
+	expectCalls(t, f.takeCalls(), nil)
+}
+
 func TestMirrorDefersDeleteOffPrimary(t *testing.T) {
 	f := &fakeRouteTable{routes: []ribRoute{primaryRoute(5, mirrorGW2), mirrorRoute(4, mirrorGW)}}
 	m := f.mirror()

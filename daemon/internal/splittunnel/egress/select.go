@@ -2,6 +2,7 @@ package egress
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -77,6 +78,9 @@ type ribRoute struct {
 	RejectOrBlack bool
 	NextHop       netip.Addr
 	Mirror        bool // RTF_IFSCOPE|RTF_PROTO2: a scoped default this package installed
+	// Stranded: its packets are to leave from an address this machine no longer has, so sending fails.
+	// macOS cleans up only the routes of the address's own network.
+	Stranded bool
 }
 
 func darwinVirtualName(name string) bool {
@@ -140,19 +144,23 @@ type mirrorPlan struct {
 
 func planDarwinMirror(routes []ribRoute, iface func(index int) (name string, up bool)) mirrorPlan {
 	var want scopedDefault
+	stranded := false
 	for _, r := range routes {
 		if !r.DefaultV4 || !r.Up || !r.Gateway || r.RejectOrBlack || r.IfScope || r.Mirror || r.Index <= 0 || !r.NextHop.Is4() {
 			continue
 		}
 		if name, up := iface(r.Index); name != "" && up && !darwinVirtualName(name) {
-			want = scopedDefault{Index: r.Index, Name: name, NextHop: r.NextHop}
+			want, stranded = scopedDefault{Index: r.Index, Name: name, NextHop: r.NextHop}, r.Stranded
 			break
 		}
 	}
 	plan := mirrorPlan{Primary: want.Index}
+	// The key takes one route, so there is one mirror per interface. While the primary default is
+	// stranded too, a new copy would fare no better.
+	replace := !stranded && slices.ContainsFunc(routes, func(r ribRoute) bool { return r.Mirror && r.DefaultV4 && r.Stranded && r.Index == want.Index })
 	inPlace := false
 	for _, m := range darwinMirrors(routes, iface) {
-		if want.Index != 0 && m.Index == want.Index && m.NextHop == want.NextHop {
+		if want.Index != 0 && m.Index == want.Index && m.NextHop == want.NextHop && !replace {
 			inPlace = true
 			continue
 		}

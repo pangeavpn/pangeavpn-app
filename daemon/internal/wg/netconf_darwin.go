@@ -158,6 +158,10 @@ func addDarwinEndpointRoutes(ctx context.Context, endpointHosts []string) ([]rou
 		}
 
 		out, err := darwinCmdCombined(routePath, "-n", "add", "-host", route.destination, "-gateway", gw)
+		if err != nil && isDarwinRouteExists(out) && darwinEndpointRouteStale(route.destination, gw) {
+			_ = darwinCmdRun(routePath, "-n", "delete", "-host", route.destination)
+			out, err = darwinCmdCombined(routePath, "-n", "add", "-host", route.destination, "-gateway", gw)
+		}
 		if err != nil && !isDarwinRouteExists(out) {
 			errs = append(errs, fmt.Errorf("add endpoint route %s via %s: %w (%s)", route.destination, gw, err, strings.TrimSpace(string(out))))
 			continue
@@ -582,6 +586,9 @@ type darwinRouteEntry struct {
 	host        bool
 	viaGateway  bool
 	scoped      bool // it serves only sockets tied to its interface
+	// stranded: its packets are to leave from an address this Mac no longer has, so sending fails.
+	// macOS cleans up only the routes of the address's own network.
+	stranded bool
 }
 
 // darwinIPv4Routes reads the kernel's IPv4 routing table directly, rather
@@ -594,6 +601,15 @@ func darwinIPv4Routes() ([]darwinRouteEntry, error) {
 	messages, err := route.ParseRIB(route.RIBTypeRoute, rib)
 	if err != nil {
 		return nil, fmt.Errorf("parse routing table: %w", err)
+	}
+	// Read last: an address the routes name was there a moment ago.
+	own := make(map[netip.Addr]bool)
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				own[p.Addr()] = true
+			}
+		}
 	}
 
 	entries := make([]darwinRouteEntry, 0, len(messages))
@@ -621,6 +637,9 @@ func darwinIPv4Routes() ([]darwinRouteEntry, error) {
 		}
 		if gateway, ok := darwinInet4Addr(routeMessage.Addrs, syscall.RTAX_GATEWAY); ok {
 			entry.gateway = gateway
+		}
+		if from, ok := darwinInet4Addr(routeMessage.Addrs, syscall.RTAX_IFA); ok && len(own) > 0 {
+			entry.stranded = !own[from]
 		}
 		entries = append(entries, entry)
 	}
@@ -663,7 +682,7 @@ func darwinDefaultGateway(entries []darwinRouteEntry, tunnelIndex int) (netip.Ad
 		if entry.ifIndex == tunnelIndex || !entry.viaGateway {
 			continue
 		}
-		if !entry.gateway.IsValid() || entry.gateway.IsUnspecified() {
+		if !entry.gateway.IsValid() || entry.gateway.IsUnspecified() || entry.stranded {
 			continue
 		}
 		if !found || best.scoped && !entry.scoped || best.scoped == entry.scoped && entry.ifIndex < best.ifIndex {
@@ -696,7 +715,20 @@ func endpointRouteNeedsRepair(current darwinRouteEntry, found bool, tunnelIndex 
 	if !current.viaGateway {
 		return false
 	}
-	return current.gateway != gateway
+	return current.gateway != gateway || current.stranded
+}
+
+// darwinEndpointRouteStale reports whether the route already there for an endpoint is of no use, as one
+// left by an earlier network is.
+func darwinEndpointRouteStale(destination, gateway string) bool {
+	dst, dstErr := netip.ParseAddr(destination)
+	gw, gwErr := netip.ParseAddr(gateway)
+	entries, err := darwinIPv4Routes()
+	if dstErr != nil || gwErr != nil || err != nil {
+		return false
+	}
+	current, found := darwinHostRoute(entries, dst)
+	return found && endpointRouteNeedsRepair(current, true, 0, gw)
 }
 
 // ensureSessionEndpointRoutes re-pins the endpoint bypass routes to the host's current default
