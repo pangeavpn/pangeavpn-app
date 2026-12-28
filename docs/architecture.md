@@ -783,11 +783,12 @@ On Linux three more things keep Tailscale from opening a way round:
 - Its subnet routes come before our table. One that covers the address of a VPN
   resolver would take every lookup to that network, so each resolver at a private
   address has an ip rule at 1291 into table `51820`.
-- Without systemd-resolved it writes `/etc/resolv.conf` itself. It sets the file it
-  finds aside and forwards public names to the resolvers in there. It does so with
-  ours too, and takes the VPN's resolvers from it. A disconnect puts back the file
-  that was there before either of us, and the health tick writes ours again when
-  another program, such as NetworkManager, has written a new one.
+- Where programs don't ask systemd-resolved, whether it runs or not, Tailscale
+  writes `/etc/resolv.conf` itself, and so do we. It sets the file it finds aside
+  and forwards public names to the resolvers in there. It does so with ours too,
+  and takes the VPN's resolvers from it. A disconnect puts back the file that was
+  there before either of us, and the health tick writes ours again when another
+  program, such as NetworkManager, has written a new one.
 - Where the LAN is open, the lock drops what Tailscale would ask the router for a
   port mapping with: UDP 1900 and 5351, and all its own TCP to LAN addresses. A
   Tailscale control server at such an address is therefore out of reach.

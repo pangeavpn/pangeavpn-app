@@ -256,6 +256,50 @@ func TestResolvConfThatWasNotThereGoesAgain(t *testing.T) {
 	}
 }
 
+// systemd-resolved takes our servers whether or not any program asks it. Unless resolv.conf leads to it,
+// lookups went on going to the resolver from before the VPN.
+func TestResolvedThatNobodyAsksIsNotEnough(t *testing.T) {
+	prev := setResolvedLink
+	t.Cleanup(func() { setResolvedLink = prev })
+	setResolvedLink = func(string, []string) (*linuxDNSOverride, error) {
+		return &linuxDNSOverride{mode: linuxDNSModeResolvedLink, interfaceName: "pangea0"}, nil
+	}
+	const stub = "# This is /run/systemd/resolve/stub-resolv.conf\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch home.example\n"
+	for _, tc := range []struct {
+		name, content string
+		symlink, ours bool
+	}{
+		{"its stub", stub, true, false},
+		{"a file written by hand", testBefore, false, true},
+		{"a link to its list of upstream servers", testBefore, true, true},
+		{"its stub and another", stub + "nameserver 192.168.1.1\n", true, true},
+	} {
+		useTestResolvConf(t, tc.content, tc.symlink)
+		override, backup, err := applyLinuxDNSServers("pangea0", []string{testResolver}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(testNameservers(readTestFile(t, resolvConfPath)), " ") == testResolver; got != tc.ours {
+			t.Errorf("%s: resolv.conf names the VPN's resolver: %t, want %t", tc.name, got, tc.ours)
+		}
+		if tc.ours {
+			if err := restoreLinuxDNSServers(override, backup); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := readTestFile(t, resolvConfPath); got != tc.content {
+			t.Errorf("%s: afterwards resolv.conf holds\n%s", tc.name, got)
+		}
+	}
+
+	// One that can't be changed doesn't keep the VPN from coming up, as it never has.
+	useTestResolvConf(t, testBefore, false)
+	resolvConfPath = filepath.Join(resolvConfPath, "no such folder", "resolv.conf")
+	if override, _, err := applyLinuxDNSServers("pangea0", []string{testResolver}, nil); err != nil || override.mode != linuxDNSModeResolvedLink {
+		t.Errorf("override %+v, %v", override, err)
+	}
+}
+
 // NetworkManager writes resolv.conf anew on each new network, also while the VPN is up. The health
 // tick has to take it back, or names go to that network's resolver until the next connect.
 func TestResolvConfRewrittenDuringASessionIsTakenBack(t *testing.T) {
