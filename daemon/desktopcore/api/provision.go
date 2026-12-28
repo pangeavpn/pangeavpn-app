@@ -154,17 +154,23 @@ func filterIPv4(list []string) []string {
 }
 
 // register asks again when no answer came back. The same keys go out each
-// time, so a register the hub did act on is simply repeated.
+// time, so a register the hub did act on is simply repeated. When the second
+// try stops short of the hub, the first is still the one to report.
 func (c *Client) register(ctx context.Context, body any) (any, error) {
+	var sent error
 	for attempt := 0; ; attempt++ {
 		reg, err := c.hubRequest("POST", "/api/register", body, ctx, nil)
 		if err == nil {
 			return reg, nil
 		}
+		if sent != nil && NeverSent(err) {
+			return nil, sent
+		}
 		var unanswered *HubRequestUnansweredError
 		if !errors.As(err, &unanswered) || attempt >= registerRetries {
 			return nil, err
 		}
+		sent = err
 		c.logf("[register] No answer from the hub, asking again: %s", sanitizeLog(err))
 	}
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"math"
 )
@@ -64,6 +65,9 @@ func newHubUnreachableError(retryInMs float64, detail string) *HubUnreachableErr
 	return &HubUnreachableError{Message: fmt.Sprintf("Hub unreachable; retrying in %ss", jsNum(math.Ceil(retryInMs/1000)))}
 }
 
+// ErrPathTimeout: the search for a route to the hub outlasted the request that waited for it.
+var ErrPathTimeout = newError("Hub API timeout (path resolution)")
+
 // HubRequestUnansweredError: a route was found and the request went out on
 // it, but no answer came back: the hub may have acted on it all the same.
 type HubRequestUnansweredError struct {
@@ -71,6 +75,12 @@ type HubRequestUnansweredError struct {
 }
 
 func (e *HubRequestUnansweredError) Error() string { return e.Message }
+
+// NeverSent says whether err stopped a request before it went out, so that the hub can't have acted on it.
+func NeverSent(err error) bool {
+	var unreached *HubUnreachableError
+	return errors.As(err, &unreached) || errors.Is(err, ErrPathTimeout) || isSecureChannelUnavailable(err)
+}
 
 // TypeError is a failure the TS hit as a JavaScript TypeError: a property
 // read on null or undefined, a method that is not there, or setCustomDns's

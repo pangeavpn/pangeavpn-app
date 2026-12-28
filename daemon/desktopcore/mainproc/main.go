@@ -154,6 +154,7 @@ type Main struct {
 	multihopPrefs     profile.MultihopPrefs
 	// Hub-registered WireGuard peers still worth reusing, keyed by profile id.
 	provisionedProfiles      store.ProfileRecords
+	registeredProfileID      string // the last one registered in this run: the only key the hub still has
 	connectionAttemptRunning bool
 	allowLanEnabled          bool
 	// Auto mode dials transports in parallel unless this is switched off.

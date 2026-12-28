@@ -470,6 +470,8 @@ func makeDiffError(s *diffErrSpec) error {
 		return &api.HubUnreachableError{Message: s.Message}
 	case "HubRequestUnansweredError":
 		return &api.HubRequestUnansweredError{Message: s.Message}
+	case "ErrPathTimeout":
+		return api.ErrPathTimeout
 	case "TransportExhaustedError":
 		return daemonclient.ErrTransportExhausted
 	case "HostOfflineError":

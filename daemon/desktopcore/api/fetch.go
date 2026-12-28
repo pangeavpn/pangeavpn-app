@@ -59,7 +59,7 @@ func (c *Client) hubFetch(path string, options hubFetchOptions) (*hubResponse, e
 		if cancelled(options.cancel) {
 			return errors.New("Hub request aborted")
 		}
-		return errors.New("Hub API timeout (path resolution)")
+		return ErrPathTimeout
 	}
 	ensured := make(chan error, 1)
 	started := make(chan struct{})

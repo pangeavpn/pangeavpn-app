@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/api"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/app"
@@ -85,7 +86,7 @@ func (m *Main) rotateAwayFromBlockedServer() {
 
 func (m *Main) recoverFromNetworkChange() error {
 	profileID := m.lastConnectedProfileID
-	if profileID == nil || !app.ShouldRecoverFromNetworkChange(app.NetworkRecoveryDecision{
+	if profileID == nil || m.evicted(*profileID) || !app.ShouldRecoverFromNetworkChange(app.NetworkRecoveryDecision{
 		AutoConnectEnabled:       m.autoConnectEnabled,
 		UserDisconnected:         m.userDisconnected,
 		LastConnectedProfileID:   profileID,
@@ -151,7 +152,7 @@ func (m *Main) connectExistingProfile(attempt *app.ConnectAttempt) (bool, error)
 	if profileID == nil {
 		profileID = m.managedProfileID
 	}
-	if profileID == nil || *profileID == "" {
+	if profileID == nil || *profileID == "" || m.evicted(*profileID) {
 		return false, nil
 	}
 
@@ -234,7 +235,9 @@ func isHubReachabilityFailure(err error) bool {
 		hr *api.HubRequestUnansweredError
 		dh *daemonclient.DaemonHTTPError
 	)
-	return !(errors.As(err, &ae) || errors.As(err, &se) || errors.As(err, &cc) || errors.As(err, &hr) || errors.As(err, &dh))
+	return !(errors.As(err, &ae) || errors.As(err, &se) || errors.As(err, &cc) || errors.As(err, &hr) || errors.As(err, &dh) ||
+		// The hub had already moved the device when the new node refused it.
+		strings.Contains(err.Error(), "NODE_PUSH_FAILED"))
 }
 
 func (m *Main) connectFromTray() {
@@ -458,6 +461,15 @@ func (m *Main) fingerprintForServer(serverID, entryServerID string) string {
 	})
 }
 
+// evicted: registering any other server since has ended this peer hub-side.
+func (m *Main) evicted(profileID string) bool {
+	if m.registeredProfileID != "" {
+		return m.registeredProfileID != profileID
+	}
+	_, recorded := m.provisionedProfiles.Get(profileID)
+	return recorded && !store.IsLatestProvision(m.provisionedProfiles, profileID)
+}
+
 // The still-fresh peer the hub registered on an earlier run, if any — reusing
 // it turns a reconnect into zero hub round trips; the caller re-provisions on failure.
 func (m *Main) reusableProfileForServer(serverID, entryServerID string) any {
@@ -469,8 +481,7 @@ func (m *Main) reusableProfileForServer(serverID, entryServerID string) any {
 	if !store.IsReusable(record, m.fingerprintForServer(serverID, entryServerID), m.nowMs()) {
 		return nil
 	}
-	// Registering any other server evicted this peer hub-side.
-	if !store.IsLatestProvision(m.provisionedProfiles, profileID) {
+	if m.evicted(profileID) {
 		return nil
 	}
 	config, err := m.daemonConfig("reuse-config", false)
@@ -489,10 +500,9 @@ func (m *Main) reusableProfileForServer(serverID, entryServerID string) any {
 func (m *Main) provisionProfileForServer(serverID string, ctx context.Context, entryServerID string) (_ any, err error) {
 	m.permitHubBeforeProvisioning()
 	defer func() {
-		// The hub knows one key per device. Unless it was never reached, it may have dropped the peer of every
-		// other server for one we now know nothing about, so none of those is good for a reconnect any more.
-		var unreached *api.HubUnreachableError
-		if err != nil && !errors.As(err, &unreached) && m.provisionedProfiles.Len() > 0 {
+		// The hub knows one key per device. A register that went out may have cost every other server its peer,
+		// for one we now know nothing about, so none of those is good for a reconnect any more.
+		if err != nil && !api.NeverSent(err) && m.provisionedProfiles.Len() > 0 {
 			m.provisionedProfiles = store.NewProfileRecords()
 			m.spawn(func() { m.persistProvisionedProfiles() })
 		}
@@ -504,12 +514,14 @@ func (m *Main) provisionProfileForServer(serverID string, ctx context.Context, e
 		return nil, err
 	}
 
+	id := idOf(prof)
+	m.registeredProfileID = id
+
 	config, err := m.daemonConfig("provision-config", false)
 	if err != nil {
 		return nil, err
 	}
 
-	id := idOf(prof)
 	profiles := []any{}
 	for _, p := range profilesOf(config) {
 		if idOf(p) != id {
@@ -543,6 +555,7 @@ func (m *Main) forgetProvisionedProfile(profileID string) {
 func (m *Main) discardProvisionedProfiles() {
 	cachedIDs := m.provisionedProfiles.Keys()
 	m.provisionedProfiles = store.NewProfileRecords()
+	m.registeredProfileID = ""
 	m.persistProvisionedProfiles()
 	if len(cachedIDs) == 0 {
 		return
