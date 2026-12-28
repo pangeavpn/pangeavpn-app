@@ -199,6 +199,12 @@ func TestHandshakeEndsTheSuspicion(t *testing.T) {
 	if s.due(st, later) {
 		t.Error("disturbs a tunnel that works")
 	}
+	// Without a device the daemon reports no handshake at all.
+	st = broken("lon1")
+	st.Reconnecting = true
+	if s.due(st, later.Add(72*time.Hour)) {
+		t.Error("an old suspicion takes the next rebuild from the daemon")
+	}
 }
 
 // With one transport set the daemon never calls a server exhausted, and rebuilds on the same key for good.

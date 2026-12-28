@@ -271,8 +271,11 @@ func (s *service) due(st status, now time.Time) bool {
 	} else if s.brokenSince.IsZero() {
 		s.brokenSince = now
 	}
+	if st.WireGuard.LastHandshakeUnix > s.suspectAt.Unix() {
+		s.suspectAt = time.Time{}
+	}
 	stuck := !s.brokenSince.IsZero() && now.Sub(s.brokenSince) >= rebuildPatience ||
-		!s.suspectAt.IsZero() && st.WireGuard.LastHandshakeUnix <= s.suspectAt.Unix()
+		!s.suspectAt.IsZero()
 	return s.want.On && !s.connecting && !now.Before(s.retryAt) && needsConnect(st, s.want.Server, stuck)
 }
 
