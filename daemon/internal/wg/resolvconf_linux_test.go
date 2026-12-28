@@ -259,8 +259,10 @@ func TestResolvConfThatWasNotThereGoesAgain(t *testing.T) {
 // systemd-resolved takes our servers whether or not any program asks it. Unless resolv.conf leads to it,
 // lookups went on going to the resolver from before the VPN.
 func TestResolvedThatNobodyAsksIsNotEnough(t *testing.T) {
-	prev := setResolvedLink
-	t.Cleanup(func() { setResolvedLink = prev })
+	prev, prevClear := setResolvedLink, clearResolvedLink
+	t.Cleanup(func() { setResolvedLink, clearResolvedLink = prev, prevClear })
+	var atClear string // what resolv.conf held when the link lost our servers
+	clearResolvedLink = func(string) error { atClear = readTestFile(t, resolvConfPath); return nil }
 	setResolvedLink = func(string, []string) (*linuxDNSOverride, error) {
 		return &linuxDNSOverride{mode: linuxDNSModeResolvedLink, interfaceName: "pangea0"}, nil
 	}
@@ -285,6 +287,9 @@ func TestResolvedThatNobodyAsksIsNotEnough(t *testing.T) {
 		if tc.ours {
 			if err := restoreLinuxDNSServers(override, backup); err != nil {
 				t.Fatal(err)
+			}
+			if !strings.Contains(atClear, testResolver) {
+				t.Errorf("%s: the link was cleared after the file went back, or not at all", tc.name)
 			}
 		}
 		if got := readTestFile(t, resolvConfPath); got != tc.content {

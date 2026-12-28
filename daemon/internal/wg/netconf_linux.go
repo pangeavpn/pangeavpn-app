@@ -624,9 +624,11 @@ func applyLinuxDNSServers(interfaceName string, dnsServers []string, keep func(*
 		return link, linuxResolvSymlinkBackup{}, nil
 	}
 
-	// What the link was told goes when the link does.
 	override, backup, fallbackErr := applyLinuxDNSResolvConf(normalized, keep)
 	if fallbackErr == nil {
+		if err == nil {
+			override.interfaceName = interfaceName // the link was told as well
+		}
 		return override, backup, nil
 	}
 	if err == nil {
@@ -881,33 +883,44 @@ func restoreLinuxDNSServers(override *linuxDNSOverride, backup linuxResolvSymlin
 
 	switch override.mode {
 	case linuxDNSModeResolvedLink:
-		ifName := strings.TrimSpace(override.interfaceName)
-		if ifName == "" {
+		if strings.TrimSpace(override.interfaceName) == "" {
 			return errors.New("interface name required to revert resolved DNS")
 		}
-		link, err := netlink.LinkByName(ifName)
-		if err != nil {
-			return nil // interface already removed, resolved auto-reverts
-		}
-		conn, err := dbus.SystemBus()
-		if err != nil {
-			return fmt.Errorf("dbus connect for DNS revert: %w", err)
-		}
-		defer conn.Close()
-		resolved := conn.Object("org.freedesktop.resolve1", "/org/freedesktop/resolve1")
-		call := resolved.Call("org.freedesktop.resolve1.Manager.RevertLink", 0,
-			int32(link.Attrs().Index))
-		if call.Err != nil {
-			return fmt.Errorf("RevertLink: %w", call.Err)
-		}
-		return nil
+		return clearResolvedLink(override.interfaceName)
 
 	case linuxDNSModeResolvConf:
+		// First, as the file that goes back may be systemd-resolved's own list of servers, and Tailscale
+		// reads that only once.
+		if override.interfaceName != "" {
+			_ = clearResolvedLink(override.interfaceName)
+		}
 		return restoreResolvConf(override, backup)
 
 	default:
 		return fmt.Errorf("unsupported DNS mode: %s", override.mode)
 	}
+}
+
+// clearResolvedLink is a var for tests.
+var clearResolvedLink = revertLinuxDNSResolved
+
+func revertLinuxDNSResolved(interfaceName string) error {
+	link, err := netlink.LinkByName(strings.TrimSpace(interfaceName))
+	if err != nil {
+		return nil // interface already removed, resolved auto-reverts
+	}
+	conn, err := dbus.SystemBus()
+	if err != nil {
+		return fmt.Errorf("dbus connect for DNS revert: %w", err)
+	}
+	defer conn.Close()
+	resolved := conn.Object("org.freedesktop.resolve1", "/org/freedesktop/resolve1")
+	call := resolved.Call("org.freedesktop.resolve1.Manager.RevertLink", 0,
+		int32(link.Attrs().Index))
+	if call.Err != nil {
+		return fmt.Errorf("RevertLink: %w", call.Err)
+	}
+	return nil
 }
 
 // resolvConfInUse reports whether lookups still go by the file we wrote: it is in place, or Tailscale
@@ -985,6 +998,7 @@ func ensureSessionDNS(session *tunnelSession, want []string) (bool, error) {
 	if err != nil {
 		return false, errors.Join(err, kept)
 	}
+	override.interfaceName = dns.interfaceName
 	session.linuxDNSOverride, extra.dnsSymlinkBackup = override, backup
 	return true, kept
 }
