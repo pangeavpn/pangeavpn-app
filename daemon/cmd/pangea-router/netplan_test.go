@@ -81,3 +81,30 @@ func TestTunnelOf(t *testing.T) {
 		t.Errorf("an uplink route taken for the tunnel: %q", got)
 	}
 }
+
+func TestServerPlan(t *testing.T) {
+	list := []server{{ID: "busy", Load: 0.9}, {ID: "idle", Load: 0.1}}
+	if got := serverPlan(list, "busy"); !slices.Equal(got, []string{"busy"}) {
+		t.Errorf("a chosen server is left for another: %v", got)
+	}
+	if got := serverPlan(list, ""); !slices.Equal(got, []string{"idle", "busy"}) {
+		t.Errorf("auto: %v", got)
+	}
+}
+
+func TestNeedsConnect(t *testing.T) {
+	for _, c := range []struct {
+		st   status
+		want bool
+	}{
+		{status{State: "DISCONNECTED"}, true},
+		{status{State: "CONNECTED"}, false},
+		{status{State: "ERROR", Reconnecting: true}, false},
+		{status{State: "ERROR", Reconnecting: true, Exhausted: true}, true},
+		{status{State: "ERROR", Offline: true, Exhausted: true}, false},
+	} {
+		if got := needsConnect(c.st); got != c.want {
+			t.Errorf("%+v: %v", c.st, got)
+		}
+	}
+}

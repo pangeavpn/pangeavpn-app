@@ -23,8 +23,12 @@ const usage = `usage: pangea-router <command>
 
   login             sign in with an account number (read from the terminal)
   login --browser   sign in with a browser on any device
+  login --code      enter the code of a browser sign-in begun before
   servers           list the servers
-  connect [id]      connect, and stay connected across restarts
+  connect [id]      connect, and stay connected across restarts. Only the server named is used;
+                    "connect auto" goes back to the least busy one
+  transport <name>  auto, or the one transport to use, such as tectonic; from the next connect on
+  gaming on|off     send game traffic over two Tectonic lanes; from the next connect on
   disconnect        disconnect; the LAN then uses the internet without the VPN
   status            show the connection
   logout            sign out and free this router's device slot
@@ -76,9 +80,11 @@ func dispatch(args []string) error {
 		removeNetwork()
 		return nil
 	case "login":
-		if arg == "--browser" {
-			if err := ask(request{Command: "browser-start"}); err != nil {
-				return err
+		if arg == "--browser" || arg == "--code" {
+			if arg == "--browser" {
+				if err := ask(request{Command: "browser-start"}); err != nil {
+					return err
+				}
 			}
 			code, err := prompt("Code from the browser: ")
 			if err != nil {
@@ -92,7 +98,7 @@ func dispatch(args []string) error {
 			return err
 		}
 		return ask(request{Command: "login", Arg: number})
-	case "servers", "connect", "disconnect", "status", "logout":
+	case "servers", "connect", "disconnect", "status", "logout", "transport", "gaming":
 		return ask(request{Command: args[0], Arg: arg})
 	}
 	return fmt.Errorf("unknown command %q\n%s", args[0], usage)

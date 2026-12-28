@@ -59,6 +59,10 @@ func (s *service) handle(req request) (string, error) {
 		return s.connectCommand(req.Arg)
 	case "disconnect":
 		return s.disconnect()
+	case "transport":
+		return s.setTransport(req.Arg)
+	case "gaming":
+		return s.setGaming(req.Arg)
 	case "status":
 		return s.statusText()
 	}
@@ -117,7 +121,9 @@ func (s *service) connectCommand(id string) (string, error) {
 	s.mu.Lock()
 	w := s.want
 	s.mu.Unlock()
-	if id != "" {
+	if id == "auto" {
+		w.Server = ""
+	} else if id != "" {
 		list, err := s.servers()
 		if err != nil {
 			return "", err
@@ -185,4 +191,43 @@ func yes(v bool) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// setTransport reads the setting back: the core takes a name it doesn't know for auto.
+func (s *service) setTransport(name string) (string, error) {
+	if name == "" {
+		return "", errors.New("which transport? auto, tectonic, reality, cloak, ...")
+	}
+	if _, err := s.channel(bridge.ChSetPreferredTransport, name); err != nil {
+		return "", err
+	}
+	raw, err := s.channel(bridge.ChGetPreferredTransport)
+	if err != nil {
+		return "", err
+	}
+	var got string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		return "", err
+	}
+	if got != name {
+		return "", fmt.Errorf("no transport %q; it is now %s", name, got)
+	}
+	return "Transport: " + got + ".", nil
+}
+
+func (s *service) setGaming(value string) (string, error) {
+	if value != "on" && value != "off" {
+		return "", errors.New("say on or off")
+	}
+	if _, err := s.channel(bridge.ChSetGamingMode, value == "on"); err != nil {
+		return "", err
+	}
+	raw, err := s.channel(bridge.ChGetGamingMode)
+	if err != nil {
+		return "", err
+	}
+	if (string(raw) == "true") != (value == "on") {
+		return "", errors.New("the core did not take the setting over")
+	}
+	return "Gaming mode: " + value + ".", nil
 }

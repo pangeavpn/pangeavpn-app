@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -189,6 +190,7 @@ type status struct {
 	KillSwitchActive bool   `json:"killSwitchActive"`
 	Reconnecting     bool   `json:"reconnecting"`
 	Offline          bool   `json:"offline"`
+	Exhausted        bool   `json:"transportsExhausted"`
 }
 
 func (s *service) status() (status, error) {
@@ -230,13 +232,14 @@ func (s *service) tick() {
 	}
 }
 
-// needsConnect: the daemon rebuilds a session of its own, and waits by itself for a lost uplink.
+// needsConnect: the daemon rebuilds a session of its own, and waits by itself for a lost uplink. But it
+// can't choose another server, and the core only does so beside a tray.
 func needsConnect(st status) bool {
 	switch st.State {
 	case "DISCONNECTED":
 		return true
 	case "ERROR":
-		return !st.Reconnecting && !st.Offline
+		return !st.Offline && (!st.Reconnecting || st.Exhausted)
 	}
 	return false
 }
@@ -295,18 +298,15 @@ func (s *service) servers() ([]server, error) {
 	return list, nil
 }
 
-// serverPlan is the order to try servers in: the chosen one, then the rest from the least busy.
+// serverPlan is the order to try servers in: the chosen one alone, as another may be in another
+// country, or without a choice all of them from the least busy.
 func serverPlan(list []server, chosen string) []string {
-	rest := append([]server(nil), list...)
-	var plan []string
-	for i := range rest {
-		if rest[i].ID == chosen {
-			plan = append(plan, chosen)
-			rest = append(rest[:i], rest[i+1:]...)
-			break
-		}
+	if chosen != "" {
+		return []string{chosen}
 	}
+	rest := slices.Clone(list)
 	sortByLoad(rest)
+	var plan []string
 	for _, r := range rest {
 		plan = append(plan, r.ID)
 	}
