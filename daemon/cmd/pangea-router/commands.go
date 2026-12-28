@@ -142,12 +142,11 @@ func (s *service) browserStart() (string, error) {
 }
 
 func (s *service) connectCommand(id string) (string, error) {
+	command := s.nextCommand()
 	if !s.signedIn() {
 		return "", errors.New("not signed in; run: pangea-router login")
 	}
-	s.mu.Lock()
-	w := s.want
-	s.mu.Unlock()
+	w := wanted{On: true, Server: s.chosen()}
 	if id == "auto" {
 		w.Server = ""
 	} else if id != "" {
@@ -160,11 +159,10 @@ func (s *service) connectCommand(id string) (string, error) {
 		}
 		w.Server = id
 	}
-	w.On = true
-	if err := s.setWanted(w); err != nil {
+	if err := s.setWanted(command, w); err != nil {
 		return "", err
 	}
-	s.syncNetwork(w, status{}, false)
+	s.syncNetwork(status{}, false)
 	text, err := s.connect(id == "auto")
 	if err != nil {
 		return "", s.notConnected(err)
@@ -197,7 +195,7 @@ func (s *service) notConnected(err error) error {
 }
 
 func (s *service) disconnect() (string, error) {
-	if err := s.setWanted(wanted{Server: s.chosen()}); err != nil {
+	if err := s.setWanted(s.nextCommand(), wanted{Server: s.chosen()}); err != nil {
 		return "", err
 	}
 	_, _ = s.channel(bridge.ChCancelConnect)
@@ -205,6 +203,9 @@ func (s *service) disconnect() (string, error) {
 	// Even if the daemon failed: the user asked for the internet without the VPN.
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
+	if s.wantsOn() {
+		return "Disconnected, but a newer connect has the VPN on again.", err
+	}
 	removeNetwork()
 	clear(s.chains)
 	s.lastTun = ""

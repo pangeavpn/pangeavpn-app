@@ -25,6 +25,8 @@ const (
 	// rebuildPatience is how long the daemon may go on rebuilding a session by itself. It only has the key it
 	// was given; a new one comes from connecting again.
 	rebuildPatience = 90 * time.Second
+	// commandHeadStart is what a command gets to put the network in order before it connects.
+	commandHeadStart = 15 * time.Second
 )
 
 // version is set with -ldflags "-X main.version=...".
@@ -43,6 +45,8 @@ type service struct {
 
 	mu         sync.Mutex
 	want       wanted
+	commands   int // how many connects and disconnects were asked for
+	wantedBy   int // which of them want is from
 	signInURL  chan string
 	connecting bool
 	retryAt    time.Time
@@ -248,10 +252,7 @@ func (s *service) signedIn() bool {
 // tick keeps the network as it should be and connects when nobody else is about to.
 func (s *service) tick() {
 	st, err := s.status()
-	s.mu.Lock()
-	want := s.want
-	s.mu.Unlock()
-	s.syncNetwork(want, st, err == nil)
+	s.syncNetwork(st, err == nil)
 	if err == nil && s.due(st, time.Now()) && s.signedIn() {
 		go func() {
 			if _, err := s.connect(false); err != nil {
@@ -307,10 +308,10 @@ func provisionChannel(st status, first string) string {
 	return bridge.ChProvisionAndConnect
 }
 
-func (s *service) syncNetwork(want wanted, st status, known bool) {
+func (s *service) syncNetwork(st status, known bool) {
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
-	if !want.On {
+	if !s.wantsOn() {
 		return // disconnect took everything away
 	}
 	if err := applyGuard(); err != nil {
@@ -385,6 +386,7 @@ func serverPlan(list []server, chosen, stay, avoid string) []string {
 var (
 	errConnecting = errors.New("already connecting")
 	errStopped    = errors.New("disconnected meanwhile")
+	errOvertaken  = errors.New("a newer connect or disconnect came in meanwhile")
 )
 
 // connect goes to the chosen server. Without one a live session stays where it is, unless leave asks for the
@@ -482,13 +484,26 @@ func (s *service) connect(leave bool) (text string, err error) {
 	return "Connected to " + name + ".", nil
 }
 
-func (s *service) setWanted(w wanted) error {
+// nextCommand gives a connect or disconnect its number. A command takes it first of all, as it may be slow.
+func (s *service) nextCommand() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.commands++
+	return s.commands
+}
+
+// setWanted is for the command with that number, unless a newer one has already said what is wanted.
+func (s *service) setWanted(command int, w wanted) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if command < s.wantedBy {
+		return errOvertaken
+	}
 	if err := saveWanted(s.dir, w); err != nil {
 		return err
 	}
-	s.want = w
-	s.retryAt, s.backoff = time.Time{}, 0
+	s.want, s.wantedBy = w, command
+	// The command connects by itself; the ticker only steps in if it doesn't.
+	s.retryAt, s.backoff = time.Now().Add(commandHeadStart), 0
 	return nil
 }

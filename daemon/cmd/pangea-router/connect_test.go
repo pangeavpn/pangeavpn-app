@@ -3,6 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,8 @@ type fakeCore struct {
 	calls     []string
 	onServers func() // runs while the hub is asked for its list
 	onDial    func() // runs once a session is up
+
+	onDisconnect func() // runs while the daemon takes the session down
 }
 
 func (f *fakeCore) Close()                         {}
@@ -38,9 +43,14 @@ func (f *fakeCore) Call(name string, args []byte) []byte {
 		return reply(f.st, f.statusErr)
 	case bridge.ChGetAllowLan:
 		return reply(true, "")
+	case bridge.ChAuthGetState:
+		return reply(map[string]bool{"authenticated": true}, "")
 	case bridge.ChDisconnect:
 		f.calls = append(f.calls, "Disconnect")
 		f.st = status{State: "DISCONNECTED"}
+		if f.onDisconnect != nil {
+			f.onDisconnect()
+		}
 	case bridge.ChGetServers:
 		if f.onServers != nil {
 			f.onServers()
@@ -125,7 +135,7 @@ func TestDisconnectWinsOverARunningConnect(t *testing.T) {
 		core := &fakeCore{st: status{State: "DISCONNECTED"}}
 		s := &service{core: core, dir: t.TempDir(), want: wanted{On: true, Server: "lon1"}}
 		c.set(core, func() {
-			if err := s.setWanted(wanted{Server: "lon1"}); err != nil {
+			if err := s.setWanted(s.nextCommand(), wanted{Server: "lon1"}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -141,7 +151,7 @@ func TestDisconnectWinsOverARunningConnect(t *testing.T) {
 func TestConnectGoesWhereItIsWantedNow(t *testing.T) {
 	core := &fakeCore{st: status{State: "DISCONNECTED"}}
 	s := &service{core: core, dir: t.TempDir(), want: wanted{On: true, Server: "lon1"}}
-	core.onServers = func() { _ = s.setWanted(wanted{On: true, Server: "lon2"}) }
+	core.onServers = func() { _ = s.setWanted(s.nextCommand(), wanted{On: true, Server: "lon2"}) }
 	if _, err := s.connect(false); err != nil || core.st.ServerID != "lon2" {
 		t.Errorf("on %q (%v), want the server chosen meanwhile", core.st.ServerID, err)
 	}
@@ -211,6 +221,105 @@ func TestLongRebuildIsTakenOver(t *testing.T) {
 		if got := s.due(c.st, start.Add(c.after)); got != c.want {
 			t.Errorf("%s after %v: %v", c.st.State, c.after, got)
 		}
+	}
+}
+
+// recordNetwork has the network commands only written down, and returns how to read them.
+func recordNetwork(t *testing.T) func() string {
+	t.Helper()
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	for _, name := range []string{"ip", "iptables", "iptables-restore"} {
+		script := "#!/bin/sh\necho \"" + name + " $*\" >> " + log + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	return func() string {
+		raw, _ := os.ReadFile(log)
+		return string(raw)
+	}
+}
+
+// A slow command must not undo what was asked for after it.
+func TestTheLastCommandCounts(t *testing.T) {
+	recordNetwork(t)
+	core := &fakeCore{st: status{State: "DISCONNECTED"}}
+	s := &service{core: core, dir: t.TempDir(), want: wanted{On: true, Server: "lon1"}, chains: map[string]string{}}
+	core.onServers = func() {
+		core.onServers = nil
+		if _, err := s.disconnect(); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := s.connectCommand("lon2"); !errors.Is(err, errOvertaken) {
+		t.Errorf("connect: %v", err)
+	}
+	if s.want.On || core.st.State != "DISCONNECTED" {
+		t.Errorf("on again after disconnect: %+v, %s", s.want, core.st.State)
+	}
+
+	// Two choices: the later one stays, though the earlier one gets its list last.
+	core.onServers = func() {
+		core.onServers = nil
+		if _, err := s.connectCommand("nyc"); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := s.connectCommand("lon2"); !errors.Is(err, errOvertaken) || core.st.ServerID != "nyc" {
+		t.Errorf("on %q (%v), want nyc", core.st.ServerID, err)
+	}
+}
+
+// The daemon needs seconds to disconnect. A connect meanwhile has put the guard of the LAN up again.
+func TestSlowDisconnectLeavesTheNextGuardUp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the network is only changed on Linux")
+	}
+	log := recordNetwork(t)
+	core := &fakeCore{st: on("lon1")}
+	s := &service{core: core, dir: t.TempDir(), want: wanted{On: true, Server: "lon1"}, chains: map[string]string{}}
+	core.onDisconnect = func() {
+		if _, err := s.connectCommand(""); err != nil {
+			t.Error(err)
+		}
+	}
+	text, err := s.disconnect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.want.On || strings.Contains(log(), "rule del") {
+		t.Errorf("said %q, the guard went:\n%s", text, log())
+	}
+	if strings.Contains(text, "not behind the VPN") {
+		t.Errorf("said %q", text)
+	}
+
+	core.onDisconnect = nil
+	if _, err := s.disconnect(); err != nil || !strings.Contains(log(), "rule del") {
+		t.Errorf("a plain disconnect leaves the guard: %v", err)
+	}
+	// A tick that began before it puts nothing back.
+	before := log()
+	s.syncNetwork(on("lon1"), true)
+	if log() != before {
+		t.Error("the guard is back after disconnect")
+	}
+}
+
+// The command connects by itself. The ticker stays out of its way, or the command would report an error.
+func TestTickerLeavesTheMoveToTheCommand(t *testing.T) {
+	core := &fakeCore{st: on("lon1")}
+	s := &service{core: core, dir: t.TempDir(), want: wanted{On: true, Server: "lon1"}}
+	if err := s.setWanted(s.nextCommand(), wanted{On: true, Server: "lon2"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.due(core.st, time.Now().Add(tickInterval)) {
+		t.Error("the ticker goes first")
+	}
+	if !s.due(core.st, time.Now().Add(maxBackoff)) {
+		t.Error("nobody goes")
 	}
 }
 
