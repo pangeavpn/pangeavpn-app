@@ -139,7 +139,7 @@ func TestLiveNFTJudgesAReroutedPacketByWhereItReallyGoes(t *testing.T) {
 	const edge = "104.21.24.200"
 	mustRun(t, "ip", "route", "add", edge+"/32", "via", "192.168.50.1")
 	for _, allowLAN := range []bool{true, false} {
-		r := ksRules{EndpointIPs: []string{"203.0.113.5"}, Tunnel: "kstun0", AllowLAN: allowLAN, Split: splitPermits{Egress: true, DaemonIPs: []string{edge}}}
+		r := ksRules{EndpointIPs: []string{"203.0.113.5"}, Tunnel: "kstun0", AllowLAN: allowLAN, Bridges: listBridges(), Split: splitPermits{Egress: true, DaemonIPs: []string{edge}}}
 		if err := applyNFTRules(ctx, r); err != nil {
 			t.Fatal(err)
 		}

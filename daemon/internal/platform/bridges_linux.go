@@ -11,17 +11,19 @@ import (
 
 // Files the bridges are read from, for tests.
 var (
-	sysClassNet  = "/sys/class/net"
-	procNetRoute = "/proc/net/route"
+	sysClassNet      = "/sys/class/net"
+	procNetRoute     = "/proc/net/route"
+	procNetIPv6Route = "/proc/net/ipv6_route"
 )
 
-// bridgesLeadingOutside lists, by name, the bridges a packet can leave this host through.
-func bridgesLeadingOutside() []outerBridge {
+// listBridges finds this host's bridges, sorted by name, and which of them a packet can leave it through.
+// A bridge that isn't found gets no permit.
+func listBridges() []hostBridge {
 	entries, err := os.ReadDir(sysClassNet)
 	if err != nil {
 		return nil
 	}
-	var out []outerBridge
+	var out []hostBridge
 	for _, entry := range entries {
 		name := entry.Name()
 		dir := filepath.Join(sysClassNet, name)
@@ -29,17 +31,15 @@ func bridgesLeadingOutside() []outerBridge {
 		if err != nil {
 			continue // not a bridge
 		}
-		if !hasDefaultRoute(name) && !slices.ContainsFunc(ports, func(port os.DirEntry) bool { return leadsOutside(port.Name()) }) {
-			continue
-		}
 		mac, _ := os.ReadFile(filepath.Join(dir, "address"))
-		out = append(out, outerBridge{Name: name, MAC: strings.TrimSpace(string(mac))})
+		outside := hasDefaultRoute(name) || slices.ContainsFunc(ports, func(port os.DirEntry) bool { return leadsOutside(port.Name()) })
+		out = append(out, hostBridge{Name: name, MAC: strings.TrimSpace(string(mac)), Outside: outside})
 	}
 	return out
 }
 
-// leadsOutside: the interface is a network card, or a bond or VLAN on top of one. A guest's own
-// link to the bridge (veth, tap) is none of these.
+// leadsOutside: the interface is a network card, or a bond, a VLAN or anything else on top of one. A
+// guest's own link to the bridge (veth, tap) is none of these.
 func leadsOutside(name string) bool {
 	dir := filepath.Join(sysClassNet, name)
 	for _, sign := range []string{"device", "bonding"} {
@@ -47,17 +47,26 @@ func leadsOutside(name string) bool {
 			return true
 		}
 	}
-	uevent, _ := os.ReadFile(filepath.Join(dir, "uevent"))
-	return strings.Contains(string(uevent), "DEVTYPE=vlan")
+	if uevent, _ := os.ReadFile(filepath.Join(dir, "uevent")); strings.Contains(string(uevent), "DEVTYPE=vlan") {
+		return true
+	}
+	links, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(links, func(link os.DirEntry) bool {
+		below, ok := strings.CutPrefix(link.Name(), "lower_")
+		return ok && leadsOutside(below)
+	})
 }
 
 func hasDefaultRoute(name string) bool {
-	table, err := os.ReadFile(procNetRoute)
-	if err != nil {
-		return false
-	}
+	table, _ := os.ReadFile(procNetRoute)
 	for line := range strings.Lines(string(table)) {
 		if f := strings.Fields(line); len(f) > 7 && f[0] == name && f[1] == "00000000" && f[7] == "00000000" {
+			return true
+		}
+	}
+	table, _ = os.ReadFile(procNetIPv6Route)
+	for line := range strings.Lines(string(table)) {
+		if f := strings.Fields(line); len(f) > 9 && f[9] == name && strings.Trim(f[0], "0") == "" && f[1] == "00" {
 			return true
 		}
 	}

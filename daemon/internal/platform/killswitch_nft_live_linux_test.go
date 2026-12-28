@@ -57,29 +57,79 @@ func TestLiveNFTReassertPutsTamperedRulesBack(t *testing.T) {
 	}
 }
 
-// The user cancels the first connect after the kernel took the rules, but before nft is done.
-func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
-	requireScratchNetns(t)
+// fakeNFT puts a shell script ahead of the real nft, whose path it gets as $NFT.
+func fakeNFT(t *testing.T, script string) {
+	t.Helper()
 	nft, err := exec.LookPath("nft")
 	if err != nil {
 		t.Skip("no nft")
 	}
-	isolateStateDir(t)
-	ks := &linuxKillSwitch{}
-	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
-
 	dir := t.TempDir()
-	slow := fmt.Sprintf("#!/bin/sh\n%s \"$@\" || exit\n[ \"$1\" = -f ] && exec sleep 20\nexit 0\n", nft)
-	if err := os.WriteFile(filepath.Join(dir, "nft"), []byte(slow), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "nft"), []byte("#!/bin/sh\nNFT="+nft+"\n"+script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+// A kernel without the fib module refuses every script that names it, and with that the whole lock.
+func TestLiveNFTLocksWithoutTheFIBModule(t *testing.T) {
+	requireScratchNetns(t)
+	isolateStateDir(t)
+	fakeNFT(t, `case "$*" in *"-f -"*) ;; *) exec $NFT "$@";; esac
+script=$(cat)
+case "$script" in *"fib "*) echo "Error: Could not process rule: No such file or directory" >&2; exit 1;; esac
+echo "$script" | $NFT "$@"
+`)
+	var said []string
+	prev := KillSwitchWarnf
+	t.Cleanup(func() { KillSwitchWarnf = prev })
+	KillSwitchWarnf = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+
+	ctx := context.Background()
+	ks := &linuxKillSwitch{}
+	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+	if err := ks.Enable(ctx, []string{"203.0.113.5"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	rules, _ := listNFTTable(ctx)
+	if !ks.useNFT || strings.Contains(rules, "fib") || !strings.Contains(rules, "goto host_rules") || !strings.Contains(rules, "hook postrouting") {
+		t.Errorf("nft=%v with\n%s", ks.useNFT, rules)
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "No such file or directory") {
+		t.Errorf("said %q", said)
+	}
+	if restored, err := ks.Reassert(ctx); restored || err != nil || len(said) != 1 {
+		t.Errorf("not whole: restored=%v err=%v said=%q", restored, err, said)
+	}
+}
+
+// What is wrong with the rest of the rules is not put down to that module.
+func TestLiveNFTRefusalIsNotBlamedOnTheFIBModule(t *testing.T) {
+	requireScratchNetns(t)
+	fakeNFT(t, `[ "$1" = -f ] && { echo "Error: Device or resource busy" >&2; exit 1; }
+exec $NFT "$@"
+`)
+	if err := applyNFTRules(context.Background(), ksRules{}); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Errorf("got %v", err)
+	}
+	if nftTableFound(context.Background()) {
+		t.Error("a reduced lock was loaded")
+	}
+}
+
+// The user cancels the first connect after the kernel took the rules, but before nft is done.
+func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
+	requireScratchNetns(t)
+	isolateStateDir(t)
+	ks := &linuxKillSwitch{}
+	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+	fakeNFT(t, "$NFT \"$@\" || exit\n[ \"$1\" = -f ] && exec sleep 20\nexit 0\n")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	failed := make(chan error, 1)
 	go func() { failed <- ks.Enable(ctx, []string{"203.0.113.5"}, false, false) }()
-	for deadline := time.Now().Add(15 * time.Second); !nftTableLive(context.Background()); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); !nftTableFound(context.Background()); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the rules never landed")
 		}
@@ -88,7 +138,7 @@ func TestLiveNFTCancelledEnableLeavesNoLock(t *testing.T) {
 	if err := <-failed; err == nil {
 		t.Fatal("Enable succeeded")
 	}
-	if nftTableLive(context.Background()) {
+	if nftTableFound(context.Background()) {
 		t.Error("the cancelled lock is still in the kernel")
 	}
 	if ks.Active() {

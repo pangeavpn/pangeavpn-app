@@ -37,11 +37,11 @@ var (
 	nftRemove    = removeNFTRules
 	iptApply     = applyIPTablesRules
 	iptRemove    = removeIPTablesRules
-	nftLive      = nftTableLive
+	nftLive      = nftTableFound
 	nftRules     = listNFTTable
-	iptLive      = iptablesLockLive
-	iptIntact    = iptablesLockIntact
-	outerBridges = bridgesLeadingOutside
+	iptLive      = iptablesLockFound
+	iptRules     = iptablesLockRules
+	hostBridges  = listBridges
 )
 
 type linuxKillSwitch struct {
@@ -49,10 +49,12 @@ type linuxKillSwitch struct {
 	active   bool
 	useNFT   bool // true = nftables, false = iptables
 	allowLAN bool
-	// bridges is what the last nft render took for leading off the host, and loaded how nft listed
-	// the table right after it, "" when it could not.
-	bridges []outerBridge
+	// bridges is what the last nft render knew of, and loaded how nft or iptables listed the lock
+	// right after the last render, "" when it could not.
+	bridges []hostBridge
 	loaded  string
+	// saved is what this process last wrote to the state file.
+	saved KillSwitchState
 	// clearing: a Clear was asked for since the last Enable, so a failed one
 	// must not have Reassert put the lock back.
 	clearing bool
@@ -92,7 +94,7 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	var tunnelInterface string
 	var prev KillSwitchState
 	if ks.active {
-		prev, _ = loadKillSwitchState()
+		prev = ks.state()
 		tunnelInterface = prev.TunnelInterface
 		if prev.Locked {
 			// Never let a re-arm silently drop a previously recorded Lockdown.
@@ -101,15 +103,14 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	}
 
 	// A lock the previous process or the boot unit left is as good as one of our own: a load that
-	// fails leaves it standing, so there is nothing to undo.
+	// fails leaves it standing, so there is nothing to undo. One that may be there counts as one.
 	nftHeld, iptHeld := nftLive(ctx), iptLive(ctx)
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("kill switch enable: %w", err) // asked with a dead context, they always say no
+		return fmt.Errorf("kill switch enable: %w", err)
 	}
-	keep := ks.active || nftHeld || iptHeld
 	// A cancelled connect kills the program that loads the rules, maybe after the kernel took them.
-	undo := func(remove func(context.Context) error) {
-		if keep {
+	undo := func(held bool, remove func(context.Context) error) {
+		if ks.active || held {
 			return
 		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), lockCleanupGrace)
@@ -124,38 +125,39 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 
 	// Re-apply unconditionally rather than trusting in-memory state: an
 	// external actor can remove the live rules without this process knowing.
-	rules := ksRules{EndpointIPs: ips, Tunnel: tunnelInterface, AllowLAN: allowLAN, Split: ks.split, OuterBridges: outerBridges()}
-	useNFT := false
-	if nftAvailable(ctx) {
-		if err := nftApply(ctx, rules); err == nil {
-			useNFT = true
-		} else {
-			undo(nftRemove)
+	rules := ksRules{EndpointIPs: ips, Tunnel: tunnelInterface, AllowLAN: allowLAN, Split: ks.split, Bridges: ks.lookAtBridges()}
+	nftWorks := nftAvailable(ctx)
+	nftErr := errors.New("not installed")
+	if nftWorks {
+		if nftErr = nftApply(ctx, rules); nftErr != nil {
+			undo(nftHeld, nftRemove)
 			if ctx.Err() != nil {
-				return fmt.Errorf("kill switch enable (nft): %w", err)
+				return fmt.Errorf("kill switch enable (nft): %w", nftErr)
 			}
 		}
 	}
+	useNFT := nftErr == nil
 	if !useNFT {
 		if err := iptApply(ctx, rules); err != nil {
-			undo(iptRemove)
-			return fmt.Errorf("kill switch enable (iptables): %w", err)
+			undo(iptHeld, iptRemove)
+			return fmt.Errorf("kill switch enable: neither iptables nor nft holds the lock: %w; nft: %w", err, nftErr)
+		}
+		if nftWorks {
+			KillSwitchWarn("kill switch: nft refused the lock, so iptables holds it: %v", nftErr)
 		}
 	}
-	ks.useNFT, ks.bridges = useNFT, rules.OuterBridges
-	if useNFT {
-		ks.loaded, _ = nftRules(ctx)
-	}
+	ks.useNFT, ks.bridges = useNFT, rules.Bridges
+	ks.loaded, _ = ks.liveRules(ctx)
 
 	// Both backends have to pass a packet, so what the other one still holds from before would
 	// keep to its old permits. The new lock is complete by now.
 	if useNFT && iptHeld {
 		if err := iptRemove(ctx); err != nil {
-			KillSwitchWarn("kill switch: the lock moved to nftables, but its old iptables rules stay: %v", err)
+			KillSwitchWarn("kill switch: the lock moved to nftables, but iptables may still hold its old rules: %v", err)
 		}
-	} else if !useNFT && nftHeld {
+	} else if !useNFT && (nftHeld || !nftWorks) { // without nft there is no telling whether it still holds any
 		if err := nftRemove(ctx); err != nil {
-			KillSwitchWarn("kill switch: the lock moved to iptables, but its old nftables rules stay: %v", err)
+			KillSwitchWarn("kill switch: the lock moved to iptables, but nftables may still hold its old rules: %v", err)
 		}
 	}
 
@@ -175,10 +177,30 @@ func (ks *linuxKillSwitch) enable(ctx context.Context, endpointHosts []string, a
 	st.TunnelInterface = tunnelInterface
 	st.Locked = locked
 	st.Backend = ks.backend()
-	if err := saveKillSwitchState(st); err != nil {
+	if err := ks.save(st); err != nil {
 		return fmt.Errorf("kill switch enable: save state: %w", err)
 	}
 	return nil
+}
+
+func (ks *linuxKillSwitch) save(st KillSwitchState) error {
+	ks.saved = st
+	return saveKillSwitchState(st)
+}
+
+// state is what the file says about the lock this process holds. Another one can have removed it, as
+// --clear-killswitch does, or spoilt it. A lock rendered from that would let nothing through, the VPN
+// included, and none would be back after a restart, so what was last saved counts and is saved again.
+// ks.mu held.
+func (ks *linuxKillSwitch) state() KillSwitchState {
+	if st, err := loadKillSwitchState(); err == nil && st.Active {
+		return st
+	}
+	ks.saved.EndpointIPs = withoutDaemonIPs(ks.saved.EndpointIPs, ks.shared)
+	if err := saveKillSwitchState(ks.saved); err != nil {
+		KillSwitchWarn("kill switch: its state file is gone and can't be written again: %v", err)
+	}
+	return ks.saved
 }
 
 // backend names the live backend for the state file. ks.mu held.
@@ -202,11 +224,7 @@ func (ks *linuxKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error {
 		return fmt.Errorf("empty tunnel interface name")
 	}
 
-	st, err := loadKillSwitchState()
-	if err != nil {
-		return fmt.Errorf("kill switch update: load state: %w", err)
-	}
-
+	st := ks.state()
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: tunnelInterface, AllowLAN: ks.allowLAN, Split: ks.split}); err != nil {
 		return fmt.Errorf("kill switch update %w", err)
 	}
@@ -214,7 +232,7 @@ func (ks *linuxKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error {
 	// Persisted only after the rules land, so state never claims a permit
 	// that a failed apply never installed.
 	st.TunnelInterface = tunnelInterface
-	if err := saveKillSwitchState(st); err != nil {
+	if err := ks.save(st); err != nil {
 		return fmt.Errorf("kill switch update: save state: %w", err)
 	}
 	return nil
@@ -224,18 +242,40 @@ func (ks *linuxKillSwitch) Update(ctx context.Context, tunnel TunnelRef) error {
 func (ks *linuxKillSwitch) render(ctx context.Context, r ksRules) error {
 	r.EndpointIPs = withoutDaemonIPs(r.EndpointIPs, ks.shared)
 	if ks.useNFT {
-		r.OuterBridges = outerBridges()
+		r.Bridges = ks.lookAtBridges()
 		if err := nftApply(ctx, r); err != nil {
 			return fmt.Errorf("(nft): %w", err)
 		}
-		ks.bridges = r.OuterBridges
-		ks.loaded, _ = nftRules(ctx)
-		return nil
-	}
-	if err := iptApply(ctx, r); err != nil {
+		ks.bridges = r.Bridges
+	} else if err := iptApply(ctx, r); err != nil {
 		return fmt.Errorf("(iptables): %w", err)
 	}
+	ks.loaded, _ = ks.liveRules(ctx)
 	return nil
+}
+
+// liveRules lists the lock as the armed backend has it; not whole is one that is gone, or that iptables
+// shows a way past. ks.mu held.
+func (ks *linuxKillSwitch) liveRules(ctx context.Context) (rules string, whole bool) {
+	if ks.useNFT {
+		return nftRules(ctx)
+	}
+	return iptRules(ctx)
+}
+
+// lookAtBridges lists the bridges as the next render has to take them. One that led outside at the last
+// render does so for as long as it is there, as the route that showed it is away for a moment with
+// every new lease. ks.mu held.
+func (ks *linuxKillSwitch) lookAtBridges() []hostBridge {
+	bridges := hostBridges()
+	for i, bridge := range bridges {
+		if bridge.Outside || slices.ContainsFunc(ks.bridges, func(was hostBridge) bool { return was.Outside && was.Name == bridge.Name }) {
+			bridges[i].Outside = true
+		} else {
+			bridges[i].MAC = "" // changes with the guests, and no rule names it
+		}
+	}
+	return bridges
 }
 
 func (ks *linuxKillSwitch) Clear(ctx context.Context) error {
@@ -264,7 +304,7 @@ func (ks *linuxKillSwitch) Clear(ctx context.Context) error {
 		return fmt.Errorf("kill switch clear incomplete: %s", strings.Join(errs, "; "))
 	}
 
-	ks.active = false
+	ks.active, ks.bridges = false, nil
 	if err := removeKillSwitchState(); err != nil {
 		return fmt.Errorf("kill switch clear: remove state: %w", err)
 	}
@@ -290,9 +330,9 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 	if ks.clearing {
 		return false, nil
 	}
-	st, err := loadKillSwitchState()
 	if !ks.active {
 		// Saved as on, but this process has not managed to take it over yet.
+		st, err := loadKillSwitchState()
 		if err != nil || !st.Active {
 			return false, nil
 		}
@@ -305,22 +345,22 @@ func (ks *linuxKillSwitch) Reassert(ctx context.Context) (bool, error) {
 		}
 		return true, nil
 	}
+	st := ks.state()
 	probeCtx, cancel := context.WithTimeout(ctx, liveProbeTimeout)
 	defer cancel()
-	held, current := false, true
-	if ks.useNFT {
-		// Whole means as loaded: a table that was emptied, or got a rule of someone else's, is there too.
-		now, live := nftRules(probeCtx)
-		held = live && (now == ks.loaded || ks.loaded == "")
-		current = ks.loaded != "" && slices.Equal(ks.bridges, outerBridges())
-	} else {
-		held = iptIntact(probeCtx)
-	}
+	// Held means as loaded: a lock that was emptied, or got a rule of someone else's, is there too.
+	now, whole := ks.liveRules(probeCtx)
+	held := whole && (now == ks.loaded || ks.loaded == "")
+	current := ks.loaded != "" && (!ks.useNFT || slices.Equal(ks.bridges, ks.lookAtBridges()))
 	if held && current {
 		return false, nil
 	}
-	if err != nil {
-		return false, fmt.Errorf("kill switch reassert: load state: %w", err)
+	if ks.useNFT && !nftAvailable(ctx) {
+		// The program is gone. Its package may have flushed all rules as it went, so another has to hold the lock.
+		if err := ks.enable(ctx, st.EndpointIPs, ks.allowLAN, st.Locked); err != nil {
+			return false, fmt.Errorf("kill switch reassert: %w", err)
+		}
+		return true, nil
 	}
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, AllowLAN: ks.allowLAN, Split: ks.split}); err != nil {
 		return false, fmt.Errorf("kill switch reassert %w", err)
@@ -377,11 +417,7 @@ func (ks *linuxKillSwitch) setSplit(ctx context.Context, next splitPermits) erro
 		ks.split = next
 		return nil
 	}
-	st, err := loadKillSwitchState()
-	if err != nil {
-		ks.split = narrowedSplit(ks.split, next)
-		return fmt.Errorf("kill switch split permits: load state: %w", err)
-	}
+	st := ks.state()
 	if err := ks.render(ctx, ksRules{EndpointIPs: st.EndpointIPs, Tunnel: st.TunnelInterface, AllowLAN: ks.allowLAN, Split: next}); err != nil {
 		ks.split = narrowedSplit(ks.split, next)
 		return fmt.Errorf("kill switch split permits %w", err)
@@ -400,14 +436,35 @@ func (ks *linuxKillSwitch) lockLive() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), liveProbeTimeout)
 	defer cancel()
-	ks.live = nftTableLive(ctx) || iptablesLockLive(ctx)
+	nft, nftErr := nftTableLive(ctx)
+	ipt, iptErr := false, error(nil)
+	if !nft {
+		ipt, iptErr = iptablesLockLive(ctx)
+	}
+	ks.live = nft || ipt
+	if !ks.live && (nftErr != nil || iptErr != nil) {
+		// Not to be found out now. To call it a lock without knowing of one would have Lockdown left off.
+		st, err := loadKillSwitchState()
+		ks.live = err == nil && st.Active
+	}
 	ks.liveAt = time.Now()
 	return ks.live
 }
 
-func nftTableLive(ctx context.Context) bool {
-	_, live := listNFTTable(ctx)
-	return live
+// nftTableLive: our table is loaded. With an error nobody knows. Without nft none is counted, though
+// the kernel can keep one: Enable and Clear see to that.
+func nftTableLive(ctx context.Context) (bool, error) {
+	out, err := exec.CommandContext(ctx, "nft", "list", "tables").Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		return false, nil
+	}
+	return slices.Contains(strings.Split(string(out), "\n"), "table "+nftFamily+" "+nftTableName), err
+}
+
+// nftTableFound: our table is loaded, or nft is there and can't say.
+func nftTableFound(ctx context.Context) bool {
+	live, err := nftTableLive(ctx)
+	return live || err != nil
 }
 
 func listNFTTable(ctx context.Context) (rules string, live bool) {
@@ -427,17 +484,31 @@ func applyNFTRules(ctx context.Context, r ksRules) error {
 
 	// nft -f runs the whole script as one kernel transaction, so there is never a moment with no
 	// rules in place.
-	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = strings.NewReader(nftScript(r))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	script := nftScript(r)
+	err := runNFT(ctx, script, "-f", "-")
+	if err == nil || ctx.Err() != nil || runNFT(ctx, nftFIBProbe, "-c", "-f", "-") == nil {
+		return err
+	}
+	// The kernel has no fib module, or lost it with an update that waits for a restart. The lock needs it
+	// for one rule only, by which it judges again what no program of this host sent.
+	if runNFT(ctx, strings.Replace(script, nftFIBRule, "", 1), "-f", "-") != nil {
+		return err
+	}
+	KillSwitchWarn("kill switch: this kernel lacks a part of nftables (fib), so the lock is on without the second look at packets the system itself sends: %v", err)
+	return nil
+}
+
+func runNFT(ctx context.Context, script string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "nft", args...)
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("apply nft rules: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-// errNFTUnusable: there is no nft here, or the kernel gives it nothing to work with, so whether a
-// table of ours is loaded can't be told.
+// errNFTUnusable: nft is missing or does not work, and the kernel doesn't take our word either, so
+// whether a table of ours is loaded can't be told.
 var errNFTUnusable = errors.New("nft does not work here")
 
 func removeNFTRules(ctx context.Context) error {
@@ -451,7 +522,11 @@ func removeNFTRules(ctx context.Context) error {
 	}
 	err = fmt.Errorf("delete nft table: %w (%s)", err, strings.TrimSpace(string(out)))
 	if ctx.Err() == nil && exec.CommandContext(ctx, "nft", "list", "tables").Run() != nil && ctx.Err() == nil {
-		return fmt.Errorf("%w: %w", errNFTUnusable, err)
+		direct := deleteNFTTable()
+		if direct == nil {
+			return nil
+		}
+		return fmt.Errorf("%w: %w; %w", errNFTUnusable, err, direct)
 	}
 	return err
 }
@@ -465,10 +540,7 @@ func (ks *linuxKillSwitch) DropTunnelPermit(ctx context.Context) error {
 	if !ks.active {
 		return nil
 	}
-	st, err := loadKillSwitchState()
-	if err != nil {
-		return fmt.Errorf("kill switch drop tunnel: load state: %w", err)
-	}
+	st := ks.state()
 	if st.TunnelInterface == "" {
 		return nil
 	}
@@ -476,7 +548,7 @@ func (ks *linuxKillSwitch) DropTunnelPermit(ctx context.Context) error {
 		return fmt.Errorf("kill switch drop tunnel %w", err)
 	}
 	st.TunnelInterface = ""
-	if err := saveKillSwitchState(st); err != nil {
+	if err := ks.save(st); err != nil {
 		return fmt.Errorf("kill switch drop tunnel: save state: %w", err)
 	}
 	return nil

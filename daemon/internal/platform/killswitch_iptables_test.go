@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -45,6 +48,8 @@ func (m *iptablesModel) apply(rawArgs []string) {
 		if _, exists := m.chains[args[1]]; !exists {
 			m.chains[args[1]] = nil
 		}
+	case strings.HasPrefix(args[0], ":"): // of a script for iptables-restore
+		m.chains[args[0][1:]] = nil
 	case len(args) >= 2 && args[0] == "-F":
 		m.chains[args[1]] = nil
 	case len(args) >= 2 && args[0] == "-X":
@@ -448,6 +453,7 @@ func TestProbeIPTablesRule_DistinguishesAbsentFromUnanswerable(t *testing.T) {
 func TestApplyIPTablesRules_RefusesWhenTheLiveChainIsUnknown(t *testing.T) {
 	original := runIPTablesCommand
 	defer func() { runIPTablesCommand = original }()
+	withoutIPTablesRestore(t)
 
 	locked := exitCodeError(t, 4)
 	var mutating []string
@@ -575,6 +581,52 @@ func TestRemoveIPTablesRules_TouchesOnlyWhatIsThere(t *testing.T) {
 	runIPTablesCommand = func(ctx context.Context, _ string, _ ...string) error { return ctx.Err() }
 	if err := removeIPTablesRules(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("a clean-up that never ran reported %v", err)
+	}
+}
+
+func xtablesBusy(t *testing.T) error {
+	t.Helper()
+	return fmt.Errorf("%w (Another app is currently holding the xtables lock. Stopped waiting after 5s.)", exitCodeError(t, 4))
+}
+
+// Another program can hold the lock of the old iptables for longer than ours waits. That is no sign of
+// a host without rules: the sweep has to say that it failed, and a load gives up instead of waiting
+// once for each command.
+func TestIPTablesThatDoesNotAnswerIsNotOneWithoutRules(t *testing.T) {
+	origRun, origRead := runIPTablesCommand, readIPTables
+	t.Cleanup(func() { runIPTablesCommand, readIPTables = origRun, origRead })
+	busy := xtablesBusy(t)
+	var asked, ran []string
+	runIPTablesCommand = func(_ context.Context, binary string, args ...string) error {
+		ran = append(ran, binary)
+		if binary == "iptables" {
+			return busy
+		}
+		return nil
+	}
+	readIPTables = func(_ context.Context, binary string, _ ...string) (string, error) {
+		asked = append(asked, binary)
+		if binary == "iptables" {
+			return "", busy
+		}
+		return "-N PANGEAVPN_KS6\n-A PANGEAVPN_KS6 -j DROP\n", nil
+	}
+	if err := removeIPTablesRules(t.Context()); err == nil || !strings.Contains(err.Error(), busy.Error()) {
+		t.Errorf("the sweep reported %v", err)
+	}
+	if !slices.Contains(ran, "ip6tables") || slices.Contains(ran, "iptables") {
+		t.Errorf("the sweep ran %q, want what the other family holds taken away all the same", ran)
+	}
+
+	prev := hasIPTablesRestore
+	t.Cleanup(func() { hasIPTablesRestore = prev })
+	hasIPTablesRestore = func(string) bool { return true }
+	asked, ran = nil, nil
+	if err := applyIPTablesRules(t.Context(), lockRules(nil, "", false)); !errors.Is(err, busy) {
+		t.Errorf("the load reported %v", err)
+	}
+	if len(asked) != 1 || len(ran) != 0 {
+		t.Errorf("the load asked %q and ran %q, want one question", asked, ran)
 	}
 }
 
@@ -1012,57 +1064,324 @@ func TestIPTablesApplyPlan_SplitPermitsCanBeWithdrawn(t *testing.T) {
 	}
 }
 
-// Whole means both families and both hooks, with ours the first word in each: what another
-// program's rule accepts ahead of it is never asked about here.
-func TestIPTablesLockIntact(t *testing.T) {
-	whole := func() map[string]string {
-		return map[string]string{
-			"iptables OUTPUT":   "-P OUTPUT ACCEPT\n-A OUTPUT -j PANGEAVPN_KS\n-A OUTPUT -j ts-output\n",
-			"iptables FORWARD":  "-P FORWARD DROP\n-A FORWARD -j PANGEAVPN_KS_FWD_B\n-A FORWARD -j DOCKER-USER\n",
-			"ip6tables OUTPUT":  "-P OUTPUT ACCEPT\n-A OUTPUT -j PANGEAVPN_KS6\n",
-			"ip6tables FORWARD": "-P FORWARD ACCEPT\n-A FORWARD -j PANGEAVPN_KS6_FWD\n",
-
-			"iptables PANGEAVPN_KS":       "-N PANGEAVPN_KS\n-A PANGEAVPN_KS -o lo -j ACCEPT\n-A PANGEAVPN_KS -j DROP\n",
-			"iptables PANGEAVPN_KS_FWD_B": "-N PANGEAVPN_KS_FWD_B\n-A PANGEAVPN_KS_FWD_B -j DROP\n",
-			"ip6tables PANGEAVPN_KS6":     "-N PANGEAVPN_KS6\n-A PANGEAVPN_KS6 -o lo -j ACCEPT\n-A PANGEAVPN_KS6 -j DROP\n",
-			"ip6tables PANGEAVPN_KS6_FWD": "-N PANGEAVPN_KS6_FWD\n-A PANGEAVPN_KS6_FWD -j DROP\n",
-		}
+// Whole means both families and both hooks, with ours the first word in each, and the rules there as
+// they were loaded: a rule slipped into one of our chains opens the lock as well.
+func TestIPTablesLockRulesShowEveryChange(t *testing.T) {
+	listed := map[string]string{
+		"iptables": "-P INPUT ACCEPT\n-P FORWARD DROP\n-P OUTPUT ACCEPT\n-N DOCKER-USER\n-N PANGEAVPN_KS\n-N PANGEAVPN_KS_FWD_B\n" +
+			"-A FORWARD -j PANGEAVPN_KS_FWD_B\n-A FORWARD -j DOCKER-USER\n-A OUTPUT -j PANGEAVPN_KS\n-A OUTPUT -j ts-output\n" +
+			"-A PANGEAVPN_KS -o lo -j ACCEPT\n-A PANGEAVPN_KS -d 203.0.113.5/32 -j ACCEPT\n-A PANGEAVPN_KS -j DROP\n-A PANGEAVPN_KS_FWD_B -j DROP\n",
+		"ip6tables": "-P INPUT ACCEPT\n-P FORWARD ACCEPT\n-P OUTPUT ACCEPT\n-N PANGEAVPN_KS6\n-N PANGEAVPN_KS6_FWD\n" +
+			"-A FORWARD -j PANGEAVPN_KS6_FWD\n-A OUTPUT -j PANGEAVPN_KS6\n" +
+			"-A PANGEAVPN_KS6 -o lo -j ACCEPT\n-A PANGEAVPN_KS6 -j DROP\n-A PANGEAVPN_KS6_FWD -j DROP\n",
 	}
 	prev := readIPTables
 	t.Cleanup(func() { readIPTables = prev })
-	intact := func(tables map[string]string) bool {
-		readIPTables = func(_ context.Context, binary string, args ...string) (string, error) {
-			rules, ok := tables[binary+" "+args[len(args)-1]]
-			if !ok {
-				return "", errors.New("no chain by that name")
+	// Where another program put something into the table that iptables can't show, it lists single chains only.
+	for _, whole := range []bool{true, false} {
+		list := func(tables map[string]string) (string, bool) {
+			readIPTables = func(_ context.Context, binary string, args ...string) (string, error) {
+				if args = stripWait(args); len(args) == 1 {
+					if !whole {
+						return "", errors.New("table `filter' is incompatible, use 'nft' tool")
+					}
+					return tables[binary], nil
+				}
+				var out strings.Builder
+				for line := range strings.Lines(tables[binary]) {
+					if f := strings.Fields(line); f[1] == args[1] {
+						out.WriteString(line)
+					}
+				}
+				if out.Len() == 0 {
+					return "", errors.New("no chain by that name")
+				}
+				return out.String(), nil
 			}
-			return rules, nil
+			return iptablesLockRules(context.Background())
 		}
-		return iptablesLockIntact(context.Background())
+		loaded, ok := list(listed)
+		if !ok || loaded == "" {
+			t.Fatalf("a whole lock is not recognised (listed whole: %v)", whole)
+		}
+		// What others do behind our jump, or in chains of theirs, is none of our business.
+		others := maps.Clone(listed)
+		others["iptables"] = strings.Replace(others["iptables"], "-A OUTPUT -j ts-output\n", "", 1) + "-A DOCKER-USER -j RETURN\n"
+		others["ip6tables"] = "# Warning: iptables-legacy tables present, use iptables-legacy to see them\n" + others["ip6tables"]
+		if now, ok := list(others); !ok || now != loaded {
+			t.Errorf("another program's rules count as ours (listed whole: %v):\n%s\nloaded:\n%s", whole, now, loaded)
+		}
+		for name, change := range map[string]struct{ binary, from, to string }{
+			"no IPv6 half":                           {"ip6tables", "-A OUTPUT -j PANGEAVPN_KS6\n", ""},
+			"no IPv6 for guests":                     {"ip6tables", "-A FORWARD -j PANGEAVPN_KS6_FWD\n", ""},
+			"Docker ahead for guests":                {"iptables", "-A FORWARD -j PANGEAVPN", "-A FORWARD -i docker0 ! -o docker0 -j ACCEPT\n-A FORWARD -j PANGEAVPN"},
+			"another chain ahead":                    {"iptables", "-A FORWARD -j PANGEAVPN", "-A FORWARD -j ts-forward\n-A FORWARD -j PANGEAVPN"},
+			"ours, for some packets only":            {"iptables", "-A OUTPUT -j PANGEAVPN_KS\n", "-A OUTPUT -p tcp -j PANGEAVPN_KS\n"},
+			"a chain that no longer ends there":      {"iptables", "-A PANGEAVPN_KS -j DROP\n", ""},
+			"an emptied chain":                       {"ip6tables", "-A PANGEAVPN_KS6 -o lo -j ACCEPT\n-A PANGEAVPN_KS6 -j DROP\n", ""},
+			"an ACCEPT slipped in first":             {"iptables", "-A PANGEAVPN_KS -o lo", "-A PANGEAVPN_KS -j ACCEPT\n-A PANGEAVPN_KS -o lo"},
+			"an ACCEPT slipped in ahead of the drop": {"iptables", "-A PANGEAVPN_KS -j DROP", "-A PANGEAVPN_KS -p udp -j ACCEPT\n-A PANGEAVPN_KS -j DROP"},
+			"the same for guests":                    {"iptables", "-A PANGEAVPN_KS_FWD_B -j DROP", "-A PANGEAVPN_KS_FWD_B -j ACCEPT\n-A PANGEAVPN_KS_FWD_B -j DROP"},
+			"the same for IPv6":                      {"ip6tables", "-A PANGEAVPN_KS6 -j DROP", "-A PANGEAVPN_KS6 -j RETURN\n-A PANGEAVPN_KS6 -j DROP"},
+			"a permit widened":                       {"iptables", "203.0.113.5/32", "203.0.113.0/24"},
+			"a permit taken away":                    {"iptables", "-A PANGEAVPN_KS -d 203.0.113.5/32 -j ACCEPT\n", ""},
+		} {
+			tables := maps.Clone(listed)
+			tables[change.binary] = strings.Replace(tables[change.binary], change.from, change.to, 1)
+			if tables[change.binary] == listed[change.binary] {
+				t.Fatalf("%s: changes nothing", name)
+			}
+			if now, ok := list(tables); ok && now == loaded {
+				t.Errorf("goes unnoticed (listed whole: %v): %s", whole, name)
+			}
+		}
 	}
-	if !intact(whole()) {
-		t.Fatal("a whole lock is not recognised")
+}
+
+func withoutIPTablesRestore(t *testing.T) {
+	t.Helper()
+	prev := hasIPTablesRestore
+	t.Cleanup(func() { hasIPTablesRestore = prev })
+	hasIPTablesRestore = func(string) bool { return false }
+}
+
+// list prints the model the way iptables -S does, a rule for each address.
+func (m *iptablesModel) list(binary string) string {
+	var b strings.Builder
+	v6 := binary == "ip6tables"
+	for chain := range m.chains {
+		if isV6Chain(chain) == v6 {
+			fmt.Fprintf(&b, "-N %s\n", chain)
+		}
 	}
-	for name, change := range map[string]func(map[string]string){
-		"no IPv6 half":       func(m map[string]string) { m["ip6tables OUTPUT"] = "-P OUTPUT ACCEPT\n" },
-		"no IPv6 for guests": func(m map[string]string) { m["ip6tables FORWARD"] = "-P FORWARD ACCEPT\n" },
-		"Docker ahead for guests": func(m map[string]string) {
-			m["iptables FORWARD"] = "-A FORWARD -i docker0 ! -o docker0 -j ACCEPT\n-A FORWARD -j PANGEAVPN_KS_FWD\n"
-		},
-		"another chain ahead": func(m map[string]string) {
-			m["iptables FORWARD"] = "-A FORWARD -j ts-forward\n-A FORWARD -j PANGEAVPN_KS_FWD_B\n"
-		},
-		"ours, for some packets only": func(m map[string]string) { m["iptables OUTPUT"] = "-A OUTPUT -p tcp -j PANGEAVPN_KS\n" },
-		"a chain that no longer ends there": func(m map[string]string) {
-			m["iptables PANGEAVPN_KS"] = "-N PANGEAVPN_KS\n-A PANGEAVPN_KS -o lo -j ACCEPT\n"
-		},
-		"an emptied chain":     func(m map[string]string) { m["ip6tables PANGEAVPN_KS6"] = "-N PANGEAVPN_KS6\n" },
-		"a chain that is gone": func(m map[string]string) { delete(m, "iptables PANGEAVPN_KS_FWD_B") },
+	for _, hook := range []string{"OUTPUT", "FORWARD"} {
+		for _, jump := range *m.jumps(hook) {
+			if isV6Chain(jump) == v6 {
+				fmt.Fprintf(&b, "-A %s -j %s\n", hook, jump)
+			}
+		}
+	}
+	for chain, rules := range m.chains {
+		for _, rule := range rules {
+			if isV6Chain(chain) != v6 {
+				continue
+			}
+			before, after, _ := strings.Cut(rule, "-d ")
+			list, after, _ := strings.Cut(after, " ")
+			for addr := range strings.SplitSeq(list, ",") {
+				if addr == "" {
+					fmt.Fprintf(&b, "-A %s %s\n", chain, rule)
+				} else {
+					fmt.Fprintf(&b, "-A %s %s-d %s %s\n", chain, before, addr, after)
+				}
+			}
+		}
+	}
+	return b.String()
+}
+
+// modelIPTables has the lock's calls of iptables and iptables-restore end up in a model, which counts them.
+func modelIPTables(t *testing.T) (m *iptablesModel, commands, restores *int) {
+	t.Helper()
+	m, commands, restores = newIPTablesModel(), new(int), new(int)
+	prevRun, prevRead, prevRestore, prevHas := runIPTablesCommand, readIPTables, runIPTablesRestore, hasIPTablesRestore
+	t.Cleanup(func() {
+		runIPTablesCommand, readIPTables, runIPTablesRestore, hasIPTablesRestore = prevRun, prevRead, prevRestore, prevHas
+	})
+	absent := exitCodeError(t, 1)
+	hasIPTablesRestore = func(string) bool { return true }
+	readIPTables = func(_ context.Context, binary string, _ ...string) (string, error) { return m.list(binary), nil }
+	runIPTablesRestore = func(_ context.Context, _, script string) error {
+		*restores++
+		for line := range strings.Lines(script) {
+			m.apply(strings.Fields(line))
+		}
+		return nil
+	}
+	runIPTablesCommand = func(_ context.Context, _ string, args ...string) error {
+		switch args = stripWait(args); args[0] {
+		case "-S":
+			if _, there := m.chains[args[1]]; !there {
+				return absent
+			}
+		case "-C":
+			rules, own := m.chains[args[1]]
+			if own && (len(rules) == 0 || rules[len(rules)-1] != "-j DROP") || !own && !slices.Contains(*m.jumps(args[1]), args[3]) {
+				return absent
+			}
+		default:
+			*commands++
+			m.apply(args)
+		}
+		return nil
+	}
+	return m, commands, restores
+}
+
+// Whatever a crash, an older version or another program has left, one script per family has to bring
+// it to the same rules as the commands do, name nothing that isn't there, and be one transaction.
+func TestIPTablesRestoreDoesWhatTheCommandsDo(t *testing.T) {
+	for name, before := range map[string]iptablesModel{
+		"nothing":              {},
+		"a lock":               {chains: map[string][]string{iptChainName: {"-j DROP"}, ipt6ChainName: {"-j DROP"}, iptFwdChainName: {"-j DROP"}, ipt6FwdChainName: {"-j DROP"}}, outputJumps: []string{iptChainName, ipt6ChainName}, forwardJumps: []string{iptFwdChainName, ipt6FwdChainName}},
+		"under the other name": {chains: map[string][]string{iptChainNameAlt: {"-j DROP"}, ipt6ChainNameAlt: {"-j DROP"}}, outputJumps: []string{iptChainNameAlt, ipt6ChainNameAlt}},
+		"a load cut short":     {chains: map[string][]string{iptChainName: {"-j DROP"}, iptChainNameAlt: {"-j ACCEPT", "-j DROP"}}, outputJumps: []string{iptChainNameAlt, iptChainName}},
+		"chains never hooked":  {chains: map[string][]string{iptChainName: {"-j ACCEPT"}, ipt6FwdChainNameAlt: nil}},
+		"a jump twice":         {chains: map[string][]string{iptChainName: {"-j DROP"}}, outputJumps: []string{iptChainName, "ts-output", iptChainName}},
+		"chains emptied":       {chains: map[string][]string{iptChainName: nil, ipt6ChainName: nil}, outputJumps: []string{iptChainName, ipt6ChainName}},
 	} {
-		tables := whole()
-		change(tables)
-		if intact(tables) {
-			t.Errorf("called whole: %s", name)
+		for _, state := range lockStates {
+			load := func(singly bool) *iptablesModel {
+				m, commands, restores := modelIPTables(t)
+				if m.outputJumps, m.forwardJumps = slices.Clone(before.outputJumps), slices.Clone(before.forwardJumps); before.chains != nil {
+					m.chains = maps.Clone(before.chains)
+				}
+				if singly {
+					withoutIPTablesRestore(t)
+				}
+				if err := applyIPTablesRules(context.Background(), state.rules); err != nil {
+					t.Fatalf("%s, %s: %v", name, state.name, err)
+				}
+				if (*commands == 0) == singly || (*restores == 2) == singly {
+					t.Fatalf("%s, %s: %d commands and %d scripts", name, state.name, *commands, *restores)
+				}
+				return m
+			}
+			one, all := load(true), load(false)
+			for _, hook := range []string{"OUTPUT", "FORWARD"} {
+				for _, binary := range []string{"iptables", "ip6tables"} {
+					if want, got := one.liveHookChain(hook, binary), all.liveHookChain(hook, binary); len(got) == 0 || !slices.Equal(got, want) {
+						t.Errorf("%s, %s: %s of %s is\n%q, by commands\n%q", name, state.name, hook, binary, got, want)
+					}
+				}
+			}
+			others := slices.DeleteFunc(slices.Concat(all.outputJumps, all.forwardJumps), func(jump string) bool { return strings.HasPrefix(jump, "PANGEAVPN") })
+			if ours := len(all.outputJumps) + len(all.forwardJumps) - len(others); ours != 4 || len(all.chains) != 4 {
+				t.Errorf("%s, %s: leaves %d jumps to %d chains: %v %v", name, state.name, ours, len(all.chains), all.outputJumps, all.forwardJumps)
+			}
+			if name == "a jump twice" && !slices.Equal(others, []string{"ts-output"}) {
+				t.Errorf("another program's jump: %v", others)
+			}
 		}
+	}
+
+	plan := iptablesApplyPlan(iptChainNameAlt, ipt6ChainNameAlt, lockRules([]string{"203.0.113.5"}, "wg-test", false))
+	table := iptablesTable{}
+	table.add("-N PANGEAVPN_KS6\n-A OUTPUT -j PANGEAVPN_KS6\n-A PANGEAVPN_KS6 -j DROP\n")
+	script, err := iptablesRestoreScript("ip6tables", plan, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `*filter
+:PANGEAVPN_KS6_B - [0:0]
+-A PANGEAVPN_KS6_B -o lo -j ACCEPT
+-A PANGEAVPN_KS6_B -o tailscale0 -d fd7a:115c:a1e0::/48 -j ACCEPT
+-A PANGEAVPN_KS6_B -j DROP
+-I OUTPUT 1 -j PANGEAVPN_KS6_B
+-D OUTPUT -j PANGEAVPN_KS6
+-F PANGEAVPN_KS6
+-X PANGEAVPN_KS6
+COMMIT
+`
+	if script != want {
+		t.Errorf("script:\n%s\nwant:\n%s", script, want)
+	}
+}
+
+// A restore program that refuses, or that says it has loaded the rules and has not, must not cost the lock.
+func TestIPTablesRestoreFallsBackToCommands(t *testing.T) {
+	rules := lockRules([]string{"203.0.113.5"}, "wg-test", true)
+	for name, restore := range map[string]func(m *iptablesModel) func(context.Context, string, string) error{
+		"refuses": func(*iptablesModel) func(context.Context, string, string) error {
+			return func(context.Context, string, string) error {
+				return errors.New("line 5 failed: No such file or directory")
+			}
+		},
+		"refuses IPv4 only": func(m *iptablesModel) func(context.Context, string, string) error {
+			model := runIPTablesRestore
+			return func(ctx context.Context, binary, script string) error {
+				if binary == "iptables" {
+					return errors.New("unknown option \"--physdev-is-bridged\"")
+				}
+				return model(ctx, binary, script)
+			}
+		},
+		"does nothing": func(*iptablesModel) func(context.Context, string, string) error {
+			return func(context.Context, string, string) error { return nil }
+		},
+		"leaves an old permit in the chain": func(m *iptablesModel) func(context.Context, string, string) error {
+			model := runIPTablesRestore
+			return func(ctx context.Context, binary, script string) error {
+				err := model(ctx, binary, script)
+				for chain, rules := range m.chains {
+					m.chains[chain] = append([]string{"-j ACCEPT"}, rules...)
+				}
+				return err
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, commands, _ := modelIPTables(t)
+			runIPTablesRestore = restore(m)
+			for range 2 {
+				if err := applyIPTablesRules(context.Background(), rules); err != nil {
+					t.Fatal(err)
+				}
+				want := splitIPTablesModel(rules)
+				for _, hook := range []string{"OUTPUT", "FORWARD"} {
+					for _, binary := range []string{"iptables", "ip6tables"} {
+						if got := m.liveHookChain(hook, binary); !slices.Equal(got, want.liveHookChain(hook, binary)) {
+							t.Errorf("%s of %s is %q", hook, binary, got)
+						}
+					}
+				}
+			}
+			if *commands == 0 {
+				t.Error("no command run")
+			}
+		})
+	}
+	t.Run("a name that would need quoting", func(t *testing.T) {
+		_, commands, restores := modelIPTables(t)
+		rules := lockRules(nil, "wg\n-I OUTPUT 1 -j ACCEPT", false)
+		if err := applyIPTablesRules(context.Background(), rules); err != nil {
+			t.Fatal(err)
+		}
+		if *commands == 0 || *restores > 1 {
+			t.Errorf("%d commands, %d scripts", *commands, *restores)
+		}
+	})
+}
+
+// iptables and iptables-restore can be of two kinds on one host, and then each would miss the other's rules.
+func TestHasIPTablesRestoreOnlyOfTheSameKind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no links there")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for _, multi := range []string{"xtables-nft-multi", "xtables-legacy-multi"} {
+		if err := os.WriteFile(filepath.Join(dir, multi), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(name, target string) {
+		_ = os.Remove(filepath.Join(dir, name))
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("iptables", "xtables-nft-multi")
+	if hasIPTablesRestore("iptables") {
+		t.Error("found one that isn't there")
+	}
+	link("iptables-restore", "xtables-legacy-multi")
+	if hasIPTablesRestore("iptables") {
+		t.Error("took the legacy one for that of the nft one")
+	}
+	link("iptables-nft-restore", "xtables-nft-multi")
+	link("iptables-restore", "iptables-nft-restore")
+	if !hasIPTablesRestore("iptables") {
+		t.Error("didn't find its own")
 	}
 }

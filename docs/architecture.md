@@ -528,20 +528,36 @@ clears it.
 (WSL2, Hyper-V NAT, Docker, libvirt), which never reaches the socket-level
 rules. Windows blocks at the `IPFORWARD` layers and only permits forwarding onto
 the tunnel interface; nftables and iptables carry a `forward` chain beside
-`output`. Frames bridged between containers on the same bridge keep working. When
-a network card is itself a port of the bridge, nftables also stops what the
-guests send out through it; the iptables fallback can't tell those frames apart
-and lets them pass. On Windows and macOS, VMs bridged straight onto the physical
-NIC sit below the host stack, and nothing can cover them there. WSL2 in mirrored
-mode (`networkingMode=mirrored`) isn't covered either, as far as we know: it
-shares the host's addresses instead of being forwarded, and the lock has never
-been tested with it. Guests may reach [excluded ranges](#split-tunnelling)
-too. On Linux the `forward` chain lets traffic from an excluded range through
-only as the reply to a connection a guest opened (conntrack's reply direction).
-A guest whose own subnet lies inside an excluded range therefore can't open
-connections to anywhere else off-tunnel. It is still an excluded destination,
-though, so connections other hosts open to it (a published or port-forwarded
-service, say) are forwarded and its replies pass.
+`output`. Frames bridged between containers on the same bridge keep working.
+nftables lets guests reach each other only over bridges it has seen to lead
+nowhere off the host. Nothing passes over a bridge just made until the health
+loop's next look, a second or so later, and none at boot until the daemon runs.
+A bridge once seen to lead outside counts as one for as long as it exists and
+the lock is on. Guests may reach [excluded ranges](#split-tunnelling) too. On
+Linux the `forward` chain lets traffic from an excluded range through only as
+the reply to a connection a guest opened (conntrack's reply direction). A guest
+whose own subnet lies inside an excluded range therefore can't open connections
+to anywhere else off-tunnel. It is still an excluded destination, though, so
+connections other hosts open to it (a published or port-forwarded service, say)
+are forwarded and its replies pass.
+
+**Guests the lock doesn't cover.** A guest with its own place on the physical
+network isn't covered on any platform: everything it sends, DNS included, leaves
+in the clear. That is a VM bridged onto the network card and, on Linux, also
+macvlan, macvtap (libvirt's "direct") and ipvlan L2 interfaces, the bridged
+adapters of VirtualBox and VMware, Open vSwitch ports, and a card moved into
+another network namespace. Most of them hand their frames straight to the card.
+Frames on a Linux bridge can pass the lock's `forward` chain, which lets them
+through on purpose. To keep such a guest behind the VPN, give it a NAT network.
+Guests that use this host as their router are covered, also when the card is a
+port of a bridge. WSL2 in mirrored mode (`networkingMode=mirrored`) isn't
+covered either, as far as we know: it shares the host's addresses instead of
+being forwarded, and the lock has never been tested with it.
+
+Two more ways lead past the lock on Linux. If the host's firewall uses an
+nftables flowtable (firewalld's `NftablesFlowtable`, off by default), a guest's
+connection that is already open can go on until it ends. And a program with root
+rights can write raw frames, or redirect them with tc or XDP.
 
 **A packet can be routed twice.** Another program's NAT rule or packet mark can
 turn a packet around after the `output` rules let it into the tunnel, so nftables
@@ -560,11 +576,20 @@ boot job does the same when a macOS update has put its own file back, without
 the lines that call the lock.
 
 **While it's on**, the health loop looks at the live rules every few seconds,
-connected or not, and puts them back if another program has flushed, disabled or
-overruled them. That program needs root, and until the next look the traffic it
-let out is out. Reloading the lock never opens it: nftables keeps its chains and
-swaps their contents, iptables fills a second chain first, and pf replaces an
-anchor's rules in one step.
+connected or not, and puts them back if another program has flushed, edited,
+disabled or overruled them. That program needs root, and until the next look the
+traffic it let out is out. Reloading the lock never opens it: nftables keeps its
+chains and swaps their contents, iptables fills a second chain and changes over
+to it, and pf replaces an anchor's rules in one step. iptables does that in one
+transaction through `iptables-restore`, or command by command where that is
+missing or refuses a rule the lock can do without. That way takes seconds on a
+busy machine.
+
+If `nft` itself is removed while it holds the lock, iptables takes the lock over
+and the daemon has the kernel delete the nftables table, which outlives the
+program. If nftables refuses the rules, iptables holds the lock, and the log says
+why. A kernel that lacks only nftables' `fib` part gets the nftables lock without
+the second look at packets the system itself sends, which is logged too.
 
 **When a tunnel goes**, its permit goes first, so nothing is let into an
 interface that no longer exists. A daemon that crashes can't do that. macOS deals
@@ -625,13 +650,16 @@ addresses at most. An answer without a public address, such as a captive portal
 gives, counts as a failed lookup.
 
 **Lockdown mode** keeps the kill switch on after disconnect, deliberately, and
-records that choice in `killswitch-state.json`. The retained lock permits the
-hub, and any node the app then tries as a way to the hub, which stays permitted
-until the next connect, disconnect or daemon restart. The departing server's
-endpoints and the dead tunnel's interface permit are both removed, since macOS
-reuses utun numbers and Windows can reuse an interface index. On startup the
-daemon tells an intentional lock apart from stale firewall state, tries to adopt
-an existing tunnel, and cleans up stale platform state when it's safe to.
+records that choice in `killswitch-state.json`. On Linux, a daemon that holds a
+lock writes that file again if it is deleted or spoilt. So `--clear-killswitch`
+beside a running daemon opens the lock only until the health loop's next look:
+stop the daemon first. The retained lock permits the hub, and any node the app
+then tries as a way to the hub, which stays permitted until the next connect,
+disconnect or daemon restart. The departing server's endpoints and the dead
+tunnel's interface permit are both removed, since macOS reuses utun numbers and
+Windows can reuse an interface index. On startup the daemon tells an intentional
+lock apart from stale firewall state, tries to adopt an existing tunnel, and
+cleans up stale platform state when it's safe to.
 
 ## Split tunnelling
 

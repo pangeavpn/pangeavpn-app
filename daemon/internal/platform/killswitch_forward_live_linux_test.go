@@ -193,6 +193,86 @@ func TestLiveForwardLockKeepsGuestsInAnExcludedRangeLocked(t *testing.T) {
 	}
 }
 
+// uplinkIntoBridge makes forwardTopology's uplink a port of a new bridge, which gets its address and route.
+func uplinkIntoBridge(t *testing.T) {
+	t.Helper()
+	mustRun(t, "ip", "link", "add", "ksfbr0", "type", "bridge")
+	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "ksfbr0").Run() })
+	if _, err := os.Stat("/sys/class/net/ksfbr0"); err != nil {
+		t.Fatal("/sys shows another namespace's interfaces, and the lock finds bridges there: run under unshare -mn with sysfs mounted anew")
+	}
+	mustRun(t, "ip", "addr", "flush", "dev", "ksfe0")
+	mustRun(t, "ip", "link", "set", "ksfe0", "master", "ksfbr0")
+	mustRun(t, "ip", "addr", "add", "198.18.0.1/24", "dev", "ksfbr0")
+	mustRun(t, "ip", "link", "set", "ksfbr0", "up")
+	mustRun(t, "ip", "route", "replace", "default", "via", "198.18.0.2")
+	mustRun(t, "nft", "add rule ip ksf_nat post oifname ksfbr0 masquerade")
+}
+
+// At boot the lock stands before the network has made its bridges, and nothing looks at it again
+// until the daemon starts. A bridge can also be made, or made anew, while the lock is on.
+func TestLiveForwardLockHoldsForABridgeMadeLater(t *testing.T) {
+	requireScratchNetns(t)
+	for _, tool := range []string{"ip", "ping"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	if !hasNFT(context.Background()) {
+		t.Skip("no nft")
+	}
+	isolateStateDir(t)
+	guest, routed, inet := forwardTopology(t, true)
+	ks := &linuxKillSwitch{}
+	ctx := context.Background()
+	t.Cleanup(func() { _ = ks.Clear(context.Background()) })
+	if err := ks.Enable(ctx, nil, false, true); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	uplinkIntoBridge(t)
+	leaves := func() int {
+		asked := pingsAt(t, inet)
+		for range 3 {
+			_, _ = pingOnce(guest, "8.8.8.8"), pingOnce(routed, "8.8.8.8")
+		}
+		return pingsAt(t, inet) - asked
+	}
+	if left := leaves(); left > 0 {
+		t.Errorf("%d pings left by a bridge made after the lock, before the first look at it", left)
+	}
+	if _, err := ks.Reassert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if left := leaves(); left > 0 {
+		t.Errorf("%d pings left after the look", left)
+	}
+
+	// Guests on new bridges of their own reach each other once the lock has been looked at.
+	for _, own := range []struct{ bridge, port, addr string }{{"ksfbr1", "ksfg0", "192.168.122.1/24"}, {"ksfbr2", "ksfr0", "10.0.3.1/24"}} {
+		mustRun(t, "ip", "link", "add", own.bridge, "type", "bridge")
+		t.Cleanup(func() { _ = exec.Command("ip", "link", "del", own.bridge).Run() })
+		mustRun(t, "ip", "addr", "flush", "dev", own.port)
+		mustRun(t, "ip", "link", "set", own.port, "master", own.bridge)
+		mustRun(t, "ip", "addr", "add", own.addr, "dev", own.bridge)
+		mustRun(t, "ip", "link", "set", own.bridge, "up")
+	}
+	if _, err := ks.Reassert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !pingOnce(routed, "192.168.122.2") && !pingOnce(routed, "192.168.122.2") {
+		t.Error("one guest can't reach another over bridges that lead nowhere else")
+	}
+	if left := leaves(); left > 0 {
+		t.Errorf("%d pings of a guest on a bridge left", left)
+	}
+	if err := ks.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if left := leaves(); left == 0 {
+		t.Error("the guests can't reach 8.8.8.8 without the lock either; the test proves nothing")
+	}
+}
+
 // The usual setup of a machine with VMs: its network card is a port of br0, which has the address
 // and the default route. What it routes for a guest then leaves by a bridge.
 func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
@@ -207,18 +287,7 @@ func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
 	}
 	isolateStateDir(t)
 	guest, routed, inet := forwardTopology(t, true)
-	// The uplink moves into a bridge.
-	mustRun(t, "ip", "link", "add", "ksfbr0", "type", "bridge")
-	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "ksfbr0").Run() })
-	if _, err := os.Stat("/sys/class/net/ksfbr0"); err != nil {
-		t.Fatal("/sys shows another namespace's interfaces, and the lock finds bridges there: run under unshare -mn with sysfs mounted anew")
-	}
-	mustRun(t, "ip", "addr", "flush", "dev", "ksfe0")
-	mustRun(t, "ip", "link", "set", "ksfe0", "master", "ksfbr0")
-	mustRun(t, "ip", "addr", "add", "198.18.0.1/24", "dev", "ksfbr0")
-	mustRun(t, "ip", "link", "set", "ksfbr0", "up")
-	mustRun(t, "ip", "route", "replace", "default", "via", "198.18.0.2")
-	mustRun(t, "nft", "add rule ip ksf_nat post oifname ksfbr0 masquerade")
+	uplinkIntoBridge(t)
 	reach := func(ns, dst string) bool { return pingOnce(ns, dst) || pingOnce(ns, dst) }
 	for deadline := time.Now().Add(8 * time.Second); !reach(guest, "8.8.8.8"); {
 		if time.Now().After(deadline) {
@@ -232,9 +301,23 @@ func TestLiveForwardLockHoldsWhenTheUplinkIsABridge(t *testing.T) {
 	if err := ks.Enable(ctx, []string{"203.0.113.10"}, false, false); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
-	asked := pingsAt(t, inet)
-	answered := pingOnce(guest, "8.8.8.8") || pingOnce(routed, "8.8.8.8")
-	if left := pingsAt(t, inet) - asked; answered || left > 0 {
-		t.Errorf("%d pings left by the bridge the host uses for the internet; answered: %v", left, answered)
+	locked := func(when, dst string) {
+		t.Helper()
+		asked := pingsAt(t, inet)
+		answered := pingOnce(guest, dst) || pingOnce(routed, dst)
+		if left := pingsAt(t, inet) - asked; answered || left > 0 {
+			t.Errorf("%s: %d pings to %s left by the bridge the host uses for the internet; answered: %v", when, left, dst, answered)
+		}
 	}
+	locked("as loaded", "8.8.8.8")
+
+	// The port is a veth, so nothing but its default route shows that this bridge leads outside. With a
+	// new lease that is away for a moment, in which the health tick comes by.
+	mustRun(t, "ip", "route", "del", "default")
+	if _, err := ks.Reassert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	locked("without a default route", "198.18.0.2")
+	mustRun(t, "ip", "route", "replace", "default", "via", "198.18.0.2")
+	locked("the route just back", "8.8.8.8")
 }

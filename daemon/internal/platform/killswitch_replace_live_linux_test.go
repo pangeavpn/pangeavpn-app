@@ -102,3 +102,68 @@ func TestLiveNFTReplacingTheRulesLetsNothingOut(t *testing.T) {
 		t.Errorf("only %d packets tried", tried.Load())
 	}
 }
+
+// The same for iptables, by one script and by single commands.
+func TestLiveIPTablesReplacingTheRulesLetsNothingOut(t *testing.T) {
+	eachIPTables(t, func(t *testing.T, _ *linuxKillSwitch) {
+		ctx := context.Background()
+		mustRun(t, "ip", "link", "add", "ksrace0", "type", "dummy")
+		t.Cleanup(func() { mustRun(t, "ip", "link", "del", "ksrace0") })
+		mustRun(t, "ip", "addr", "add", "198.18.9.1/24", "dev", "ksrace0")
+		mustRun(t, "ip", "link", "set", "ksrace0", "up")
+		conn, err := net.Dial("udp4", "198.18.9.2:443")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		before := sentBy(t, "ksrace0")
+		if _, err := conn.Write([]byte("x")); err != nil || sentBy(t, "ksrace0") == before {
+			t.Fatalf("nothing leaves without the lock either (%v); the test would prove nothing", err)
+		}
+
+		commands := 0
+		prevRun := runIPTablesCommand
+		t.Cleanup(func() { runIPTablesCommand = prevRun })
+		runIPTablesCommand = func(ctx context.Context, binary string, args ...string) error {
+			commands++
+			return prevRun(ctx, binary, args...)
+		}
+		rules := ksRules{EndpointIPs: []string{"203.0.113.5"}, Tunnel: "pangeavpn0"}
+		if err := applyIPTablesRules(ctx, rules); err != nil {
+			t.Fatal(err)
+		}
+		if commands > 0 {
+			t.Fatal("iptables-restore didn't take the rules")
+		}
+		var tried atomic.Int64
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_, _ = conn.Write([]byte("x"))
+					tried.Add(1)
+				}
+			}
+		}()
+		before = sentBy(t, "ksrace0")
+		for i := range 40 {
+			apply := applyIPTablesRules
+			if i%10 == 9 { // and from one way to the other
+				apply = applyIPTablesRulesSingly
+			}
+			if err := apply(ctx, rules); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out := sentBy(t, "ksrace0") - before; out > 0 {
+			t.Errorf("%d of %d packets got out while the rules were replaced", out, tried.Load())
+		}
+		if tried.Load() < 1000 {
+			t.Errorf("only %d packets tried", tried.Load())
+		}
+	})
+}

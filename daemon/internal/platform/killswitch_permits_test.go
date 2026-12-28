@@ -26,10 +26,11 @@ var lockStates = []struct {
 	{"connected, excluded range", ksRules{Tunnel: "utun9", Split: splitPermits{CIDRs: []string{"198.51.100.0/24"}}}},
 	{"connected, excluded app", ksRules{Tunnel: "utun9", Split: splitPermits{Egress: true}}},
 	{"connected, server behind a shared address", ksRules{Tunnel: "utun9", Split: splitPermits{DaemonIPs: []string{"198.51.100.80"}}}},
-	{"connected, the host's card is in a bridge", ksRules{Tunnel: "utun9", OuterBridges: []outerBridge{{Name: "br0", MAC: "02:00:00:00:00:01"}}}},
+	{"connected, containers on a bridge of their own", ksRules{Tunnel: "utun9", Bridges: []hostBridge{{Name: "docker0"}}}},
+	{"connected, the host's card is in a bridge", ksRules{Tunnel: "utun9", Bridges: []hostBridge{{Name: "br0", MAC: "02:00:00:00:00:01", Outside: true}}}},
 	{"all at once", ksRules{EndpointIPs: []string{"203.0.113.10"}, Tunnel: "utun9", AllowLAN: true,
-		Split:        splitPermits{Egress: true, CIDRs: []string{"198.51.100.0/24"}, DaemonIPs: []string{"198.51.100.80"}},
-		OuterBridges: []outerBridge{{Name: "br0", MAC: "02:00:00:00:00:01"}}}},
+		Split:   splitPermits{Egress: true, CIDRs: []string{"198.51.100.0/24"}, DaemonIPs: []string{"198.51.100.80"}},
+		Bridges: []hostBridge{{Name: "br0", MAC: "02:00:00:00:00:01", Outside: true}, {Name: "docker0"}, {Name: "virbr0"}}}},
 }
 
 // One permit too many is a leak, and the live leak tests only notice it if they happen to send what it
