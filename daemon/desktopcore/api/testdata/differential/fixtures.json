@@ -2571,10 +2571,6 @@
      "log": "[DoH] https://1.1.1.1/dns-query resolved api.pangeavpn.org → 198.51.100.7"
     },
     {
-     "hook": "hubIp",
-     "value": "\"198.51.100.7\""
-    },
-    {
      "hook": "hubStatus",
      "value": "{\"methods\":{\"directIp\":true,\"reality\":false,\"shadowsocks\":false,\"fronted\":false,\"normal\":true},\"active\":\"directIp\",\"detail\":\"198.51.100.7\"}"
     },
@@ -2591,6 +2587,10 @@
      "port": 443,
      "servername": "",
      "rejectUnauthorized": false
+    },
+    {
+     "hook": "hubIp",
+     "value": "\"198.51.100.7\""
     },
     {
      "hook": "servers",
@@ -5232,6 +5232,22 @@
        }
       }
      }
+    },
+    {
+     "kind": "doh",
+     "target": "1.1.1.1",
+     "reply": {
+      "json": {
+       "Status": 0,
+       "Answer": [
+        {
+         "name": "cdn.example.com",
+         "type": 1,
+         "data": "104.16.9.9"
+        }
+       ]
+      }
+     }
     }
    ],
    "steps": [
@@ -5431,12 +5447,30 @@
      "rejectUnauthorized": false
     },
     {
+     "net": "doh",
+     "target": "1.1.1.1",
+     "path": "/dns-query?name=cdn.example.com&type=A",
+     "headers": {
+      "accept": "application/dns-json"
+     }
+    },
+    {
+     "log": "[DoH] https://1.1.1.1/dns-query resolved cdn.example.com → 104.16.9.9"
+    },
+    {
+     "log": "[CDN] Found 1 of 1 edge addresses over DoH"
+    },
+    {
+     "hook": "cdnEdges",
+     "value": "{\"cdn.example.com\":{\"ip\":\"104.16.9.9\",\"at\":1700000000000}}"
+    },
+    {
      "call": "pqFinish",
      "args": "{\"id\":\"offer-1\",\"answer\":{\"algorithm\":\"ml-kem-768\",\"kemCiphertext\":\"CT\"}}"
     },
     {
      "step": 13,
-     "json": "{\"id\":\"auto-de-fra-1\",\"name\":\"Frankfurt (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"45.1.2.3\",\"remotePort\":443,\"uid\":\"uid-A\",\"publicKey\":\"cloak-pub-A\",\"encryptionMethod\":\"plain\",\"password\":\"\",\"serverName\":\"www.example.com\"},\"naive\":{\"localPort\":0,\"remoteHost\":\"45.1.2.3\",\"serverName\":\"fra.node.example\",\"remotePort\":443,\"username\":\"nu\",\"password\":\"np\"},\"reality\":{\"localPort\":0,\"remoteHost\":\"45.1.2.4\",\"remotePort\":8443,\"uuid\":\"uuid-r\",\"publicKey\":\"rpk\",\"shortId\":\"ab\",\"flow\":\"xtls-rprx-vision\",\"serverName\":\"www.cover.example\"},\"hysteria2\":{\"localPort\":0,\"remoteHost\":\"45.1.2.3\",\"remotePort\":9443,\"password\":\"hp\",\"obfsPassword\":\"ho\",\"serverName\":\"fra.node.example\",\"pinSha256\":\"pin==\",\"remotePorts\":[\"20000:30000\"]},\"shadowsocks\":{\"localPort\":0,\"remoteHost\":\"45.1.2.9\",\"remotePort\":8389,\"method\":\"aes-256-gcm\",\"password\":\"new\"},\"anytls\":{\"localPort\":0,\"remoteHost\":\"45.1.2.6\",\"remotePort\":7443,\"password\":\"ap\"},\"tuic\":{\"localPort\":0,\"remoteHost\":\"45.1.2.7\",\"remotePort\":6443,\"uuid\":\"tu\",\"password\":\"tp\",\"serverName\":\"fra.node.example\"},\"tectonic\":{\"localPort\":0,\"node\":\"45.1.2.3:443\",\"nodes\":[\"45.1.2.8:443\"],\"coverDomain\":\"cover.example\",\"keyId\":\"kid\",\"deviceKey\":\"dk\",\"pins\":[\"p1\"]},\"cdn\":{\"localPort\":0,\"remoteHost\":\"cdn.example.com\",\"remotePort\":443,\"uuid\":\"cu\",\"serverName\":\"cdn.example.com\",\"path\":\"/v\",\"echConfig\":\"ZWNo\"},\"cdnws\":{\"localPort\":0,\"remoteHost\":\"cdn.example.com\",\"remotePort\":443,\"uuid\":\"vu\",\"serverName\":\"cdn.example.com\",\"path\":\"/w\",\"echConfig\":\"ZWNo\"},\"snowflake\":{\"localPort\":0,\"brokerURL\":\"https://broker.example/\",\"bridgeFingerprint\":\"FP\",\"fronts\":[\"a.example\"],\"ampCacheUrl\":\"https://amp.example/\",\"iceServers\":[\"stun:stun.example:3478\"]},\"transportEndpointIPs\":[\"45.1.2.3\",\"45.1.2.4\",\"45.1.2.9\",\"45.1.2.6\",\"45.1.2.7\",\"45.1.2.8\"],\"controlPlaneHosts\":[\"45.1.2.3\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 9.9.9.9, 149.112.112.112\\nMTU = 1280\\n\\n[Peer]\\nPublicKey = srv-pub\\nPresharedKey = PSK-BASE64=\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 46.0.0.0/7, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.12/30, 45.1.2.10/31, 45.1.2.5/32, 45.1.2.0/31, 45.1.2.2/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"9.9.9.9\",\"149.112.112.112\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"],\"hubInTunnel\":true}}"
+     "json": "{\"id\":\"auto-de-fra-1\",\"name\":\"Frankfurt (auto)\",\"cloak\":{\"localPort\":51820,\"remoteHost\":\"45.1.2.3\",\"remotePort\":443,\"uid\":\"uid-A\",\"publicKey\":\"cloak-pub-A\",\"encryptionMethod\":\"plain\",\"password\":\"\",\"serverName\":\"www.example.com\"},\"naive\":{\"localPort\":0,\"remoteHost\":\"45.1.2.3\",\"serverName\":\"fra.node.example\",\"remotePort\":443,\"username\":\"nu\",\"password\":\"np\"},\"reality\":{\"localPort\":0,\"remoteHost\":\"45.1.2.4\",\"remotePort\":8443,\"uuid\":\"uuid-r\",\"publicKey\":\"rpk\",\"shortId\":\"ab\",\"flow\":\"xtls-rprx-vision\",\"serverName\":\"www.cover.example\"},\"hysteria2\":{\"localPort\":0,\"remoteHost\":\"45.1.2.3\",\"remotePort\":9443,\"password\":\"hp\",\"obfsPassword\":\"ho\",\"serverName\":\"fra.node.example\",\"pinSha256\":\"pin==\",\"remotePorts\":[\"20000:30000\"]},\"shadowsocks\":{\"localPort\":0,\"remoteHost\":\"45.1.2.9\",\"remotePort\":8389,\"method\":\"aes-256-gcm\",\"password\":\"new\"},\"anytls\":{\"localPort\":0,\"remoteHost\":\"45.1.2.6\",\"remotePort\":7443,\"password\":\"ap\"},\"tuic\":{\"localPort\":0,\"remoteHost\":\"45.1.2.7\",\"remotePort\":6443,\"uuid\":\"tu\",\"password\":\"tp\",\"serverName\":\"fra.node.example\"},\"tectonic\":{\"localPort\":0,\"node\":\"45.1.2.3:443\",\"nodes\":[\"45.1.2.8:443\"],\"coverDomain\":\"cover.example\",\"keyId\":\"kid\",\"deviceKey\":\"dk\",\"pins\":[\"p1\"]},\"cdn\":{\"localPort\":0,\"remoteHost\":\"104.16.9.9\",\"remotePort\":443,\"uuid\":\"cu\",\"serverName\":\"cdn.example.com\",\"path\":\"/v\",\"echConfig\":\"ZWNo\"},\"cdnws\":{\"localPort\":0,\"remoteHost\":\"104.16.9.9\",\"remotePort\":443,\"uuid\":\"vu\",\"serverName\":\"cdn.example.com\",\"path\":\"/w\",\"echConfig\":\"ZWNo\"},\"snowflake\":{\"localPort\":0,\"brokerURL\":\"https://broker.example/\",\"bridgeFingerprint\":\"FP\",\"fronts\":[\"a.example\"],\"ampCacheUrl\":\"https://amp.example/\",\"iceServers\":[\"stun:stun.example:3478\"]},\"transportEndpointIPs\":[\"45.1.2.3\",\"45.1.2.4\",\"45.1.2.9\",\"45.1.2.6\",\"45.1.2.7\",\"45.1.2.8\"],\"controlPlaneHosts\":[\"45.1.2.3\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.9/32\\nDNS = 9.9.9.9, 149.112.112.112\\nMTU = 1280\\n\\n[Peer]\\nPublicKey = srv-pub\\nPresharedKey = PSK-BASE64=\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 46.0.0.0/7, 44.0.0.0/8, 45.128.0.0/9, 45.64.0.0/10, 45.32.0.0/11, 45.16.0.0/12, 45.8.0.0/13, 45.4.0.0/14, 45.2.0.0/15, 45.0.0.0/16, 45.1.128.0/17, 45.1.64.0/18, 45.1.32.0/19, 45.1.16.0/20, 45.1.8.0/21, 45.1.4.0/22, 45.1.0.0/23, 45.1.3.0/24, 45.1.2.128/25, 45.1.2.64/26, 45.1.2.32/27, 45.1.2.16/28, 45.1.2.12/30, 45.1.2.10/31, 45.1.2.5/32, 45.1.2.0/31, 45.1.2.2/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"9.9.9.9\",\"149.112.112.112\"],\"directEndpoint\":\"45.1.2.3:51820\",\"bypassHosts\":[\"203.0.113.10\"],\"hubInTunnel\":true}}"
     }
    ]
   },
@@ -5682,6 +5716,22 @@
        }
       }
      ]
+    },
+    {
+     "kind": "doh",
+     "target": "1.1.1.1",
+     "reply": {
+      "json": {
+       "Status": 0,
+       "Answer": [
+        {
+         "name": "cdn.example.com",
+         "type": 1,
+         "data": "104.16.9.9"
+        }
+       ]
+      }
+     }
     }
    ],
    "steps": [
@@ -5845,6 +5895,24 @@
      "rejectUnauthorized": false
     },
     {
+     "net": "doh",
+     "target": "1.1.1.1",
+     "path": "/dns-query?name=cdn.example.com&type=A",
+     "headers": {
+      "accept": "application/dns-json"
+     }
+    },
+    {
+     "log": "[DoH] https://1.1.1.1/dns-query resolved cdn.example.com → 104.16.9.9"
+    },
+    {
+     "log": "[CDN] Found 1 of 1 edge addresses over DoH"
+    },
+    {
+     "hook": "cdnEdges",
+     "value": "{\"cdn.example.com\":{\"ip\":\"104.16.9.9\",\"at\":1700000000000}}"
+    },
+    {
      "step": 5,
      "json": "{\"id\":\"auto-de-fra-1-via-se-sto-1\",\"name\":\"Frankfurt via Stockholm (auto)\",\"hop\":{\"singBoxPort\":1080,\"cloakProxyMethod\":\"socks\",\"wireguardPort\":51821,\"entryRegion\":\"se-sto-1\",\"exitRegion\":\"de-fra-1\"},\"cloak\":{\"localPort\":51820,\"remoteHost\":\"47.5.5.5\",\"remotePort\":443,\"uid\":\"uid-C\",\"publicKey\":\"cloak-pub-C\",\"encryptionMethod\":\"plain\",\"password\":\"\"},\"reality\":{\"localPort\":0,\"remoteHost\":\"47.5.5.5\",\"remotePort\":8443,\"uuid\":\"u2\",\"publicKey\":\"p2\",\"shortId\":\"s2\"},\"transportEndpointIPs\":[\"47.5.5.5\"],\"controlPlaneHosts\":[\"45.1.2.3\"],\"wireguard\":{\"configText\":\"[Interface]\\nPrivateKey = ERERERERERERERERERERERERERERERERERERERERERE=\\nAddress = 10.64.0.10/32\\nDNS = 10.64.0.1\\nMTU = 1380\\n\\n[Peer]\\nPublicKey = srv-pub\\nEndpoint = 127.0.0.1:51820\\nAllowedIPs = 128.0.0.0/1, 64.0.0.0/2, 0.0.0.0/3, 48.0.0.0/4, 32.0.0.0/5, 40.0.0.0/6, 44.0.0.0/7, 46.0.0.0/8, 47.128.0.0/9, 47.64.0.0/10, 47.32.0.0/11, 47.16.0.0/12, 47.8.0.0/13, 47.0.0.0/14, 47.6.0.0/15, 47.4.0.0/16, 47.5.128.0/17, 47.5.64.0/18, 47.5.32.0/19, 47.5.16.0/20, 47.5.8.0/21, 47.5.0.0/22, 47.5.6.0/23, 47.5.4.0/24, 47.5.5.128/25, 47.5.5.64/26, 47.5.5.32/27, 47.5.5.16/28, 47.5.5.8/29, 47.5.5.0/30, 47.5.5.6/31, 47.5.5.4/32\\nPersistentKeepalive = 25\",\"tunnelName\":\"pangeavpn\",\"dns\":[\"10.64.0.1\"],\"directEndpoint\":\"47.5.5.5:51821\",\"bypassHosts\":[\"203.0.113.10\"]}}"
     },
@@ -5913,6 +5981,10 @@
     {
      "hook": "servers",
      "value": "[]"
+    },
+    {
+     "hook": "cdnEdges",
+     "value": "{}"
     },
     {
      "hook": "subscription",
@@ -6528,6 +6600,22 @@
        "error": "socket hang up"
       }
      ]
+    },
+    {
+     "kind": "doh",
+     "target": "1.1.1.1",
+     "reply": {
+      "json": {
+       "Status": 0,
+       "Answer": [
+        {
+         "name": "cdn.example.com",
+         "type": 1,
+         "data": "104.16.9.9"
+        }
+       ]
+      }
+     }
     }
    ],
    "steps": [
@@ -6679,6 +6767,24 @@
      "port": 443,
      "servername": "",
      "rejectUnauthorized": false
+    },
+    {
+     "net": "doh",
+     "target": "1.1.1.1",
+     "path": "/dns-query?name=cdn.example.com&type=A",
+     "headers": {
+      "accept": "application/dns-json"
+     }
+    },
+    {
+     "log": "[DoH] https://1.1.1.1/dns-query resolved cdn.example.com → 104.16.9.9"
+    },
+    {
+     "log": "[CDN] Found 1 of 1 edge addresses over DoH"
+    },
+    {
+     "hook": "cdnEdges",
+     "value": "{\"cdn.example.com\":{\"ip\":\"104.16.9.9\",\"at\":1700000000000}}"
     },
     {
      "step": 4,

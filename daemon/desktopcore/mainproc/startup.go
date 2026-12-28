@@ -185,6 +185,7 @@ func (m *Main) applyPersistedSettings(settings any) {
 	m.api.SetCachedHubShadowsocks(field("hubShadowsocks"))
 	m.api.SetCachedHubReality(field("hubReality"))
 	m.api.SetCachedHubRoutes(field("hubRoutes"))
+	m.api.SetCachedCdnEdges(field("cdnEdges"))
 	// Edge relays, and the last node list the hub gave us. Both are what stands
 	// between a blocked hub and a client with nowhere left to go.
 	m.api.SetCachedFrontedEndpoints(field("frontedEndpoints"))
@@ -269,6 +270,9 @@ func (m *Main) wirePangeaApiClient() {
 	})
 	m.api.OnHubRoutesChanged(func(routes dhub.HubRoutes) {
 		m.post(func() { m.spawn(func() { m.persistHubRoutes(routes) }) })
+	})
+	m.api.OnCdnEdgesChanged(func(edges map[string]api.CdnEdge) {
+		m.post(func() { m.spawn(func() { m.persistSetting("cdnEdges", edges, "CDN edge addresses") }) })
 	})
 	m.api.OnFrontedEndpointsResolved(func(endpoints []string) {
 		m.post(func() { m.spawn(func() { m.persistFrontedEndpoints(endpoints) }) })

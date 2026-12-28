@@ -438,10 +438,23 @@ extension has memory for.
 | Plain WireGuard | None. The tunnel dials the node directly and skips the loopback listener | Enabled on explicit user selection only |
 
 CDN never dials the node, so it keeps working when every node address is
-null-routed. It dials a CDN edge IP instead, and that IP is excluded from the
-tunnel like every other transport endpoint. Other sites served from the same
-edge IP therefore bypass the tunnel whenever the server offers CDN, whichever
-transport is active.
+null-routed. It dials a CDN edge IP instead. Many other sites are served from
+that same IP, so unlike a node's address it gets no route around the tunnel and
+no permit for every app: only the daemon's own sockets, bound to the physical
+network, may reach it from outside. Other apps reach those sites through the
+tunnel.
+
+Each node's edge has a hostname of its own, so a plain DNS lookup of it would
+tell the network which node is meant, and behind a lock it would get no answer.
+So `provision()` looks up the names it has no address for over DNS-over-HTTPS,
+this server's first and then the others', and gives the daemon the address. The
+edge still gets the name, in the handshake. The last good addresses stay in
+`settings.json` for when no lookup gets through. The wait is short (three
+seconds at most, plus one for the other servers), and it never fails a connect.
+With DNS-over-HTTPS switched off or blocked and no address known, the daemon gets
+the name and asks the system's resolver before the lock goes up, as it does for
+profiles from an older app. Nothing is looked up when the hub sends the address
+itself (`cdn.remoteIp`).
 
 CDN is also the transport that survives a filter that decrypts HTTPS, as many
 schools and offices run. The filter re-signs the edge's certificate with its own
@@ -596,13 +609,20 @@ stored profile already carries (the hub, and the transports the hub handed out).
 Any other address is refused, since the hub is reachable through the tunnel at
 that point.
 
+**What can get a permit.** An address that is open to every app has to be public
+and must not be a resolver of a stored profile, whether a profile, a lookup or
+the saved lock named it, and with or without a session. A name opens eight
+addresses at most. An answer without a public address, such as a captive portal
+gives, counts as a failed lookup.
+
 **Lockdown mode** keeps the kill switch on after disconnect, deliberately, and
-records that choice in `killswitch-state.json`. The retained lock permits only
-the hub. The departing server's endpoints and the dead tunnel's interface permit
-are both removed, since macOS reuses utun numbers and Windows can reuse an
-interface index. On startup the daemon tells an intentional lock apart from
-stale firewall state, tries to adopt an existing tunnel, and cleans up stale
-platform state when it's safe to.
+records that choice in `killswitch-state.json`. The retained lock permits the
+hub, and any node the app then tries as a way to the hub, which stays permitted
+until the next connect, disconnect or daemon restart. The departing server's
+endpoints and the dead tunnel's interface permit are both removed, since macOS
+reuses utun numbers and Windows can reuse an interface index. On startup the
+daemon tells an intentional lock apart from stale firewall state, tries to adopt
+an existing tunnel, and cleans up stale platform state when it's safe to.
 
 ## Split tunnelling
 
@@ -933,7 +953,7 @@ Depending on the mode, the directory holds:
 | `killswitch-state.json` | Persistent Lockdown intent |
 | `transport-memory.json` | Last-good transport per network fingerprint |
 | `split-tunnel.json` | Split-tunnel settings: excluded app paths and IPv4 ranges. The uninstaller removes it |
-| `settings.json` | Desktop settings, plus what a blocked client falls back on: the last server and hub IP, the node list, edge relays, control-plane REALITY and Shadowsocks credentials, and the dead-drop sequence number |
+| `settings.json` | Desktop settings, plus what a blocked client falls back on: the last server and hub IP, the node list, the CDN edges' last addresses, edge relays, control-plane REALITY and Shadowsocks credentials, and the dead-drop sequence number |
 | `logs/daemon.log` | Persistent daemon log |
 | `logs/daemon-crash.log` | Crash diagnostics |
 

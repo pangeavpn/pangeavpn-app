@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -399,6 +400,7 @@ func resolveDaemonEgressHosts(ctx context.Context, hosts, dedicated []string) []
 
 // resolveEndpointHosts resolves each host to IPs, dedups and sorts, skipping
 // (and warning on) failures — falling back to/unioning with the persisted set.
+// Every all-app permit goes through here, so nothing PermittableAddr refuses gets out.
 func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error) {
 	if len(hosts) == 0 {
 		// No endpoints to permit: caller wants a pure block-all lock
@@ -439,6 +441,11 @@ func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error)
 				continue
 			}
 			seen[ip] = struct{}{}
+			// Refusing is no failure: a lock with a permit less still has to land.
+			if !permittableIP(ip) {
+				KillSwitchWarn("kill switch: not permitting %s: no server or hub has such an address", ip)
+				continue
+			}
 			out = append(out, ip)
 		}
 	}
@@ -452,6 +459,7 @@ func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error)
 	if prev.Version < KillSwitchStateVersion {
 		prev.EndpointIPs = nil
 	}
+	prev.EndpointIPs = slices.DeleteFunc(prev.EndpointIPs, func(ip string) bool { return !permittableIP(ip) })
 	if len(out) == 0 {
 		if len(prev.EndpointIPs) == 0 {
 			return nil, fmt.Errorf("no IPs resolved from endpoint hosts %v", hosts)
@@ -467,6 +475,11 @@ func resolveEndpointHosts(ctx context.Context, hosts []string) ([]string, error)
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func permittableIP(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	return err == nil && PermittableAddr(addr)
 }
 
 // resolveEndpointIPs resolves a hostname or IP string (v4 or v6) to a

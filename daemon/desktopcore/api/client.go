@@ -216,6 +216,10 @@ type Client struct {
 	hubRoutes   dhub.HubRoutes
 	onHubRoutes func(dhub.HubRoutes)
 	hubNetwork  string
+	// Where each node's CDN name was last found: the only way to an edge
+	// behind a lock, which no lookup gets through. See cdnedge.go.
+	cdnEdges   map[string]CdnEdge
+	onCdnEdges func(map[string]CdnEdge)
 	// One test at a time: a proxy probe borrows one of the daemon's proxies,
 	// so two overlapping tests would fight over it.
 	hubTestInFlight bool
@@ -250,6 +254,7 @@ func New(opts Options) *Client {
 		frontedEndpoints: hub.SeedFrontedEndpoints(nil),
 		deadDropEnabled:  true,
 		hubRoutes:        dhub.HubRoutes{},
+		cdnEdges:         map[string]CdnEdge{},
 	}
 	if c.transport == nil {
 		c.transport = DefaultTransport{}
@@ -931,6 +936,9 @@ func (c *Client) ClearCache() {
 	// signed-out client sign in again.
 	if fn := c.onServers; fn != nil {
 		c.emit(func() { fn([]*clientkit.OrderedJSObject{}) })
+	}
+	if len(c.cdnEdges) > 0 {
+		c.setCdnEdges(map[string]CdnEdge{})
 	}
 	// Account-scoped like the node list: the next user of this machine must
 	// not inherit the last one's renewal date.

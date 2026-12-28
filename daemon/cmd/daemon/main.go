@@ -243,6 +243,7 @@ func startDaemonRuntime() (*daemonRuntime, error) {
 	}
 	prepareLock(killSwitch, logs)
 	service := api.NewService(machine, logs, configStore, cloakManager, naiveManager, realityManager, hysteria2Manager, shadowsocksManager, anytlsManager, snowflakeManager, wgManager, killSwitch)
+	platform.RefusedAddress = service.IsStoredResolver
 
 	service.SetShadowsocksProxy(shadowsocks.NewProxyManager(logs))
 	service.SetRealityProxy(reality.NewProxyManager(logs))
