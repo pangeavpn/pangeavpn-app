@@ -518,20 +518,31 @@ nftables lets guests reach each other only over bridges it has seen to lead
 nowhere off the host. Nothing passes over a bridge just made until the health
 loop's next look, a second or so later, and none at boot until the daemon runs.
 A bridge once seen to lead outside counts as one for as long as it exists and
-the lock is on. When
-a network card is itself a port of the bridge, nftables also stops what the
-guests send out through it; the iptables fallback can't tell those frames apart
-and lets them pass. On Windows and macOS, VMs bridged straight onto the physical
-NIC sit below the host stack, and nothing can cover them there. WSL2 in mirrored
-mode (`networkingMode=mirrored`) isn't covered either, as far as we know: it
-shares the host's addresses instead of being forwarded, and the lock has never
-been tested with it. Guests may reach [excluded ranges](#split-tunnelling)
-too. On Linux the `forward` chain lets traffic from an excluded range through
-only as the reply to a connection a guest opened (conntrack's reply direction).
-A guest whose own subnet lies inside an excluded range therefore can't open
-connections to anywhere else off-tunnel. It is still an excluded destination,
-though, so connections other hosts open to it (a published or port-forwarded
-service, say) are forwarded and its replies pass.
+the lock is on. Guests may reach [excluded ranges](#split-tunnelling) too. On
+Linux the `forward` chain lets traffic from an excluded range through only as
+the reply to a connection a guest opened (conntrack's reply direction). A guest
+whose own subnet lies inside an excluded range therefore can't open connections
+to anywhere else off-tunnel. It is still an excluded destination, though, so
+connections other hosts open to it (a published or port-forwarded service, say)
+are forwarded and its replies pass.
+
+**Guests the lock doesn't cover.** A guest with its own place on the physical
+network isn't covered on any platform: everything it sends, DNS included, leaves
+in the clear. That is a VM bridged onto the network card and, on Linux, also
+macvlan, macvtap (libvirt's "direct") and ipvlan L2 interfaces, the bridged
+adapters of VirtualBox and VMware, Open vSwitch ports, and a card moved into
+another network namespace. Most of them hand their frames straight to the card.
+Frames on a Linux bridge can pass the lock's `forward` chain, which lets them
+through on purpose. To keep such a guest behind the VPN, give it a NAT network.
+Guests that use this host as their router are covered, also when the card is a
+port of a bridge. WSL2 in mirrored mode (`networkingMode=mirrored`) isn't
+covered either, as far as we know: it shares the host's addresses instead of
+being forwarded, and the lock has never been tested with it.
+
+Two more ways lead past the lock on Linux. If the host's firewall uses an
+nftables flowtable (firewalld's `NftablesFlowtable`, off by default), a guest's
+connection that is already open can go on until it ends. And a program with root
+rights can write raw frames, or redirect them with tc or XDP.
 
 **A packet can be routed twice.** Another program's NAT rule or packet mark can
 turn a packet around after the `output` rules let it into the tunnel, so nftables
