@@ -318,6 +318,23 @@ func TestProfileCarriesTheOtherNodeAddresses(t *testing.T) {
 	}
 }
 
+// A device that stays on one line can say how fast that is; nothing usable said is nothing said.
+func TestLineRateComesFromTheEnvironment(t *testing.T) {
+	p := startNode(t).profile(t, time.Now().Add(24*time.Hour))
+	for mbit, want := range map[string]float64{
+		"": 0, "280": 35e6, " 280\n": 35e6, "0": 0, "-5": 0, "fast": 0, "NaN": 0, "Inf": 0,
+	} {
+		t.Setenv("PANGEA_LINE_MBIT", mbit)
+		cfg, err := newTestManager().config(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.ReceiveRate != want {
+			t.Errorf("a line of %q Mbit/s gives %v bytes a second, want %v", mbit, cfg.ReceiveRate, want)
+		}
+	}
+}
+
 // The own pins go to Tectonic with the rest of the profile.
 func TestProfileCarriesTheOwnPins(t *testing.T) {
 	node := startNode(t)

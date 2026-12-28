@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"os"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -417,11 +419,23 @@ func (m *Manager) config(profile state.TectonicProfile) (tect.Config, error) {
 		Network: network,
 		Modes:   m.modes,
 		Logger:  newLogger(m.logs),
+		// A device that stays on one line can say how fast that is, and gets more out of it.
+		ReceiveRate: lineRate(os.Getenv("PANGEA_LINE_MBIT")),
 	}
 	if protect := Protect; protect != nil {
 		cfg.Control = protectControl(protect)
 	}
 	return cfg, nil
+}
+
+// lineRate turns a line's download speed in Mbit/s into bytes a second. Anything else than a
+// positive number is no speed, as is the empty string of a device that sets none.
+func lineRate(mbit string) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(mbit), 64)
+	if err != nil || !(v > 0) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v * 1e6 / 8
 }
 
 // echConfigList decodes a CDN route's ECH config. One that is not an ECHConfigList is left
