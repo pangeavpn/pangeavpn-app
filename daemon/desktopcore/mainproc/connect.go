@@ -235,9 +235,7 @@ func isHubReachabilityFailure(err error) bool {
 		hr *api.HubRequestUnansweredError
 		dh *daemonclient.DaemonHTTPError
 	)
-	return !(errors.As(err, &ae) || errors.As(err, &se) || errors.As(err, &cc) || errors.As(err, &hr) || errors.As(err, &dh) ||
-		// The hub had already moved the device when the new node refused it.
-		strings.Contains(err.Error(), "NODE_PUSH_FAILED"))
+	return !(errors.As(err, &ae) || errors.As(err, &se) || errors.As(err, &cc) || errors.As(err, &hr) || errors.As(err, &dh))
 }
 
 func (m *Main) connectFromTray() {
@@ -461,6 +459,9 @@ func (m *Main) fingerprintForServer(serverID, entryServerID string) string {
 	})
 }
 
+// noProfileID is for a hub that has none of our keys any more.
+const noProfileID = "none"
+
 // evicted: registering any other server since has ended this peer hub-side.
 func (m *Main) evicted(profileID string) bool {
 	if m.registeredProfileID != "" {
@@ -511,6 +512,12 @@ func (m *Main) provisionProfileForServer(serverID string, ctx context.Context, e
 		return m.api.Provision(ctx, serverID, entryServerID)
 	})
 	if err != nil {
+		// The hub had moved the device by the time the node refused it, so the server before is lost. The node's
+		// own peer for us, if it had one, is still the old one.
+		asked := store.ProfileIDFor(serverID, entryServerID)
+		if strings.Contains(err.Error(), "NODE_PUSH_FAILED") && (m.evicted(asked) || deref(m.lastConnectedProfileID) != asked) {
+			m.registeredProfileID = noProfileID
+		}
 		return nil, err
 	}
 
