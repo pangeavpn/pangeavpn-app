@@ -617,9 +617,15 @@ classifier finds the socket that owns it (IP Helper tables on Windows,
 ancestors it was seen starting under. If the owner or a recorded ancestor
 matches an excluded app, the flow ends in userspace (TCP in a gVisor stack, UDP
 in a small NAT) and the daemon re-sends it from its own socket, pinned to the
-physical interface. Everything else, and anything the engine can't attribute
-with certainty, goes into the tunnel unchanged. The daemon's own process tree
-and the desktop app never bypass.
+physical interface. Everything else goes into the tunnel unchanged, and so does
+a flow whose owner the engine can't name. The daemon's own process tree and the
+desktop app never bypass.
+
+What the engine names is a socket, not the program behind each packet. TCP is
+looked up by both ends of the connection, UDP by its source port alone, and a
+port keeps its verdict for as long as its socket stays the same. Linux checks
+that before every send, Windows and macOS four times a second. The limits below
+say what can still get past.
 
 | Platform | Off-tunnel sockets | What the kill switch permits |
 | --- | --- | --- |
@@ -668,6 +674,22 @@ Limits of this version:
   the tunnel until it closes. Tunnelled UDP ports are dropped from the table and
   reclassified on their next datagram. Removing an app resets its bypassed TCP
   connections, which reconnect through the VPN.
+- On Windows and macOS, a program that opens a UDP port right after an excluded
+  app gave it up can send beside the VPN until the next check, up to about a
+  third of a second. Linux looks before it sends, so there it takes a port both
+  hold open at once (`SO_REUSEPORT`). In return, what an app sends just before it
+  closes its socket goes through the tunnel on Linux.
+- UDP from a container, a VM or a hotspot guest keeps its source port, which may
+  be one an excluded app has open. Linux tells the two apart by the TTL, which
+  the way through the host lowers by one. A guest that raises its own TTL gets
+  past that, and so does any guest of a machine whose firewall rewrites it. An
+  excluded app that sets a TTL of its own keeps that UDP in the tunnel. Windows
+  and macOS have no such check, and guests are untested there.
+- On Linux, a socket that an ordinary program of the same user holds too, by
+  inheriting it or by being handed a copy, goes through the tunnel. The engine
+  looks for that once, when the socket first sends, so it misses a copy made
+  later, and any held by another user's program. Windows and macOS name one
+  process per socket, so sharing goes unnoticed there.
 - Exclusion passes to child processes only if the daemon saw the parent alive.
   Launchers that exit at once don't pass it on; the app picker uses folder rules
   for those.
