@@ -36,7 +36,11 @@ func steeringNeeds(scopedDefault, offload func(bool)) func(steering bool) {
 func (ks *darwinKillSwitch) FollowTailscale() {
 	ks.opMu.Lock()
 	defer ks.opMu.Unlock()
-	if active, _ := ks.snapshotState(); !active || ks.clearing {
+	active, _ := ks.snapshotState()
+	if !active {
+		readyForSteering(false) // that can have failed when the lock went
+	}
+	if !active || ks.clearing {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), pfProbeTimeout)

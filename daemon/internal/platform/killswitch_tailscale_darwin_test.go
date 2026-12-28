@@ -139,9 +139,13 @@ func TestDarwinSteeringEndsWithTheTunnel(t *testing.T) {
 		t.Fatalf("after Clear it still records %+v on %q, ready for steering: %v", h.ks.tailscale, h.ks.tunnel, h.ready)
 	}
 	loads := len(h.loads)
+	h.ready = true // as when it failed to go off with the lock
 	h.ks.FollowTailscale()
 	if len(h.loads) != loads {
 		t.Fatal("a cleared lock loaded Tailscale's rules")
+	}
+	if h.ready {
+		t.Fatal("the lock is off, yet the Mac is left ready for steering")
 	}
 }
 
