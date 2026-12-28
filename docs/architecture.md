@@ -496,8 +496,9 @@ calls standard OS networking tools where it has to.
 ## WireGuard and platform networking
 
 The daemon uses wireguard-go as a library on every supported platform. The
-tunnel is IPv4-only for now: it rejects IPv6 interface addresses, DNS servers
-and `AllowedIPs`, and the kill switch blocks non-loopback IPv6.
+tunnel is IPv4-only for now: it rejects IPv6 interface addresses and DNS servers,
+and leaves IPv6 `AllowedIPs` out (a config with no others is refused). The kill
+switch blocks non-loopback IPv6.
 
 | Platform | Tunnel and network setup | Kill switch | Managed daemon model |
 | --- | --- | --- | --- |
@@ -836,7 +837,8 @@ Limits:
 - A Tailscale exit node can't be used beside the VPN. No public address may enter
   Tailscale's interface, so choosing one can block the internet until it is turned
   off, but never takes the VPN's place. On Windows the addresses the lock permits
-  everywhere are the exception: excluded ranges, the VPN server and the hub.
+  everywhere are the exception: excluded ranges, the VPN server and the hub. Name
+  lookups are one everywhere: with MagicDNS on, the exit node answers them.
 - With the lock on and no tunnel up, the tailnet is unreachable, except that with
   Allow LAN on, peers on the same network can still be reached, but not for DNS
   (ports 53 and 853).
@@ -918,16 +920,16 @@ session rekeying every two minutes while nothing the user does gets through. A
 browser reports that as a DNS probe error, on a connection the app still calls
 connected.
 
-So every 30 seconds the loop also resolves something over the tunnel, asking the
-session's own resolvers for the root NS set. The query is raw UDP and bypasses
-the OS resolver, so it tests the tunnel rather than host name resolution (the
-check above covers that). Any well-formed reply counts, even an error RCODE: the
-probe only asks whether the round trip happens, not whether the resolver liked
-the question.
+So every 8 to 22 seconds, at random, the loop also resolves something over the
+tunnel, asking the session's own resolvers for the root NS set. The query is raw
+UDP and bypasses the OS resolver, so it tests the tunnel rather than host name
+resolution (the check above covers that). Any well-formed reply counts, even an
+error RCODE: the probe only asks whether the round trip happens, not whether the
+resolver liked the question.
 
-Three failed rounds in a row rebuild the session. A five-minute cooldown between
-probe-driven rebuilds stops a node that answers handshakes but never carries
-traffic from being rebuilt in a loop.
+Two failed rounds in a row rebuild the session, or one right after a resume. A
+five-minute cooldown between probe-driven rebuilds stops a node that answers
+handshakes but never carries traffic from being rebuilt in a loop.
 
 ### Recovery
 
