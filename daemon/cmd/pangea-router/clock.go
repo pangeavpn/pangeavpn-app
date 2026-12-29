@@ -1,0 +1,47 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"time"
+)
+
+// A router has no clock that runs while it is off: it starts with the time it last wrote a file. The kill switch
+// keeps it from every time server until the VPN is up, and the VPN servers refuse a login whose time is wrong,
+// without saying so. The hub can be reached through the lock, so the time comes from there.
+
+// clockTolerance is what the clock may be off. The strictest login allows 30 seconds.
+const clockTolerance = 15 * time.Second
+
+type clock interface {
+	// kept: a time service has set the clock and looks after it.
+	kept() bool
+	set(time.Time) error
+}
+
+// setClock puts the clock right by the hub's last answer, and says whether that moved it.
+func (s *service) setClock() bool {
+	if s.clock == nil || s.clock.kept() {
+		return false
+	}
+	raw, err := s.call("hub.time", struct{}{})
+	var hub struct {
+		UnixMs int64 `json:"unixMs"`
+	}
+	if err != nil || json.Unmarshal(raw, &hub) != nil || hub.UnixMs == 0 {
+		return false
+	}
+	s.mu.Lock()
+	s.clockKnown = true
+	s.mu.Unlock()
+	off := time.UnixMilli(hub.UnixMs).Sub(time.Now())
+	if off.Abs() < clockTolerance {
+		return false
+	}
+	if err := s.clock.set(time.Now().Add(off)); err != nil {
+		log.Printf("clock: %v off, and it can't be set: %v", off.Round(time.Second), err)
+		return false
+	}
+	log.Printf("clock: moved by %v to the hub's time", off.Round(time.Second))
+	return true
+}

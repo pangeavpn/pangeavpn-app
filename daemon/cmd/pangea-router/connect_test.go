@@ -23,6 +23,10 @@ type fakeCore struct {
 	onServers func() // runs while the hub is asked for its list
 	onDial    func() // runs once a session is up
 
+	serversErr  string         // why the hub gives no list
+	hubAhead    *time.Duration // of this machine's clock; nil: the hub never answered
+	onProvision func()         // runs before a session is made
+
 	onDisconnect func() // runs while the daemon takes the session down
 }
 
@@ -55,8 +59,19 @@ func (f *fakeCore) Call(name string, args []byte) []byte {
 		if f.onServers != nil {
 			f.onServers()
 		}
+		if f.serversErr != "" {
+			return reply(nil, f.serversErr)
+		}
 		return reply(json.RawMessage(`[{"id":"lon1","name":"London 1","load":50},{"id":"lon2","name":"London 2","load":10},{"id":"nyc","name":"New York","load":90}]`), "")
+	case "hub.time":
+		if f.hubAhead == nil {
+			return reply(map[string]int64{"unixMs": 0}, "")
+		}
+		return reply(map[string]int64{"unixMs": time.Now().Add(*f.hubAhead).UnixMilli()}, "")
 	case bridge.ChProvisionAndConnect, bridge.ChProvisionAndSwitch:
+		if f.onProvision != nil {
+			f.onProvision()
+		}
 		var in [][]string
 		if err := json.Unmarshal(args, &in); err != nil {
 			return reply(nil, err.Error())
