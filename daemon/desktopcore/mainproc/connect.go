@@ -235,7 +235,7 @@ func isHubReachabilityFailure(err error) bool {
 		hr *api.HubRequestUnansweredError
 		dh *daemonclient.DaemonHTTPError
 	)
-	return !(errors.As(err, &ae) || errors.As(err, &se) || errors.As(err, &cc) || errors.As(err, &hr) || errors.As(err, &dh))
+	return !(errors.As(err, &ae) || errors.As(err, &se) || errors.As(err, &cc) || errors.As(err, &hr) && !api.NeverSent(err) || errors.As(err, &dh))
 }
 
 func (m *Main) connectFromTray() {

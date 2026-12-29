@@ -57,7 +57,7 @@ func (c *Client) hubFetch(path string, options hubFetchOptions) (*hubResponse, e
 	defer stop()
 	abortErr := func() error {
 		if cancelled(options.cancel) {
-			return errors.New("Hub request aborted")
+			return &UnsentError{errors.New("Hub request aborted")}
 		}
 		return ErrPathTimeout
 	}
@@ -132,7 +132,7 @@ func (c *Client) resolveRawResponse(route, body string, signal context.Context, 
 		e := active.endpoint
 		ms := timeoutMs
 		c.await(func() {
-			res, err = c.transport.FetchViaConnectProxy(signal, e.Port, hub.HubHostname, hub.HubHostname, route, corehub.ConnectProxyOptions{
+			res, err = c.transport.FetchViaConnectProxy(handOver(signal), e.Port, hub.HubHostname, hub.HubHostname, route, corehub.ConnectProxyOptions{
 				Method:        "POST",
 				Headers:       sealedEnvelopeHeaders(),
 				Body:          body,
@@ -188,7 +188,8 @@ func (c *Client) resolveRawResponse(route, body string, signal context.Context, 
 	c.dohResolvedIP = resolvedIP
 	c.setActiveHubMethod(hub.MethodDirectIP, strPtr(resolvedIP))
 	c.await(func() {
-		res, err = c.fetchDohResolved(resolvedIP, route, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: body, timeoutMs: timeoutMs})
+		// Without the caller's cancel, as in the TS.
+		res, err = c.fetchDohResolved(resolvedIP, route, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: body, timeoutMs: timeoutMs, ctx: context.WithoutCancel(signal)})
 	})
 	return res, resolvedIP, err
 }
@@ -235,18 +236,23 @@ func (c *Client) sendHubFetch(path string, options hubFetchOptions) (*hubRespons
 	}
 	signal, stop := deadlineSignal(timeoutMs, options.cancel)
 	defer stop()
+	var sending delivery
+	signal = sending.follow(signal)
 	rawResponse, dialed, err := c.resolveRawResponse(sealed.Route, envelopeJSON, signal, timeoutMs)
 	c.noteHubTime(rawResponse)
 	if err != nil {
 		// The caller's own cancel is not the hub going quiet.
-		if cancelled(options.cancel) {
-			return nil, err
+		if !cancelled(options.cancel) {
+			detail := err.Error()
+			if signal.Err() != nil {
+				detail = "Hub API timeout (" + method + " " + path + ")"
+			}
+			err = &HubRequestUnansweredError{Message: detail}
 		}
-		detail := err.Error()
-		if signal.Err() != nil {
-			detail = "Hub API timeout (" + method + " " + path + ")"
+		if sending.neverSent() {
+			err = &UnsentError{err}
 		}
-		return nil, &HubRequestUnansweredError{Message: detail}
+		return nil, err
 	}
 	responseText := rawResponse.Body
 
@@ -352,6 +358,9 @@ func (c *Client) hubRequest(method, route string, body any, ctx context.Context,
 	if err != nil && cancelled(ctx) {
 		// "The user stopped this", not "the hub is slow": the caller turns a
 		// cancellation into an idle UI, not an error toast.
+		if NeverSent(err) {
+			return nil, &UnsentError{&ConnectCancelledError{}}
+		}
 		return nil, &ConnectCancelledError{}
 	}
 	return result, err

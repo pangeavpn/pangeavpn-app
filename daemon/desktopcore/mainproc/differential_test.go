@@ -78,6 +78,7 @@ type diffErrSpec struct {
 	Status  int    `json:"status"`
 	Body    string `json:"body"`
 	Code    string `json:"code"`
+	Unsent  bool   `json:"unsent"`
 }
 
 type diffReply struct {
@@ -455,6 +456,11 @@ func (e *missingFileError) Error() string {
 func (e *missingFileError) Is(target error) bool { return target == fs.ErrNotExist }
 
 func makeDiffError(s *diffErrSpec) error {
+	if s.Unsent {
+		left := *s
+		left.Unsent = false
+		return &api.UnsentError{Err: makeDiffError(&left)}
+	}
 	switch s.Name {
 	case "DaemonHttpError":
 		return &daemonclient.DaemonHTTPError{Status: s.Status, Body: s.Body}

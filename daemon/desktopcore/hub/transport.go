@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
 	"syscall"
@@ -234,6 +235,10 @@ func fetchViaConnectProxy(ctx context.Context, proxyPort int, target, ip, hostna
 		return nil, fmt.Errorf("Port should be >= 0 and < 65536. Received type number (%d).", proxyPort)
 	}
 	proxyAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(proxyPort))
+	trace := httptrace.ContextClientTrace(ctx)
+	if trace != nil && trace.GetConn != nil {
+		trace.GetConn(target)
+	}
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "tcp", proxyAddr)
 	if err != nil {
@@ -276,6 +281,9 @@ func fetchViaConnectProxy(ctx context.Context, proxyPort int, target, ip, hostna
 	request, err := nodeClientRequest(opts.Method, requestPath, append(append([]Header{}, opts.Headers...), Header{Name: "Host", Value: hostname}), opts.Body)
 	if err != nil {
 		return nil, err
+	}
+	if trace != nil && trace.GotConn != nil {
+		trace.GotConn(httptrace.GotConnInfo{Conn: tlsConn})
 	}
 	if _, err := tlsConn.Write(request.bytes); err != nil {
 		return nil, nodeNetError(err, "write", "")

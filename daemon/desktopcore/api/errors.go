@@ -68,18 +68,28 @@ func newHubUnreachableError(retryInMs float64, detail string) *HubUnreachableErr
 // ErrPathTimeout: the search for a route to the hub outlasted the request that waited for it.
 var ErrPathTimeout = newError("Hub API timeout (path resolution)")
 
-// HubRequestUnansweredError: a route was found and the request went out on
-// it, but no answer came back: the hub may have acted on it all the same.
+// HubRequestUnansweredError: a route was found and the request handed to it,
+// but no answer came back: the hub may have acted on it all the same, unless
+// NeverSent says it can't have.
 type HubRequestUnansweredError struct {
 	Message string
 }
 
 func (e *HubRequestUnansweredError) Error() string { return e.Message }
 
+// UnsentError is any of these failures where the request never went out.
+type UnsentError struct{ Err error }
+
+func (e *UnsentError) Error() string { return e.Err.Error() }
+func (e *UnsentError) Unwrap() error { return e.Err }
+
 // NeverSent says whether err stopped a request before it went out, so that the hub can't have acted on it.
 func NeverSent(err error) bool {
-	var unreached *HubUnreachableError
-	return errors.As(err, &unreached) || errors.Is(err, ErrPathTimeout) || isSecureChannelUnavailable(err)
+	var (
+		unreached *HubUnreachableError
+		unsent    *UnsentError
+	)
+	return errors.As(err, &unreached) || errors.As(err, &unsent) || errors.Is(err, ErrPathTimeout) || isSecureChannelUnavailable(err)
 }
 
 // TypeError is a failure the TS hit as a JavaScript TypeError: a property

@@ -164,13 +164,18 @@ func (c *Client) register(ctx context.Context, body any) (any, error) {
 			return reg, nil
 		}
 		if sent != nil && NeverSent(err) {
+			if cancelled(ctx) {
+				return nil, &ConnectCancelledError{}
+			}
 			return nil, sent
 		}
 		var unanswered *HubRequestUnansweredError
 		if !errors.As(err, &unanswered) || attempt >= registerRetries {
 			return nil, err
 		}
-		sent = err
+		if !NeverSent(err) {
+			sent = err
+		}
 		c.logf("[register] No answer from the hub, asking again: %s", sanitizeLog(err))
 	}
 }

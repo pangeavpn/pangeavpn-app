@@ -21,7 +21,9 @@ import (
 // it made, at the level it made them. Everything above them (timers,
 // aborts, the size limit, the fallbacks) is ported line by line in this
 // package; a native shell may swap in its platform's HTTP stack for
-// NetFetch, which Electron served from Chromium's.
+// NetFetch, which Electron served from Chromium's. One that doesn't report to
+// its context's httptrace.ClientTrace, as net/http does, counts as having sent
+// every request it was given.
 type Transport interface {
 	// Fetch is Node's global fetch, which the DoH lookups used: a GET of url
 	// with headers. Validates certificates.
@@ -240,7 +242,7 @@ func settle(parent context.Context, timeout time.Duration, timeoutErr, abortErr 
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(handOver(context.WithoutCancel(parent)))
 	defer cancel()
 	type result struct {
 		res *dhub.Response

@@ -49,6 +49,8 @@ func TestFailedRegisterEndsTheOtherPeers(t *testing.T) {
 		"the daemon took nothing": {setConfig: &diffErrSpec{Name: "DaemonHttpError", Status: 500, Body: "disk full"}, registered: true},
 		"the hub was not reached": {register: &diffErrSpec{Name: "HubUnreachableError", Message: "Hub unreachable; retrying in 30s"}},
 		"no way there in time":    {register: &diffErrSpec{Name: "ErrPathTimeout"}},
+		"the hub took no call":    {register: &diffErrSpec{Name: "HubRequestUnansweredError", Message: "connect ECONNREFUSED", Unsent: true}},
+		"stopped before it left":  {register: &diffErrSpec{Name: "ConnectCancelledError", Unsent: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, _, call := provisionWorld(t)
@@ -101,6 +103,32 @@ func TestFallbackLeavesADeadKeyAlone(t *testing.T) {
 	w.reply("daemon.connect", diffReply{Error: &diffErrSpec{Name: "Error", Message: "no handshake"}})
 	call(bridge.ChProvisionAndConnect, "s2")
 	w.lacks(t, `daemon.connect ["auto-s1"`)
+}
+
+// A hub that is down leaves the key good, however it fails; one that may have got the register doesn't. Nor does
+// a connect the user stopped go on with another profile.
+func TestFallbackWhenTheRegisterNeverLeft(t *testing.T) {
+	const back = `daemon.connect ["auto-s1",{"allowLAN":true}]`
+	for _, c := range []struct {
+		err   diffErrSpec
+		dials bool
+	}{
+		{diffErrSpec{Name: "HubRequestUnansweredError", Message: "connect ECONNREFUSED", Unsent: true}, true},
+		{diffErrSpec{Name: "HubRequestUnansweredError", Message: "socket hang up"}, false},
+		{diffErrSpec{Name: "ConnectCancelledError", Unsent: true}, false},
+	} {
+		w, m, call := provisionWorld(t)
+		call(bridge.ChProvisionAndConnect, "s1")
+		m.provisionedProfiles = store.NewProfileRecords() // too old to connect without asking the hub
+		w.reply("api.provision", diffReply{Error: &c.err})
+		call(bridge.ChProvisionAndConnect, "s1")
+		w.has(t, `api.provision ["s1",""]`)
+		if c.dials {
+			w.has(t, back)
+		} else {
+			w.lacks(t, back)
+		}
+	}
 }
 
 // The hub moves the device before it tells the new node. A node that then refuses has ended the key of the server

@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
 	"testing"
@@ -286,6 +287,39 @@ func TestFetchViaConnectProxy(t *testing.T) {
 	}
 	if _, err := FetchViaConnectProxy(context.Background(), proxyPort(t, proxy), "203.0.113.9", "api.pangeavpn.org", "/", ConnectProxyOptions{TimeoutMs: &timeout, CA: c.pem}); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("wrong host: %v", err)
+	}
+}
+
+// A request counts as sent once there is a connection to the hub to write it to, and not before.
+func TestFetchViaConnectProxyTellsHowFarItGot(t *testing.T) {
+	c := makeCert(t, "localhost", []string{"localhost"}, nil, time.Now().Add(time.Hour))
+	origin := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	origin.TLS = newTLSConfig(c)
+	origin.StartTLS()
+	defer origin.Close()
+	open := proxyPort(t, startProxy(t, origin.Listener.Addr().String(), nil))
+	shut := proxyPort(t, startProxy(t, "127.0.0.1:1", nil))
+	for name, r := range map[string]struct {
+		port     int
+		hostname string
+		got      int
+	}{
+		"hung up on":       {open, "localhost", 1},
+		"not the hub":      {open, "api.pangeavpn.org", 0},
+		"no way to it":     {shut, "localhost", 0},
+		"no proxy running": {1, "localhost", 0},
+	} {
+		looked, got := 0, 0
+		ctx := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{
+			GetConn: func(string) { looked++ },
+			GotConn: func(httptrace.GotConnInfo) { got++ },
+		})
+		if _, err := FetchViaConnectProxy(ctx, r.port, "203.0.113.9", r.hostname, "/", ConnectProxyOptions{CA: c.pem}); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if looked != 1 || got != r.got {
+			t.Errorf("%s: looked for a connection %d times and got %d, want 1 and %d", name, looked, got, r.got)
+		}
 	}
 }
 
