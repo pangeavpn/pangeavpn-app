@@ -25,9 +25,6 @@ const (
 	// rebuildPatience is how long the daemon may go on rebuilding a session by itself. It only has the key it
 	// was given; a new one comes from connecting again.
 	rebuildPatience = 90 * time.Second
-	// clockPatience is the same while the clock may be wrong, as no server would take the daemon in then. With a
-	// right one its first try needs less.
-	clockPatience = 5 * time.Second
 	// commandHeadStart is what a command gets to put the network in order before it connects.
 	commandHeadStart = 15 * time.Second
 )
@@ -63,6 +60,7 @@ type service struct {
 
 	clock      clock // nil counts as one that is right
 	clockKnown bool  // it has been compared with the hub's
+	askingTime bool
 
 	netMu   sync.Mutex // the network is changed by one goroutine at a time
 	chains  map[string]string
@@ -260,6 +258,9 @@ func (s *service) signedIn() bool {
 func (s *service) tick() {
 	st, err := s.status()
 	s.syncNetwork(st, err == nil)
+	if err == nil && s.clockInDoubt(st) {
+		go s.askTime()
+	}
 	if err == nil && s.due(st, time.Now()) && s.signedIn() {
 		go func() {
 			if _, err := s.connect(false); err != nil {
@@ -281,11 +282,7 @@ func (s *service) due(st status, now time.Time) bool {
 	if st.WireGuard.LastHandshakeUnix > s.suspectAt.Unix() {
 		s.suspectAt = time.Time{}
 	}
-	patience := rebuildPatience
-	if !s.clockKnown && s.clock != nil && !s.clock.kept() {
-		patience = clockPatience
-	}
-	stuck := !s.brokenSince.IsZero() && now.Sub(s.brokenSince) >= patience ||
+	stuck := !s.brokenSince.IsZero() && now.Sub(s.brokenSince) >= rebuildPatience ||
 		!s.suspectAt.IsZero()
 	return s.want.On && !s.connecting && !now.Before(s.retryAt) && needsConnect(st, s.want.Server, stuck)
 }

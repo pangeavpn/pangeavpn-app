@@ -19,6 +19,29 @@ type clock interface {
 	set(time.Time) error
 }
 
+// clockInDoubt says whether to ask the hub for the time, for a daemon in state st. The daemon goes on by itself
+// after a restart, in vain while the clock is wrong. A connect asks on its own.
+func (s *service) clockInDoubt(st status) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.want.On || s.connecting || s.askingTime || s.clockKnown || st.Offline || st.State == "CONNECTED" ||
+		s.clock == nil || s.clock.kept() {
+		return false
+	}
+	s.askingTime = true
+	return true
+}
+
+func (s *service) askTime() {
+	if s.signedIn() {
+		_, _ = s.servers() // any answer tells the time
+		s.setClock()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.askingTime = false
+}
+
 // setClock puts the clock right by the hub's last answer, and says whether that moved it.
 func (s *service) setClock() bool {
 	if s.clock == nil || s.clock.kept() {
@@ -34,11 +57,12 @@ func (s *service) setClock() bool {
 	s.mu.Lock()
 	s.clockKnown = true
 	s.mu.Unlock()
-	off := time.UnixMilli(hub.UnixMs).Sub(time.Now())
+	now := time.UnixMilli(hub.UnixMs)
+	off := time.Until(now)
 	if off.Abs() < clockTolerance {
 		return false
 	}
-	if err := s.clock.set(time.Now().Add(off)); err != nil {
+	if err := s.clock.set(now); err != nil {
 		log.Printf("clock: %v off, and it can't be set: %v", off.Round(time.Second), err)
 		return false
 	}

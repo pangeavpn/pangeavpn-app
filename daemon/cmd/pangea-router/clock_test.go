@@ -69,29 +69,48 @@ func TestHubIsAskedAgainWithTheRightTime(t *testing.T) {
 	}
 }
 
-// After a restart the daemon gets one try of its own. While nothing vouches for the clock it gets no more.
-func TestUnknownClockShortensTheWait(t *testing.T) {
-	st := broken("lon1")
-	st.Reconnecting = true
+// After a restart the daemon goes on by itself, and every try of it fails until the clock is right.
+func TestTickerSetsTheClock(t *testing.T) {
 	off := 20 * time.Hour
+	connecting := status{State: "CONNECTING", ServerID: "lon1"}
+	held := broken("lon1")
+	held.Offline = true
 	for name, c := range map[string]struct {
-		clock clock
-		known bool
-		want  time.Duration
+		st    status
+		clock *fakeClock
+		want  wanted
+		ask   bool
 	}{
-		"nobody vouches":    {&fakeClock{}, false, clockPatience},
-		"a time service":    {&fakeClock{ntp: true}, false, rebuildPatience},
-		"the hub said so":   {&fakeClock{}, true, rebuildPatience},
-		"no clock to speak": {nil, false, rebuildPatience},
+		"while the daemon tries":   {connecting, &fakeClock{}, wanted{On: true}, true},
+		"after a try of it failed": {broken("lon1"), &fakeClock{}, wanted{On: true}, true},
+		"without a way out":        {held, &fakeClock{}, wanted{On: true}, false},
+		"connected":                {on("lon1"), &fakeClock{}, wanted{On: true}, false},
+		"kept by a service":        {connecting, &fakeClock{ntp: true}, wanted{On: true}, false},
+		"not wanted":               {connecting, &fakeClock{}, wanted{}, false},
 	} {
-		s := &service{core: &fakeCore{st: st, hubAhead: &off}, want: wanted{On: true, Server: "lon1"}, clock: c.clock}
-		if c.known {
-			s.setClock()
+		s := &service{core: &fakeCore{st: c.st, hubAhead: &off}, want: c.want, clock: c.clock}
+		if got := s.clockInDoubt(c.st); got != c.ask {
+			t.Errorf("%s: %v", name, got)
 		}
-		start := time.Now()
-		s.due(st, start)
-		if s.due(st, start.Add(c.want-time.Second)) || !s.due(st, start.Add(c.want)) {
-			t.Errorf("%s: not after %v", name, c.want)
+		if !c.ask {
+			continue
 		}
+		if s.clockInDoubt(c.st) {
+			t.Errorf("%s: asks twice at once", name)
+		}
+		s.askTime()
+		if len(c.clock.sets) != 1 || c.clock.sets[0] != off {
+			t.Errorf("%s: moved by %v", name, c.clock.sets)
+		}
+		if s.clockInDoubt(c.st) {
+			t.Errorf("%s: asks again", name)
+		}
+	}
+	// No answer yet: it asks again.
+	s := &service{core: &fakeCore{st: connecting, serversErr: "Hub unreachable"}, want: wanted{On: true}, clock: &fakeClock{}}
+	s.clockInDoubt(connecting)
+	s.askTime()
+	if !s.clockInDoubt(connecting) {
+		t.Error("gave up on the time")
 	}
 }
