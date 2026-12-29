@@ -162,6 +162,76 @@ func TestSwitch_PreemptsRunningRebuild(t *testing.T) {
 	}
 }
 
+// While the app looks for a way to the hub it starts a proxy on one node after another. That may only interrupt a
+// rebuild where the lock has to open for it.
+func TestPermitHosts_LeavesARebuildAlone(t *testing.T) {
+	const (
+		hubIP   = "203.0.113.7"
+		otherIP = "203.0.113.50" // another server's node
+	)
+	for name, c := range map[string]struct {
+		host      string
+		inPlace   bool
+		want      error
+		interrupt bool
+	}{
+		"a node nobody knows":            {host: "203.0.113.99", want: ErrPermitUnvouched},
+		"the lock is open to it":         {host: hubIP},
+		"the lock is shut to it":         {host: otherIP, interrupt: true},
+		"it needs a route of its own":    {host: hubIP, inPlace: true, interrupt: true},
+		"unknown, with routes to be set": {host: "203.0.113.99", inPlace: true, want: ErrPermitUnvouched},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := switchProfilePair()
+			a.WireGuard.BypassHosts = []string{hubIP}
+			b.WireGuard.BypassHosts = []string{otherIP}
+			var svc *Service
+			if c.inPlace {
+				svc = newInPlaceTestService(t, &fakeInPlaceWGManager{}, &fakeKillSwitch{}, a, b)
+			} else {
+				svc = newTestService(t, &fakeCloakManager{}, &fakeNaiveManager{}, &fakeWGManager{}, &fakeKillSwitch{}, a, b)
+			}
+			ctx := context.Background()
+			if err := svc.Connect(ctx, a.ID, ConnectOptions{PreferredTransport: "cloak"}); err != nil {
+				t.Fatalf("Connect: %v", err)
+			}
+			stubKillSwitchState(t, platform.KillSwitchState{Active: true, EndpointIPs: []string{"10.0.0.1", hubIP}})
+			entered := blockFirstStart(svc.cloak.(*fakeCloakManager))
+			rebuildCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			rebuilt := make(chan struct{})
+			go func() {
+				defer close(rebuilt)
+				svc.attemptSessionRebuild(rebuildCtx, a, "tunnel stopped carrying traffic")
+			}()
+			awaitOrFail(t, entered, "the rebuild to reach its transport start")
+
+			permitted := make(chan error, 1)
+			go func() { permitted <- svc.PermitHosts(ctx, []string{c.host}) }()
+			select {
+			case err := <-permitted:
+				if !errors.Is(err, c.want) {
+					t.Errorf("PermitHosts: %v, want %v", err, c.want)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("PermitHosts queued behind the rebuild")
+			}
+			select {
+			case <-rebuilt:
+				if !c.interrupt {
+					t.Error("the rebuild was interrupted")
+				}
+			case <-time.After(100 * time.Millisecond):
+				if c.interrupt {
+					t.Error("the rebuild went on")
+				}
+			}
+			stop()
+			awaitOrFail(t, rebuilt, "the rebuild to end")
+		})
+	}
+}
+
 // A preempted rebuild used to release the device it kept, so the switch that
 // preempted it found nothing to re-point and created a new adapter.
 func TestSwitch_PreemptedRebuildLeavesDeviceToTheSwitch(t *testing.T) {

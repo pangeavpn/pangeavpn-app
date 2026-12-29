@@ -773,11 +773,20 @@ func (s *Service) claimRecoveryCancel(cancel context.CancelFunc) func() {
 func (s *Service) preemptRecovery() {
 	s.cancelMu.Lock()
 	defer s.cancelMu.Unlock()
-	if s.cancelConnect != nil && s.cancelRecovery {
+	if s.recoveringLocked() {
 		s.cancelConnect()
 		s.logs.Add(state.LogInfo, state.SourceDaemon, "interrupting the background rebuild for a user operation")
 	}
 }
+
+// recovering says whether a background rebuild is running.
+func (s *Service) recovering() bool {
+	s.cancelMu.Lock()
+	defer s.cancelMu.Unlock()
+	return s.recoveringLocked()
+}
+
+func (s *Service) recoveringLocked() bool { return s.cancelConnect != nil && s.cancelRecovery }
 
 func (s *Service) Connect(ctx context.Context, profileID string, opts ConnectOptions) (err error) {
 	s.preemptRecovery()
@@ -2186,6 +2195,9 @@ func (s *Service) sessionHeld() (string, bool) {
 // PermitHosts opens a control-plane hole in an already-engaged kill switch.
 // A Lockdown lock engaged while disconnected blocks everything, including the Pangea hub.
 func (s *Service) PermitHosts(ctx context.Context, hosts []string) error {
+	if settled, err := s.permitSettled(hosts); settled {
+		return err
+	}
 	s.preemptRecovery()
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
@@ -2207,7 +2219,7 @@ func (s *Service) PermitHosts(ctx context.Context, hosts []string) error {
 	}
 	if unknown := s.unvouchedPermits(permits); len(unknown) > 0 {
 		if s.sessionInProgress() {
-			return fmt.Errorf("%w: %v", ErrPermitUnvouched, unknown)
+			return unvouchedError(unknown)
 		}
 		s.logs.Add(state.LogWarn, state.SourceDaemon, fmt.Sprintf("kill switch: permitting control-plane address %v that no stored profile vouches for (idle lock)", unknown))
 	}
@@ -2239,6 +2251,28 @@ func (s *Service) PermitHosts(ctx context.Context, hosts []string) error {
 	}
 	s.logs.Add(state.LogInfo, state.SourceDaemon, fmt.Sprintf("kill switch permitted control-plane endpoints %v", permits))
 	return nil
+}
+
+// permitSettled says that a background rebuild is running and PermitHosts would leave the lock as it is, and gives
+// its answer. The search for a way to the hub asks for one node after another: a rebuild cut short for each would
+// hardly get done.
+func (s *Service) permitSettled(hosts []string) (bool, error) {
+	permits := s.controlPlanePermits(hosts)
+	if !s.recovering() || len(permits) == 0 || !s.killSwitch.Active() || !s.sessionInProgress() {
+		return false, nil
+	}
+	if unknown := s.unvouchedPermits(permits); len(unknown) > 0 {
+		return true, unvouchedError(unknown)
+	}
+	if _, pins := s.wg.(wgInPlaceSwitcher); pins {
+		return false, nil // the tunnel may still need a route around it
+	}
+	persisted, err := loadKillSwitchState()
+	if err != nil || !persisted.Active {
+		return false, nil
+	}
+	open := s.persistedEndpoints(persisted)
+	return !slices.ContainsFunc(permits, func(ip string) bool { return !slices.Contains(open, ip) }), nil
 }
 
 // routeAroundTunnel pins bypass routes for hosts while a session is up. A no-op
@@ -5044,6 +5078,8 @@ func (s *Service) releaseOrphanedLockSettings() {
 // ErrPermitUnvouched refuses a control-plane permit for an address no stored
 // profile carries while a session runs: the hub is reachable through the tunnel then.
 var ErrPermitUnvouched = errors.New("kill switch permit refused: not a known hub or transport address while a session is active")
+
+func unvouchedError(ips []string) error { return fmt.Errorf("%w: %v", ErrPermitUnvouched, ips) }
 
 // vouchedHosts is every IPv4 literal the stored profiles name: hub bypass hosts,
 // hub proxy nodes, and the transport remotes the hub itself handed out.
