@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +165,10 @@ func (h *deafHub) NetFetch(ctx context.Context, _, _ string, _ []dhub.Header, _ 
 	return h.try(ctx)
 }
 
+func (h *deafHub) FetchViaConnectProxy(ctx context.Context, _ int, _, _, _ string, _ dhub.ConnectProxyOptions) (*dhub.Response, error) {
+	return h.try(ctx)
+}
+
 // Whether the caller may go on with the key it has, after a register that failed.
 func TestRegisterSaysWhetherItLeft(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -231,19 +234,19 @@ func TestDeliveryCoversTheSecondWay(t *testing.T) {
 	}
 }
 
-// A proxy that has died takes nothing to the hub either.
+// Through a hub proxy too: a node that is down takes nothing to the hub, one that hangs up may have.
 func TestDeliveryThroughAProxy(t *testing.T) {
-	client, _ := clockClient(t, time.Now)
-	client.transport = DefaultTransport{}
-	_, port, _ := net.SplitHostPort(shutPort(t))
-	shut, _ := strconv.Atoi(port)
-	client.hubReady, client.activeProxy = true, &activeProxy{endpoint: HubProxyEndpoint{Port: shut}}
-	client.mu.Lock()
-	_, err := client.hubRequest("GET", "/api/client/subscription", nil, nil, nil)
-	client.mu.Unlock()
-	var unanswered *HubRequestUnansweredError
-	if !errors.As(err, &unanswered) || !NeverSent(err) {
-		t.Errorf("%T %v, never sent: %v", err, err, NeverSent(err))
+	for way, never := range map[string]bool{"refused": true, "lost": false} {
+		client, _ := clockClient(t, time.Now)
+		client.transport = &deafHub{t: t, plan: []string{way}}
+		client.hubReady, client.activeProxy = true, &activeProxy{}
+		client.mu.Lock()
+		_, err := client.hubRequest("GET", "/api/client/subscription", nil, nil, nil)
+		client.mu.Unlock()
+		var unanswered *HubRequestUnansweredError
+		if !errors.As(err, &unanswered) || NeverSent(err) != never {
+			t.Errorf("%s: %T %v, never sent: %v", way, err, err, NeverSent(err))
+		}
 	}
 }
 
