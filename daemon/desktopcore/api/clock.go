@@ -1,36 +1,34 @@
 package api
 
 import (
+	"slices"
 	"time"
 
 	corehub "github.com/pangeavpn/pangeavpn-desktop/daemon/desktopcore/hub"
 	"github.com/pangeavpn/pangeavpn-desktop/daemon/internal/clientkit/hub"
 )
 
-// clockSlack: a Date header counts whole seconds and has a round trip behind it. Nothing sets a clock for so
-// little.
-const clockSlack = 10 * time.Second
-
-// noteHubTime keeps the time of a reply of the hub, refusals included: a clock more than a day off gets nothing
-// else from it. The direct path checks no certificate, so one that would move this machine's clock has to prove
-// it is the hub's here. Called with the loop held; res may be nil.
+// noteHubTime keeps the last reply that says it is from the hub, refusals included: a clock more than a day off
+// gets nothing else from it. Whether it is, HubTime finds out: that can take the system long, and only the router
+// asks. Called with the loop held; res may be nil.
 func (c *Client) noteHubTime(res *corehub.Response) {
-	if res == nil {
+	if res == nil || res.TLS == nil || len(res.TLS.PeerCertificates) == 0 || res.Date().IsZero() {
 		return
 	}
-	date, now := res.Date(), c.now()
-	if date.IsZero() || date.Sub(now).Abs() > clockSlack && !res.CameFrom(hub.HubHostname, c.hubRoots) {
-		return
+	leaf := res.TLS.PeerCertificates[0]
+	if slices.ContainsFunc(hub.NormalHubHosts(), func(host string) bool { return leaf.VerifyHostname(host) == nil }) {
+		c.timeReply, c.timeReplyAt = &corehub.Response{Headers: res.Headers, TLS: res.TLS}, c.now()
 	}
-	c.hubTime, c.hubTimeAt = date, now
 }
 
-// HubTime is the time now by the hub's clock, zero before the hub has answered.
+// HubTime is the time now by the hub's clock, zero before the hub has answered. The direct path checks no
+// certificate, so a reply has to prove here that it was the hub's.
 func (c *Client) HubTime() time.Time {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.hubTime.IsZero() {
+	reply, at, roots := c.timeReply, c.timeReplyAt, c.hubRoots
+	c.mu.Unlock()
+	if reply == nil || !slices.ContainsFunc(hub.NormalHubHosts(), func(host string) bool { return reply.CameFrom(host, roots) }) {
 		return time.Time{}
 	}
-	return c.hubTime.Add(c.now().Sub(c.hubTimeAt))
+	return reply.Date().Add(c.now().Sub(at))
 }

@@ -232,10 +232,10 @@ type Client struct {
 	hubFailureStreak        int
 	namesWrapKey            []byte
 
-	// What the hub's clock last said, and when it did by this machine's. See clock.go.
-	hubTime   time.Time
-	hubTimeAt time.Time
-	hubRoots  *x509.CertPool // nil for the real ones
+	// The hub's last reply, for the time in it, and when it came. See clock.go.
+	timeReply   *dhub.Response
+	timeReplyAt time.Time
+	hubRoots    *x509.CertPool // nil for the real ones
 }
 
 // New is `new PangeaApiClient()`.

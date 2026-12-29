@@ -85,11 +85,26 @@ func TestRefusalTellsTheTime(t *testing.T) {
 // The direct path checks no certificate: anybody on the way can answer there, but not set the clock.
 func TestOnlyTheHubTellsTheTime(t *testing.T) {
 	c, h := clockClient(t, time.Now)
+	roots := c.hubRoots
 	c.hubRoots = x509.NewCertPool()
 	h.date = time.Now().Add(30 * time.Minute)
 	ask(c)
 	if got := c.HubTime(); h.asked == 0 || !got.IsZero() {
 		t.Errorf("took %v from a stranger (asked %d times)", got, h.asked)
+	}
+
+	// Another server's reply, a relay's say, leaves the hub's in place.
+	c.hubRoots = roots
+	relay := *h.cert
+	relay.DNSNames = []string{"relay.example.com"}
+	c.mu.Lock()
+	c.noteHubTime(&dhub.Response{
+		Headers: [][2]string{{"date", time.Now().Add(5 * time.Hour).UTC().Format(http.TimeFormat)}},
+		TLS:     &tls.ConnectionState{PeerCertificates: []*x509.Certificate{&relay}},
+	})
+	c.mu.Unlock()
+	if ahead := time.Until(c.HubTime()).Round(time.Minute); ahead != 30*time.Minute {
+		t.Errorf("%v ahead, want the hub's 30 minutes", ahead)
 	}
 }
 
