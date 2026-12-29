@@ -39,6 +39,10 @@ func (c *Core) methods() map[string]method {
 		"app.ready": func(_ context.Context, args json.RawMessage) (any, error) {
 			return c.appReady(args)
 		},
+		// For a machine that forgets the time when it is off; the router sets its clock by it.
+		"hub.time": func(context.Context, json.RawMessage) (any, error) {
+			return map[string]int64{"unixMs": c.hubTime()}, nil
+		},
 		"core.info": func(context.Context, json.RawMessage) (any, error) {
 			return map[string]string{"version": c.version, "os": runtime.GOOS, "arch": runtime.GOARCH}, nil
 		},

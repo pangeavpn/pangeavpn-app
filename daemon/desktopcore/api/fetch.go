@@ -236,6 +236,7 @@ func (c *Client) sendHubFetch(path string, options hubFetchOptions) (*hubRespons
 	signal, stop := deadlineSignal(timeoutMs, options.cancel)
 	defer stop()
 	rawResponse, dialed, err := c.resolveRawResponse(sealed.Route, envelopeJSON, signal, timeoutMs)
+	c.noteHubTime(rawResponse)
 	if err != nil {
 		// The caller's own cancel is not the hub going quiet.
 		if cancelled(options.cancel) {

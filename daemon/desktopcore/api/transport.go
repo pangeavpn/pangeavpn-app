@@ -67,7 +67,7 @@ func readResponse(res *http.Response, limit int64) (*dhub.Response, error) {
 	for k, v := range res.Header {
 		headers = append(headers, [2]string{strings.ToLower(k), strings.Join(v, ", ")})
 	}
-	return &dhub.Response{Status: res.StatusCode, Headers: headers, Body: clientkit.JSDecodeUTF8(buf.Bytes())}, nil
+	return &dhub.Response{Status: res.StatusCode, Headers: headers, Body: clientkit.JSDecodeUTF8(buf.Bytes()), TLS: res.TLS}, nil
 }
 
 func newRequest(ctx context.Context, method, url string, headers []dhub.Header, body string) (*http.Request, error) {

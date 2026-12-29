@@ -181,6 +181,8 @@ type Response struct {
 	Status  int
 	Headers [][2]string
 	Body    string
+	// TLS is the connection the reply came over, nil where a transport can't say.
+	TLS *tls.ConnectionState
 }
 
 func nodeTimerDelay(ms float64) time.Duration {
@@ -278,7 +280,13 @@ func fetchViaConnectProxy(ctx context.Context, proxyPort int, target, ip, hostna
 	if _, err := tlsConn.Write(request.bytes); err != nil {
 		return nil, nodeNetError(err, "write", "")
 	}
-	return readNodeResponse(bufio.NewReaderSize(tlsConn, 64*1024), request.method)
+	res, err := readNodeResponse(bufio.NewReaderSize(tlsConn, 64*1024), request.method)
+	if err != nil {
+		return nil, err
+	}
+	state := tlsConn.ConnectionState()
+	res.TLS = &state
+	return res, nil
 }
 
 type prefixedConn struct {

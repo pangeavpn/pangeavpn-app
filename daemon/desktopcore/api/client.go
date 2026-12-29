@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"log"
 	"math"
@@ -230,6 +231,11 @@ type Client struct {
 	hubResolutionFailedAtMs float64
 	hubFailureStreak        int
 	namesWrapKey            []byte
+
+	// What the hub's clock last said, and when it did by this machine's. See clock.go.
+	hubTime   time.Time
+	hubTimeAt time.Time
+	hubRoots  *x509.CertPool // nil for the real ones
 }
 
 // New is `new PangeaApiClient()`.

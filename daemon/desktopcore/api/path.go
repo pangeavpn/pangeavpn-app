@@ -133,6 +133,7 @@ func (c *Client) probeSecurePath(path probePath, timeoutMs float64) (bool, error
 			raw, err = c.netFetchWithTimer("https://"+path.host+sealed.Route, fetchOptions{method: "POST", headers: sealedEnvelopeHeaders(), body: envelopeJSON, timeoutMs: orMs(timeoutMs, 5000)})
 		}
 	})
+	c.noteHubTime(raw)
 	if err == nil {
 		// An answer that is not the hub's (a filter's block page, say) fails
 		// as surely as a timeout, so it gets a line too.
@@ -207,8 +208,9 @@ func (c *Client) ensureHub() error {
 		c.await(func() { <-r.done })
 		return r.err
 	}
+	// Less than nothing: the clock was set back since, which must not hold the hub off until it catches up.
 	sinceFailure := c.nowMs() - c.hubResolutionFailedAtMs
-	if c.hubResolutionFailedAtMs > 0 && sinceFailure < hubRetryCooldownMs {
+	if c.hubResolutionFailedAtMs > 0 && sinceFailure >= 0 && sinceFailure < hubRetryCooldownMs {
 		return newHubUnreachableError(hubRetryCooldownMs-sinceFailure, "")
 	}
 

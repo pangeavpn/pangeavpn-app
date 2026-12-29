@@ -64,6 +64,7 @@ type appReadyArgs struct {
 // mainProcess is the running port and what it needs to stop.
 type mainProcess struct {
 	m      *mainproc.Main
+	api    *api.Client
 	cancel context.CancelFunc
 }
 
@@ -86,6 +87,20 @@ func (c *Core) appReady(args json.RawMessage) (any, error) {
 	c.main = mp
 	c.mu.Unlock()
 	return map[string]bool{"started": true}, nil
+}
+
+// hubTime is the time by the hub's clock in Unix milliseconds, 0 before the hub has answered.
+func (c *Core) hubTime() int64 {
+	c.mu.Lock()
+	mp := c.main
+	c.mu.Unlock()
+	if mp == nil || mp.api == nil {
+		return 0
+	}
+	if t := mp.api.HubTime(); !t.IsZero() {
+		return t.UnixMilli()
+	}
+	return 0
 }
 
 func (c *Core) stopMainProcess() {
@@ -278,7 +293,7 @@ func (c *Core) startMainProcess(a appReadyArgs) *mainProcess {
 	ctx, cancel := context.WithCancel(context.Background())
 	go l.Run(ctx)
 	m.Start()
-	return &mainProcess{m: m, cancel: cancel}
+	return &mainProcess{m: m, api: client, cancel: cancel}
 }
 
 // ── Adapters: the real modules behind mainproc.Deps ────────────
