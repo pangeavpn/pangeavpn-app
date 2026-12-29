@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -227,6 +228,22 @@ func TestDeliveryCoversTheSecondWay(t *testing.T) {
 		if !errors.As(err, &unanswered) || NeverSent(err) != never {
 			t.Errorf("%s: %T %v, never sent: %v", second, err, err, NeverSent(err))
 		}
+	}
+}
+
+// A proxy that has died takes nothing to the hub either.
+func TestDeliveryThroughAProxy(t *testing.T) {
+	client, _ := clockClient(t, time.Now)
+	client.transport = DefaultTransport{}
+	_, port, _ := net.SplitHostPort(shutPort(t))
+	shut, _ := strconv.Atoi(port)
+	client.hubReady, client.activeProxy = true, &activeProxy{endpoint: HubProxyEndpoint{Port: shut}}
+	client.mu.Lock()
+	_, err := client.hubRequest("GET", "/api/client/subscription", nil, nil, nil)
+	client.mu.Unlock()
+	var unanswered *HubRequestUnansweredError
+	if !errors.As(err, &unanswered) || !NeverSent(err) {
+		t.Errorf("%T %v, never sent: %v", err, err, NeverSent(err))
 	}
 }
 
