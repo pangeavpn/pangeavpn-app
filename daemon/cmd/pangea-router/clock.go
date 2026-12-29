@@ -13,6 +13,13 @@ import (
 // clockTolerance is what the clock may be off. The strictest login allows 30 seconds.
 const clockTolerance = 15 * time.Second
 
+// clockRetry is how long after a first vain question the hub is asked again; each one after that doubles it, up to
+// clockRetryMax.
+const (
+	clockRetry    = 3 * time.Second
+	clockRetryMax = time.Minute
+)
+
 type clock interface {
 	// kept: a time service has set the clock and looks after it.
 	kept() bool
@@ -21,11 +28,14 @@ type clock interface {
 
 // clockInDoubt says whether to ask the hub for the time, for a daemon in state st. The daemon goes on by itself
 // after a restart, in vain while the clock is wrong. A connect asks on its own.
-func (s *service) clockInDoubt(st status) bool {
+func (s *service) clockInDoubt(st status, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if st.Offline {
+		s.askAgain, s.askWait = time.Time{}, 0
+	}
 	if !s.want.On || s.connecting || s.askingTime || s.clockKnown || st.Offline || st.State == "CONNECTED" ||
-		s.clock == nil || s.clock.kept() {
+		now.Before(s.askAgain) || s.clock == nil || s.clock.kept() {
 		return false
 	}
 	s.askingTime = true
@@ -40,6 +50,8 @@ func (s *service) askTime() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.askingTime = false
+	s.askWait = min(max(2*s.askWait, clockRetry), clockRetryMax)
+	s.askAgain = time.Now().Add(s.askWait)
 }
 
 // setClock puts the clock right by the hub's last answer, and says whether that moved it.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,28 +90,53 @@ func TestTickerSetsTheClock(t *testing.T) {
 		"not wanted":               {connecting, &fakeClock{}, wanted{}, false},
 	} {
 		s := &service{core: &fakeCore{st: c.st, hubAhead: &off}, want: c.want, clock: c.clock}
-		if got := s.clockInDoubt(c.st); got != c.ask {
+		if got := s.clockInDoubt(c.st, time.Now()); got != c.ask {
 			t.Errorf("%s: %v", name, got)
 		}
 		if !c.ask {
 			continue
 		}
-		if s.clockInDoubt(c.st) {
+		if s.clockInDoubt(c.st, time.Now()) {
 			t.Errorf("%s: asks twice at once", name)
 		}
 		s.askTime()
 		if len(c.clock.sets) != 1 || c.clock.sets[0] != off {
 			t.Errorf("%s: moved by %v", name, c.clock.sets)
 		}
-		if s.clockInDoubt(c.st) {
+		if s.clockInDoubt(c.st, time.Now()) {
 			t.Errorf("%s: asks again", name)
 		}
 	}
-	// No answer yet: it asks again.
-	s := &service{core: &fakeCore{st: connecting, serversErr: "Hub unreachable"}, want: wanted{On: true}, clock: &fakeClock{}}
-	s.clockInDoubt(connecting)
-	s.askTime()
-	if !s.clockInDoubt(connecting) {
-		t.Error("gave up on the time")
+}
+
+// A hub that can't be reached, or whose answer doesn't prove the time, is asked less and less often.
+func TestTickerAsksForTheTimeAgain(t *testing.T) {
+	connecting := status{State: "CONNECTING", ServerID: "lon1"}
+	for name, core := range map[string]*fakeCore{
+		"not reached": {st: connecting, serversErr: "Hub unreachable"},
+		"not proven":  {st: connecting},
+	} {
+		s := &service{core: core, want: wanted{On: true}, clock: &fakeClock{}}
+		var waits []time.Duration
+		for range 7 {
+			before := time.Now()
+			if !s.clockInDoubt(connecting, before.Add(time.Hour)) {
+				t.Fatalf("%s: gave up on the time", name)
+			}
+			s.askTime()
+			waits = append(waits, s.askAgain.Sub(before).Round(time.Second))
+			if s.clockInDoubt(connecting, s.askAgain.Add(-time.Millisecond)) {
+				t.Errorf("%s: asked again before its time", name)
+			}
+		}
+		if want := []time.Duration{3e9, 6e9, 12e9, 24e9, 48e9, 60e9, 60e9}; !slices.Equal(waits, want) {
+			t.Errorf("%s: waited %v, want %v", name, waits, want)
+		}
+		// A line that comes back is worth a try at once.
+		offline := connecting
+		offline.Offline = true
+		if s.clockInDoubt(offline, time.Now()) || !s.clockInDoubt(connecting, time.Now()) {
+			t.Errorf("%s: not asked when the line came back", name)
+		}
 	}
 }

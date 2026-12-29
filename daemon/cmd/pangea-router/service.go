@@ -61,6 +61,8 @@ type service struct {
 	clock      clock // nil counts as one that is right
 	clockKnown bool  // it has been compared with the hub's
 	askingTime bool
+	askAgain   time.Time // not before this
+	askWait    time.Duration
 
 	netMu   sync.Mutex // the network is changed by one goroutine at a time
 	chains  map[string]string
@@ -258,7 +260,7 @@ func (s *service) signedIn() bool {
 func (s *service) tick() {
 	st, err := s.status()
 	s.syncNetwork(st, err == nil)
-	if err == nil && s.clockInDoubt(st) {
+	if err == nil && s.clockInDoubt(st, time.Now()) {
 		go s.askTime()
 	}
 	if err == nil && s.due(st, time.Now()) && s.signedIn() {
