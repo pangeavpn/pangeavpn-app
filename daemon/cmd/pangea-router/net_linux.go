@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const dnsmasqFile = "/tmp/dnsmasq.d/pangea-router.conf"
@@ -24,6 +25,15 @@ func run(stdin, name string, args ...string) (string, error) {
 	}
 	return string(out), nil
 }
+
+// online says whether there is a way out at all.
+func online() bool {
+	routes, err := run("", "ip", "-4", "route", "show", "default")
+	return err == nil && strings.TrimSpace(routes) != ""
+}
+
+// become puts a program in this one's place, so that procd goes on watching the right process.
+func become(args []string) error { return syscall.Exec(args[0], args, os.Environ()) }
 
 func hasPref(listing, pref, bridge string) bool {
 	return slices.ContainsFunc(strings.Split(listing, "\n"), func(line string) bool {

@@ -170,3 +170,12 @@ func TestTailnetComesBeforeTheTunnel(t *testing.T) {
 		t.Error("an exit node would carry the LAN past the VPN")
 	}
 }
+
+func TestLookupsWaitForTheTunnel(t *testing.T) {
+	for _, tun := range []string{"", "tun9"} {
+		held := slices.Contains(firewallPlan(tun)[1].rules, "-i br-lan -p udp -m udp --dport 53 -j DROP")
+		if held != (tun == "") {
+			t.Errorf("tunnel %q: the LAN's lookups held back: %v", tun, held)
+		}
+	}
+}

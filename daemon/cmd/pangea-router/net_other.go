@@ -14,6 +14,8 @@ func tunnelInterface() string                       { return "" }
 func applyFirewall(string, map[string]string) error { return errLinuxOnly }
 func applyDNS([]string) error                       { return errLinuxOnly }
 func forgetConnections() error                      { return errLinuxOnly }
+func online() bool                                  { return false }
+func become([]string) error                         { return errLinuxOnly }
 func removeNetwork()                                {}
 
 type systemClock struct{}

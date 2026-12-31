@@ -227,7 +227,8 @@ func (s *service) chosen() string {
 func (s *service) statusText() (string, error) {
 	st, err := s.status()
 	if err != nil {
-		return "", fmt.Errorf("the daemon does not answer: %w", err)
+		// Still an answer: the side switch reads "Stay on" from it.
+		st = status{State: "NO DAEMON", Detail: "after a restart it waits for the clock to be set"}
 	}
 	s.mu.Lock()
 	want, lastError := s.want, s.lastError

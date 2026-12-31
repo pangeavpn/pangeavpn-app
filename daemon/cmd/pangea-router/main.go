@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"time"
 )
 
 const (
@@ -42,6 +43,7 @@ const usage = `usage: pangea-router <command>
   run               the service itself
   guard             put the rules in place that hold the LAN back until the VPN is up
   unguard           take them away
+  await-clock <program>  wait until the clock is set, if the VPN is wanted, then become the program
 `
 
 // request is one command to the service, answer one line of its reply. A command may answer with
@@ -85,6 +87,13 @@ func dispatch(args []string) error {
 	case "unguard":
 		removeNetwork()
 		return nil
+	case "await-clock":
+		if arg == "" {
+			return errors.New("which program?")
+		}
+		dir := stateDir()
+		awaitClock(systemClock{}, func() bool { return loadWanted(dir).On }, online, time.Sleep)
+		return become(args[1:])
 	case "login":
 		if arg == "--retry" {
 			return ask(request{Command: "browser-retry"})

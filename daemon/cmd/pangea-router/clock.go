@@ -26,6 +26,26 @@ type clock interface {
 	set(time.Time) error
 }
 
+// clockPatience is how long a time service gets to set the clock, counted while there is a way out.
+const clockPatience = 90 * time.Second
+
+// awaitClock returns once a time service keeps the clock, which it can only do before the kill switch is up: until
+// then the guard alone holds the LAN back. It gives up after clockPatience online, as time servers may be blocked;
+// the hub is asked then. It also returns when the VPN is no longer wanted.
+func awaitClock(c clock, wanted, online func() bool, pause func(time.Duration)) {
+	const step = time.Second
+	for waited := time.Duration(0); wanted() && !c.kept(); pause(step) {
+		if !online() {
+			continue
+		}
+		if waited >= clockPatience {
+			log.Printf("clock: no time server in %v; going on without", clockPatience)
+			return
+		}
+		waited += step
+	}
+}
+
 // clockInDoubt says whether to ask the hub for the time, for a daemon in state st. The daemon goes on by itself
 // after a restart, in vain while the clock is wrong. A connect asks on its own.
 func (s *service) clockInDoubt(st status, now time.Time) bool {

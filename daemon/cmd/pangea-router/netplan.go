@@ -64,6 +64,14 @@ func firewallPlan(tun string) []chainRules {
 		in.rules = append(in.rules, "-i "+tun+" -m conntrack --ctstate INVALID,NEW -j DROP")
 		nat.rules = append(nat.rules, "-o "+tun+" -j MASQUERADE")
 	}
+	if tun == "" {
+		// The router's resolver would ask the uplink's in the LAN's name.
+		for _, br := range lanBridges {
+			for _, proto := range []string{"udp", "tcp"} {
+				in.rules = append(in.rules, "-i "+br+" -p "+proto+" -m "+proto+" --dport 53 -j DROP")
+			}
+		}
+	}
 	fwd.rules = append(fwd.rules, "-i "+tailscaleIf+" -j RETURN")
 	for _, br := range lanBridges {
 		fwd.rules = append(fwd.rules, "-o "+br+" -m conntrack --ctstate INVALID,NEW -j DROP")

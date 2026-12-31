@@ -140,3 +140,65 @@ func TestTickerAsksForTheTimeAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestAwaitClock(t *testing.T) {
+	for name, c := range map[string]struct {
+		keptAt, onlineAt, offAt int // the second it happens; -1: never
+		want                    int // seconds waited
+	}{
+		"set already":                {0, 0, -1, 0},
+		"not wanted":                 {-1, 0, 0, 0},
+		"set once online":            {70, 65, -1, 70},
+		"switched off meanwhile":     {-1, -1, 20, 20},
+		"time servers blocked":       {-1, 60, -1, 150},
+		"a line that takes its time": {1000, 995, -1, 1000},
+	} {
+		now := 0
+		since := func(at int) bool { return at >= 0 && now >= at }
+		clock := &fakeClock{}
+		awaitClock(clock, func() bool { clock.ntp = since(c.keptAt); return !since(c.offAt) },
+			func() bool { return since(c.onlineAt) }, func(d time.Duration) { now += int(d / time.Second) })
+		if now != c.want {
+			t.Errorf("%s: waited %d s, want %d", name, now, c.want)
+		}
+	}
+}
+
+func TestConnectAwaitsTheClockBeforeTheLock(t *testing.T) {
+	for _, locked := range []bool{false, true} {
+		core, waited := &fakeCore{st: status{State: "DISCONNECTED", KillSwitchActive: locked}}, false
+		s := &service{core: core, want: wanted{On: true, Server: "lon1"}, await: func() { waited = true }}
+		if _, err := s.connect(false); err != nil || waited == locked {
+			t.Errorf("locked %v: waited %v, %v", locked, waited, err)
+		}
+	}
+	core := &fakeCore{st: status{State: "DISCONNECTED"}}
+	s := &service{core: core, want: wanted{On: true}}
+	s.await = func() { s.want.On = false }
+	if _, err := s.connect(false); err != errStopped || len(core.calls) != 0 {
+		t.Errorf("switched off while waiting: %v, %v", core.calls, err)
+	}
+}
+
+// Switched off while the daemon was not there: it comes back with the lock of its last run.
+func TestStrayLockIsTakenAway(t *testing.T) {
+	for _, want := range []bool{false, true} {
+		s := &service{want: wanted{On: want}}
+		if got := s.strayLock(status{KillSwitchActive: true}); got == want {
+			t.Errorf("wanted %v: stray %v", want, got)
+		}
+	}
+	core := &fakeCore{st: status{State: "CONNECTING", KillSwitchActive: true}}
+	(&service{core: core}).tick()
+	if strings.Join(core.calls, " ") != "Disconnect" {
+		t.Errorf("%v", core.calls)
+	}
+}
+
+// The side switch only turns the VPN off when the status says that it stays on.
+func TestStatusWithoutTheDaemon(t *testing.T) {
+	s := &service{core: &fakeCore{statusErr: "connection refused"}, want: wanted{On: true}}
+	if text, err := s.statusText(); err != nil || !strings.Contains(text, "Stay on:     yes") {
+		t.Errorf("%q, %v", text, err)
+	}
+}

@@ -20,7 +20,9 @@ start_service() {
 	PANGEA_APP_SUPPORT_DIR="$DIR" /usr/bin/pangea-router guard
 
 	procd_open_instance daemon
-	procd_set_param command /usr/bin/pangea-daemon
+	# The router forgets the time when it is off, and the daemon's kill switch shuts the time servers out. So the
+	# daemon only starts once the clock is set; the guard above holds the LAN back until then.
+	procd_set_param command /usr/bin/pangea-router await-clock /usr/bin/pangea-daemon
 	# These routers have 512 MB, half of it taken by the Wi-Fi driver, and no swap.
 	# line-mbit holds the line's own download speed, measured without the VPN. Tectonic uses more of the
 	# line when it knows; without the file nothing changes.

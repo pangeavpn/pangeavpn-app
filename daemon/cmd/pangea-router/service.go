@@ -58,8 +58,9 @@ type service struct {
 	suspectAt   time.Time
 	brokenSince time.Time // since when the daemon has had a session to rebuild
 
-	clock      clock // nil counts as one that is right
-	clockKnown bool  // it has been compared with the hub's
+	clock      clock  // nil counts as one that is right
+	await      func() // gives a time service the chance to set it; may be nil
+	clockKnown bool   // it has been compared with the hub's
 	askingTime bool
 	askAgain   time.Time // not before this
 	askWait    time.Duration
@@ -87,6 +88,7 @@ func runService(dir string) error {
 		chains:    map[string]string{},
 		clock:     systemClock{},
 	}
+	s.await = func() { awaitClock(s.clock, s.wantsOn, online, time.Sleep) }
 	defer s.core.Close()
 	go s.shell()
 	if s.want.On {
@@ -260,6 +262,12 @@ func (s *service) signedIn() bool {
 func (s *service) tick() {
 	st, err := s.status()
 	s.syncNetwork(st, err == nil)
+	if err == nil && s.strayLock(st) {
+		if _, err := s.channel(bridge.ChDisconnect); err != nil {
+			log.Printf("take the kill switch away: %v", err)
+		}
+		return
+	}
 	if err == nil && s.clockInDoubt(st, time.Now()) {
 		go s.askTime()
 	}
@@ -270,6 +278,14 @@ func (s *service) tick() {
 			}
 		}()
 	}
+}
+
+// strayLock: the daemon puts the lock of its last run back when it starts, also when a disconnect came while it was
+// not there to hear it.
+func (s *service) strayLock(st status) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.want.On && !s.connecting && st.KillSwitchActive
 }
 
 // due says whether it is time to connect, for a daemon in state st.
@@ -434,6 +450,13 @@ func (s *service) connect(leave bool) (text string, err error) {
 		s.lastError = err.Error()
 	}()
 
+	// Switched on right after a start: the lock would shut the time servers out.
+	if st, err := s.status(); err == nil && s.await != nil && !st.KillSwitchActive {
+		s.await()
+		if !s.wantsOn() {
+			return "", errStopped
+		}
+	}
 	// Without it the lock would cut the router off from its own LAN, DHCP and this session included.
 	if _, err := s.channel(bridge.ChSetAllowLan, true); err != nil {
 		return "", fmt.Errorf("allow the LAN: %w", err)
