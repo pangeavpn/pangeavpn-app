@@ -24,10 +24,15 @@ internal static class SettingsFromDom
         string Value(string id, string fallback) => d[id]?.Value ?? fallback;
 
         var hubs = new Dictionary<string, bool>();
+        var tests = new Dictionary<string, HubTestState>();
         string? badge = null;
         foreach (var (id, method) in HubMethods)
         {
             hubs[method] = On("hub" + id + "Toggle");
+            tests[method] = new HubTestState(
+                Shown("hub" + id + "Result") ? Text("hub" + id + "Result") ?? "" : "",
+                d["hub" + id + "Result"]?.Attr("data-state") ?? "",
+                d["hub" + id + "TestBtn"]?.Disabled == true);
             if (badge is null && Shown("hub" + id + "Badge"))
             {
                 badge = method;
@@ -47,6 +52,7 @@ internal static class SettingsFromDom
             TransportRaceToggle = On("transportRaceToggle"),
             GamingModeToggle = On("gamingModeToggle"),
             HubMethodList = hubs,
+            HubTests = tests,
             HubBadge = badge,
             HubActiveText = Text("hubActiveText"),
             DeadDropToggle = On("deadDropToggle"),

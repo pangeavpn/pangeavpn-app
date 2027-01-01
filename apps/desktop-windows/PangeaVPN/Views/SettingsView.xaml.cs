@@ -39,6 +39,8 @@ public sealed record SettingsViewState
 
     /// <summary>#hubMethodList's switches by method (hubDirectIpToggle → directIp).</summary>
     public IReadOnlyDictionary<string, bool> HubMethodList { get; init; } = new Dictionary<string, bool>();
+    /// <summary>Each method's test, by method: its result line and its Test button.</summary>
+    public IReadOnlyDictionary<string, HubTestState> HubTests { get; init; } = new Dictionary<string, HubTestState>();
     /// <summary>The method whose "In use" badge shows (hubDirectIpBadge → directIp), if any; it also lights #hubActiveDot.</summary>
     public string? HubBadge { get; init; }
     public string? HubActiveText { get; init; }
@@ -86,6 +88,13 @@ public sealed record SettingsViewState
     public string? ProvisioningPickerValue { get; init; }
     public string? SplitTunnelPickerValue { get; init; }
 }
+
+/// <summary>
+/// One method's test: what #hub{X}Result says ("" while hidden), its
+/// data-state (pending, ok, fail or unavailable), and whether #hub{X}TestBtn
+/// is disabled, as all of them are while a test runs.
+/// </summary>
+public sealed record HubTestState(string Result, string State, bool Disabled);
 
 /// <summary>
 /// The full-screen settings (#settingsOverlay): the rail's nav scrolls the
@@ -365,7 +374,7 @@ public sealed partial class SettingsView : UserControl
                 LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                 TextWrapping = TextWrapping.Wrap,
                 Visibility = Visibility.Collapsed,
-            }.WithThemeForeground("TextMuted");
+            };
             copy.Children.Add(result);
             copy.Padding = new Thickness(0, 0, 0, 4);
             hubResults[method] = result;
@@ -703,6 +712,7 @@ public sealed partial class SettingsView : UserControl
             rows["GamingModeToggle"].IsOn = s.GamingModeToggle;
 
             RenderHubMethods();
+            RenderHubTests(s);
             foreach (var (name, badge) in hubBadges)
             {
                 badge.Visibility = s.HubBadge == name ? Visibility.Visible : Visibility.Collapsed;
@@ -760,6 +770,32 @@ public sealed partial class SettingsView : UserControl
             toggle.IsChecked = on;
             toggle.IsEnabled = !(enabled == 1 && on);
             ToolTipService.SetToolTip(toggle, toggle.IsEnabled ? null : Strings.T("settings.provisioning.lastMethod"));
+        }
+    }
+
+    /// <summary>wireHubMethodTest: each method's result line, and the Test buttons locked while one runs.</summary>
+    private void RenderHubTests(SettingsViewState s)
+    {
+        foreach (var (name, result) in hubResults)
+        {
+            var test = s.HubTests.GetValueOrDefault(name);
+            var text = test?.Result ?? "";
+            result.Text = text;
+            result.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // .hub-test-result[data-state]
+            result.Foreground = test?.State switch
+            {
+                "ok" => (Brush)Application.Current.Resources["Accent"],
+                "fail" => new SolidColorBrush(ThemeManager.Token("Danger")),
+                "unavailable" => new SolidColorBrush(ThemeManager.Token("TextSecondary")),
+                _ => new SolidColorBrush(ThemeManager.Token("TextMuted")),
+            };
+            // The line's own 4px margin takes the place of the one kept for it.
+            if (result.Parent is StackPanel copy)
+            {
+                copy.Padding = new Thickness(0, 0, 0, text.Length > 0 ? 0 : 4);
+            }
+            hubTestButtons[name].IsEnabled = test?.Disabled != true;
         }
     }
 
