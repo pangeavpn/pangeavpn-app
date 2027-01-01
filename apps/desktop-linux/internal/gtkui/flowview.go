@@ -696,7 +696,11 @@ func (f *flowView) packChildren(w *flowWidget, it flow.Item) {
 			w.over.QueueAllocate()
 		}
 	}
-	if slices.Equal(nids, w.kids) {
+	// The same elements, each still packed: a child whose kind changed (a
+	// test's result, hidden and then shown) is a new widget under the same
+	// nid, and it is not in the box yet.
+	unpacked := slices.ContainsFunc(nids, func(nid int64) bool { return f.nodes[nid].in == nil })
+	if !unpacked && slices.Equal(nids, w.kids) {
 		return
 	}
 	// Only what is still packed here: a kid may have moved to a parent
